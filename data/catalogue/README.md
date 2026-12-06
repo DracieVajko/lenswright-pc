@@ -5,6 +5,9 @@ Two platform-specific catalogues: PC and Android. Each is supplied as Markdown, 
 ## Files
 - `pc_catalogue.md/.csv/.json/.yaml`
 - `android_catalogue.md/.csv/.json/.yaml`
+- `additions.json` — overlay of records added after the snapshot. The snapshot
+  files stay frozen; the overlay is merged at load time, so a refresh never
+  rewrites the original snapshot. Each record carries its own `verified_date`.
 - `aliases.json` — maps product packaging ids (e.g. `DreamShaper_8`) to a curated
   record and states the relation (`exact`, `finetune`, `variant`, `packaging`).
   A link is not an equality claim; it lets installed models show the licence,
@@ -19,4 +22,6 @@ Two platform-specific catalogues: PC and Android. Each is supplied as Markdown, 
 - Licenses can differ between model code, base weights, fine-tunes, adapters and quantizations. Review exact terms before commercial use.
 
 ## Snapshot
-2026-12-02. Refresh model cards and repository releases before downloading, because model versions, links, license terms and runtimes can change.
+2026-12-02 for the platform catalogues; `additions.json` was last refreshed 2026-12-06
+and carries a per-record `verified_date`. Refresh model cards and repository releases
+before downloading, because model versions, links, license terms and runtimes can change.
