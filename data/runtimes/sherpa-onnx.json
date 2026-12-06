@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "runtime_id": "sherpa-onnx",
+  "label": "Sherpa-ONNX",
+  "version": "detected",
+  "type": "runtime",
+  "optional": true,
+  "platforms": ["windows", "linux", "macos", "android"],
+  "architectures": ["x86_64", "arm64"],
+  "accelerators": ["cpu"],
+  "formats": ["onnx"],
+  "dependencies": ["onnxruntime"],
+  "conflicts": [],
+  "probe": {"python_module": "sherpa_onnx"},
+  "artifact": {
+    "url": "https://pypi.org/project/sherpa-onnx/",
+    "sha256": "",
+    "signature": "",
+    "size_bytes": 0
+  },
+  "install": {"requires_admin": false, "requires_restart": true},
+  "license": {"spdx": "Apache-2.0"}
+}

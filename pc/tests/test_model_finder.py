@@ -1,0 +1,30 @@
+"""Custom-model deletion must never remove a real catalogue model."""
+import pytest
+
+from unified import model_finder as mf
+
+
+def test_catalog_ids_include_audio_ocr_and_restoration():
+    ids = mf._catalog_ids()
+    assert "nemotron-ocr-0" in ids
+    assert "parakeet-v3" in ids
+    assert "ddcolor-full" in ids
+
+
+def test_custom_dirs_exclude_known_ocr_target(tmp_path, monkeypatch):
+    monkeypatch.setattr(mf, "MODELS_DIR", tmp_path)
+    (tmp_path / "nemotron-ocr-0").mkdir()
+    (tmp_path / "parakeet-v3").mkdir()
+    (tmp_path / "my-custom").mkdir()
+    names = [row["name"] for row in mf._custom_dirs()]
+    assert names == ["my-custom"]
+
+
+def test_delete_custom_refuses_catalog_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(mf, "MODELS_DIR", tmp_path)
+    target = tmp_path / "nemotron-ocr-0"
+    target.mkdir()
+    (target / "weights.bin").write_bytes(b"x")
+    with pytest.raises(ValueError, match="catalog model"):
+        mf.delete_custom("nemotron-ocr-0")
+    assert target.is_dir()

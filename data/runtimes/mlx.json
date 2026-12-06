@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "runtime_id": "mlx",
+  "label": "MLX",
+  "version": "detected",
+  "type": "runtime",
+  "optional": true,
+  "platforms": ["macos"],
+  "architectures": ["arm64"],
+  "accelerators": ["apple_metal", "apple_unified_memory"],
+  "formats": ["mlx", "safetensors", "gguf"],
+  "dependencies": [],
+  "conflicts": [],
+  "probe": {"python_module": "mlx"},
+  "artifact": {
+    "url": "https://pypi.org/project/mlx/",
+    "sha256": "",
+    "signature": "",
+    "size_bytes": 0
+  },
+  "install": {"requires_admin": false, "requires_restart": true},
+  "license": {"spdx": "MIT"}
+}

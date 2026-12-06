@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "runtime_id": "executorch",
+  "label": "ExecuTorch",
+  "version": "detected",
+  "type": "runtime",
+  "optional": true,
+  "platforms": ["android"],
+  "architectures": ["arm64"],
+  "accelerators": ["cpu_xnnpack", "vulkan", "qualcomm_qnn", "mediatek_neuropilot", "samsung_exynos"],
+  "formats": ["pte"],
+  "dependencies": [],
+  "conflicts": [],
+  "probe": {},
+  "artifact": {
+    "url": "https://github.com/pytorch/executorch/releases",
+    "sha256": "",
+    "signature": "",
+    "size_bytes": 0
+  },
+  "install": {"requires_admin": false, "requires_restart": true},
+  "license": {"spdx": "BSD-3-Clause"}
+}

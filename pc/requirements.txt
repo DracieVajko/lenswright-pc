@@ -1,0 +1,70 @@
+# Pinned from the working venv (Python 3.12.10, NVIDIA CUDA).
+# Security pins (2026-12-02): certifi>=2026.10.18, filelock>=4.2.1,
+# pillow>=13.0.0, setuptools>=84.1.0. torch stays at 2.12.1+cu130: its only
+# advisory is torch.jit.script, which this server does not use, and a CUDA
+# wheel upgrade needs separate validation.
+# NOTE: torch==2.12.1+cu130 needs the CUDA wheel index on fresh installs:
+#   pip install torch==2.12.1+cu130 --index-url https://download.pytorch.org/whl/cu130
+#   pip install -r requirements.txt
+
+accelerate==1.15.0
+annotated-doc==0.0.5
+annotated-types==0.8.0
+anyio==4.15.1
+certifi==2026.10.18
+charset-normalizer==3.5.1
+click==8.5.0
+colorama==0.4.6
+diffusers==0.42.0
+fastapi==0.141.1
+filelock==4.2.1
+fsspec==2026.7.0
+h11==0.16.0
+hf-xet==1.6.0
+httpcore==1.0.9
+httpx==0.28.1
+huggingface_hub==1.32.0
+idna==3.20
+importlib_metadata==9.0.1
+Jinja2==3.1.6
+MarkupSafe==3.0.3
+mpmath==1.3.0
+networkx==3.6.1
+numpy==2.5.3
+packaging==26.3
+pillow==13.0.0
+psutil==7.2.2
+pydantic==2.13.5
+pydantic_core==2.46.5
+python-multipart==0.0.32
+PyYAML==6.0.3
+regex==2026.9.10
+requests==2.34.2
+safetensors==0.8.0
+sentencepiece==0.2.2
+setuptools==84.1.0
+starlette==1.6.0
+sympy==1.14.0
+tokenizers==0.23.2
+torch==2.12.1+cu130
+torchvision==0.27.1+cu130
+tqdm==4.70.1
+transformers==5.17.0
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+urllib3==2.8.0
+uvicorn==0.53.0
+zipp==4.1.0
+
+# Removed: CLI/quantisation packages nothing under pc/ imports
+# (optimum-quanto, ninja, typer, rich, shellingham, markdown-it-py, mdurl, Pygments).
+
+# --- optional (not in the base requirements) ---
+# pip install yt-dlp            # URL input for /v1/audio/transcriptions (YouTube/direct links)
+# pip install --no-deps faster-whisper ctranslate2 av  # local STT (keeps onnxruntime-gpu)
+# pip install onnxruntime-gpu  # NVIDIA CUDA EP (also: pip install nvidia-cudnn-cu13)
+# pip install onnxruntime-directml  # AMD/DirectML EP (non-QDQ models only)
+# pip install torch --index-url https://download.pytorch.org/whl/cu130  # VLM + ESRGAN
+# pip install transformers      # SmolVLM caption/chat
+# pip install onnxscript        # only for convert_esrgan_onnx.py
+# pip install sherpa-onnx      # TTS (/v1/audio/speech), Supertonic 3 model auto-downloads

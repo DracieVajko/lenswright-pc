@@ -1,0 +1,3216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Lenswright local AI workbench: image generation, transcription, upscaling, captioning and media tools on one local API.">
+<title>Lenswright</title>
+<style>
+/* ─────────────────────────────────────────────────────────────────────────
+ * design-systems/together-ai/tokens.css
+ *
+ * Structured token bindings for "Design System Inspired by Together AI".
+ * Pastel-gradient dreamscape for enterprise AI infrastructure: airy
+ * optimism meets technical precision, dual light/dark world approach.
+ *
+ * Key brand decisions encoded here:
+ *   - Pure white light sections; Deep midnight blue (#010120) for dark sections
+ *   - "The Future" font with aggressive negative tracking throughout
+ *   - PP Neue Montreal Mono for uppercase section labels — technical taste
+ *   - Sharp geometry (4px, 8px) — never pill, never generous rounding
+ *   - Dark-blue-tinted shadows (rgba(1,1,32,0.1)) — ties to brand midnight
+ *   - Brand Magenta (#ef2cc1) + Orange (#fc4c02) for illustrations ONLY
+ *   - Lavender (#bdbbff) as a soft secondary UI accent
+ * ───────────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* ─── Surface ─────────────────────────────────────────────────────
+   * Pure white for the light "business" world. Dark blue sections
+   * (the research/technical world) are applied as section overrides
+   * in components, not as the base --bg token. */
+  --bg: #ffffff;
+  --surface: #ffffff;        /* Cards on white — subtle glass tint in components */
+  --surface-warm: var(--surface); /* no warm tier — system uses cool/neutral palette */
+
+  /* ─── Foreground ──────────────────────────────────────────────────
+   * Pure black on light; aliased to white on dark sections via component
+   * overrides. The soft lavender muted provides a gentle secondary tint. */
+  --fg: #000000;             /* Pure Black on light surfaces */
+  --fg-2: rgba(0, 0, 0, 0.6); /* Black 40 — de-emphasized secondary text */
+  --muted: #666666;          /* Approximated from Black 40 on white for readability */
+  --meta: var(--muted);      /* alias */
+
+  /* ─── Border ──────────────────────────────────────────────────────
+   * Semi-transparent borders using rgba — together with the dark blue
+   * shadow they give a "glass on white" quality to containment. */
+  --border: #ebebeb;         /* ≈ rgba(0,0,0,0.08) on white — subtle containment */
+  --border-soft: var(--border); /* alias — single border tier for light sections */
+
+  /* ─── Accent ──────────────────────────────────────────────────────
+   * Dark Blue (#010120) as the primary CTA — it IS the dark world's
+   * surface color, making CTAs feel grounded in the brand universe.
+   * Brand Magenta and Orange are illustration-only; never use as --accent. */
+  --accent: #010120;         /* Dark Blue — primary CTA on light surfaces */
+  --accent-on: #ffffff;
+  --accent-hover: color-mix(in oklab, var(--accent), white 8%);
+  --accent-active: color-mix(in oklab, var(--accent), white 16%);
+
+  /* ─── Semantic ────────────────────────────────────────────────────
+   * Standard semantic palette against the clean white light world. */
+  --success: #15803d;
+  --warn: #eab308;
+  --danger: #dc2626;
+
+  /* ─── Typography ──────────────────────────────────────────────────
+   * "The Future" for all display and body — negative tracking throughout.
+   * PP Neue Montreal Mono for uppercase technical labels and markers.
+   * Weight range: 400 (regular) and 500 (medium) — NO bold.
+   * Tight line-heights (1.25–1.30) create a dense, information-rich feel. */
+  --font-display: "The Future", Arial, ui-sans-serif, sans-serif;
+  --font-body: "The Future", Arial, ui-sans-serif, sans-serif;
+  --font-mono: "PP Neue Montreal Mono", Georgia, ui-monospace, monospace;
+
+  /* Type scale — DESIGN.md §3. 64px display, 40px section, 28px sub. */
+  --text-xs: 10px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-3xl: 40px;
+  --text-4xl: 64px;
+
+  --leading-body: 1.3;
+  --leading-tight: 1.0;
+  --tracking-display: -0.03em;
+
+  /* ─── Spacing ─────────────────────────────────────────────────────
+   * Generous section spacing (80–120px) for optimistic breathing room. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --section-y-desktop: 80px;
+  --section-y-tablet: 48px;
+  --section-y-phone: 32px;
+
+  /* ─── Radius ──────────────────────────────────────────────────────
+   * Sharp geometry — never pill, never generous rounding. */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-pill: 9999px;
+
+  /* ─── Elevation ───────────────────────────────────────────────────
+   * Dark-blue-tinted shadow — the subtle blue cast ties elevated
+   * elements to the brand's midnight-blue dark mode. */
+  --elev-flat: none;
+  --elev-ring: 0 0 0 1px var(--border);
+  --elev-raised: rgba(1, 1, 32, 0.1) 0px 4px 10px;
+
+  /* ─── Focus ring ────────────────────────────────────────────────── */
+  --focus-ring: 0 0 0 3px color-mix(in oklab, var(--accent), transparent 70%);
+
+  /* ─── Motion ────────────────────────────────────────────────────── */
+  --motion-fast: 150ms;
+  --motion-base: 200ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ─── Layout ────────────────────────────────────────────────────── */
+  --container-max: 1200px;
+  --container-gutter-desktop: 24px;
+  --container-gutter-tablet: 16px;
+  --container-gutter-phone: 12px;
+}
+
+:root {
+  color-scheme: light;
+  --panel: var(--surface);
+  --panel2: color-mix(in oklab, var(--surface), var(--border) 30%);
+  --input: var(--surface);
+  --text: var(--fg);
+  --border2: var(--border);
+  --ok: var(--success);
+  --skeleton: color-mix(in oklab, var(--surface), var(--border) 50%);
+}
+
+:root.dark {
+  color-scheme: dark;
+  --bg: oklch(0.17 0.02 275);
+  --surface: var(--bg);
+  --fg: oklch(0.97 0 0);
+  --fg-2: color-mix(in oklab, var(--fg), transparent 28%);
+  --muted: color-mix(in oklab, var(--fg), transparent 42%);
+  --border: color-mix(in oklab, var(--fg), transparent 84%);
+  --border-soft: var(--border);
+  --panel: var(--surface);
+  --panel2: color-mix(in oklab, var(--fg), transparent 93%);
+  --input: color-mix(in oklab, var(--fg), transparent 94%);
+  --text: var(--fg);
+  --border2: var(--border);
+  --skeleton: color-mix(in oklab, var(--fg), transparent 90%);
+  --elev-raised: 0 4px 10px color-mix(in oklab, var(--fg), transparent 92%);
+  --accent: oklch(0.86 0.1 285);
+  --accent-on: oklch(0.17 0.02 275);
+  --success: oklch(0.86 0.14 145);
+  --warn: oklch(0.85 0.12 85);
+  --danger: oklch(0.76 0.15 20);
+}
+body { font-family: var(--font-body); background: var(--bg); color: var(--fg); margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); -webkit-font-smoothing: antialiased; }
+.topbar { height: 64px; padding: 0 var(--space-6); background: var(--surface); border-bottom: 1px solid var(--border); display: flex; gap: var(--space-3); align-items: center; position: sticky; top: 0; z-index: 10; line-height: 1; }
+.topbar h1 { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500; letter-spacing: var(--tracking-display); margin: 0; }
+.eyebrow { font-family: var(--font-mono); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+#status { font-family: var(--font-body); font-size: 13px; color: var(--fg); line-height: 1.6; margin-top: var(--space-2); }
+.status-summary { display: block; }
+.status-block { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-4); }
+#status b.ok { color: var(--success); } #status b.bad { color: var(--danger); }
+.ico { width: 14px; height: 14px; flex: 0 0 auto; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+button.ico-btn, a.ico-btn { display: inline-flex; align-items: center; gap: 6px; }
+.app-shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: calc(100vh - 64px); }
+.sidebar { background: var(--surface); border-right: 1px solid var(--border); padding: var(--space-6) var(--space-3); position: sticky; top: 64px; height: calc(100vh - 64px); overflow-y: auto; }
+.brand { padding: 0 var(--space-3) var(--space-6); }
+.brand-name { display: block; font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500; letter-spacing: var(--tracking-display); }
+.brand-sub { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.tabs { display: flex; flex-direction: column; gap: 2px; }
+.tabs button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 12px; text-align: left; font-family: var(--font-body); font-size: var(--text-sm); font-weight: 400; color: var(--fg-2); background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); cursor: pointer; transition: background var(--motion-fast) var(--ease-standard); line-height: 1.2; }
+.tabs button:hover { background: var(--panel2); color: var(--fg); }
+.tabs button.active { background: var(--accent); color: var(--accent-on); border-color: var(--accent); }
+.tabs button { position: relative; }
+.tabs button.active::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: color-mix(in oklab, var(--accent), white 55%); }
+.hero-accent { background: linear-gradient(112deg, var(--accent), color-mix(in oklab, var(--accent), white 10%) 62%, color-mix(in oklab, var(--accent), white 38%)); color: var(--accent-on); }
+.hero-accent .eyebrow, .hero-accent .hint, .hero-accent .stat-card .k, .hero-accent .stat-card .d { color: var(--accent-on); }
+.hero-accent .stat-card { border-color: color-mix(in oklab, var(--accent-on), transparent 65%); }
+.hero-title { font-family: var(--font-display); font-size: var(--text-2xl); font-weight: 500; letter-spacing: var(--tracking-display); margin-top: 4px; }
+.tabs button .ico { width: 16px; height: 16px; }
+.sidebar-foot { margin-top: var(--space-6); padding: var(--space-3); border-top: 1px solid var(--border); }
+.engine-state { display: flex; align-items: center; gap: var(--space-2); font-size: 11px; color: var(--fg-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex: none; }
+.dot.bad { background: var(--danger); }
+main { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: var(--space-6); padding: var(--space-6); max-width: 1440px; margin: 0 auto; align-items: start; }
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-6); box-shadow: var(--elev-raised); }
+label { display: block; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: var(--space-5) 0 var(--space-2); }
+.panel > label:first-child, .row > div > label:first-child { margin-top: 0; }
+input[type=text], input[type=number], input[type=password], input[type=search], input[type=color], textarea, select { width: 100%; box-sizing: border-box; background: var(--input); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; font-family: var(--font-body); font-size: var(--text-sm); line-height: var(--leading-body); }
+input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+select option { background: var(--surface); color: var(--fg); }
+textarea { min-height: 88px; resize: vertical; }
+.row { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; } .row > div { flex: 1; min-width: 140px; }
+.row-between { display: flex; gap: var(--space-3); align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); margin: var(--space-3) 0; }
+.stat-card { display: flex; flex-direction: column; gap: 2px; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.stat-card .k { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.stat-card .v { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500; letter-spacing: var(--tracking-display); }
+.stat-card .d { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+.endpoint-list { display: flex; flex-direction: column; }
+.endpoint { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 8px 0; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 11px; }
+.endpoint:last-child { border-bottom: 0; }
+.output-toolbar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.output-list { display: flex; flex-direction: column; }
+.output-row { display: flex; align-items: center; gap: var(--space-3); padding: 8px 0; border-bottom: 1px solid var(--border); }
+.output-row:last-child { border-bottom: 0; }
+.output-thumb { width: 48px; height: 48px; flex: none; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel2); }
+.output-icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 10px; color: var(--muted); text-transform: uppercase; }
+.output-info { flex: 1; min-width: 0; }
+.output-name { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.output-actions { display: flex; align-items: center; gap: var(--space-2); }
+.icon-button { width: 34px; height: 34px; min-height: 34px; padding: 0; display: grid; place-items: center; }
+.icon-button .ico { width: 16px; height: 16px; vertical-align: 0; }
+.icon-button.danger { color: var(--danger); }
+#outputPreview { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--fg); padding: 0; width: min(900px, 92vw); }
+#outputPreview::backdrop { background: color-mix(in oklab, var(--bg), transparent 25%); }
+.preview-head, .preview-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); }
+.preview-head { border-bottom: 1px solid var(--border); }
+.preview-foot { border-top: 1px solid var(--border); }
+.preview-body { padding: var(--space-5); max-height: 70vh; overflow: auto; }
+.preview-body img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.modelrow { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; max-width: 100%; } .modelrow select { flex: 1; min-width: 0; }
+button { font-family: var(--font-body); font-size: var(--text-sm); color: var(--fg); background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 9px 12px; min-height: 36px; cursor: pointer; transition: background var(--motion-fast) var(--ease-standard); }
+button:hover { background: color-mix(in oklab, var(--panel2), var(--fg) 8%); }
+input[type=range] { accent-color: var(--accent); width: 100%; }
+input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+input[type=file] { max-width: 100%; background: var(--input); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px; font-family: var(--font-mono); font-size: 11px; }
+input[type=file]::file-selector-button { font-family: var(--font-body); font-size: 12px; font-weight: 500; color: var(--accent-on); background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: 8px 12px; min-height: 34px; margin-right: 10px; cursor: pointer; transition: background var(--motion-fast) var(--ease-standard); }
+input[type=file]::file-selector-button:hover { background: var(--accent-hover); }
+hr { border: 0; border-top: 1px solid var(--border); }
+button.dl { padding: 9px 12px; min-height: 40px; font-family: var(--font-body); font-size: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--fg); cursor: pointer; white-space: nowrap; transition: background var(--motion-fast) var(--ease-standard); }
+button.dl:hover { background: var(--panel2); }
+.mode-btn.active { background: var(--accent); color: var(--accent-on); border-color: var(--accent); }
+.mode-btn.active:hover { background: var(--accent-hover); color: var(--accent-on); }
+:root { --sage: oklch(0.84 0.09 130); --sage-ink: oklch(0.25 0.04 130); }
+.btn-sage { background: var(--sage); color: var(--sage-ink); border-color: var(--sage); border-radius: 9999px; }
+.btn-sage:hover { background: color-mix(in oklab, var(--sage), var(--sage-ink) 8%); color: var(--sage-ink); }
+.style-group h4 { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 6px; }
+.meta-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 9999px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.stepper { display: inline-flex; align-items: center; gap: 8px; }
+.stepper button { width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 9999px; }
+button.secondary { padding: 9px 12px; min-height: 40px; font-family: var(--font-body); font-size: 12px; color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+button.secondary:hover { background: var(--panel2); }
+button.go { width: 100%; min-height: 44px; margin-top: var(--space-4); padding: 10px 16px; font-family: var(--font-body); font-size: var(--text-sm); font-weight: 500; letter-spacing: -0.01em; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-on); cursor: pointer; transition: background var(--motion-fast) var(--ease-standard); }
+button.go.btn-sage { border-color: var(--sage); border-radius: 9999px; background: var(--sage); color: var(--sage-ink); }
+button.go.btn-sage:hover { border-color: var(--sage); background: color-mix(in oklab, var(--sage), var(--sage-ink) 8%); color: var(--sage-ink); }
+button.go:hover { background: var(--accent-hover); }
+button.go:active { transform: translateY(1px); }
+button:disabled, a[aria-disabled="true"] { cursor: not-allowed; opacity: .5; }
+.hint, .field-help { font-family: var(--font-mono); font-size: 11px; color: var(--muted); margin-top: var(--space-1); }
+#warn { background: color-mix(in oklab, var(--warn), var(--surface) 82%); border: 1px solid var(--warn); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12px; margin-bottom: var(--space-4); display: none; }
+#gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); }
+#gallery figure img { aspect-ratio: 1 / 1; object-fit: cover; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+figure img { width: 100%; display: block; }
+figcaption { font-size: 11px; padding: 10px; color: var(--muted); word-break: break-word; }
+figcaption a, a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+#webConsole { font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; background: var(--input); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; min-height: 60px; max-height: 260px; overflow-y: auto; user-select: text; }
+img.preview { max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-top: var(--space-2); }
+canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); cursor: crosshair; touch-action: none; }
+#txtout, #capout, #toolout { font-size: 13px; background: var(--input); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-top: var(--space-3); white-space: pre-wrap; min-height: 48px; }
+.console-panel { background: var(--accent); border-radius: var(--radius-md); padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-4); box-shadow: var(--elev-raised); max-height: 340px; overflow: hidden; }
+.console-panel .eyebrow { color: color-mix(in oklab, var(--accent-on), transparent 45%); }
+.console-panel a { color: var(--accent-on); }
+.console-panel #webConsole { flex: 1; min-height: 180px; background: color-mix(in oklab, var(--accent-on), transparent 94%); border-color: color-mix(in oklab, var(--accent-on), transparent 88%); color: var(--accent-on); }
+.empty { font-family: var(--font-mono); font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: var(--space-4); text-align: center; }
+.skeleton { background: var(--skeleton); color: var(--muted); border-radius: var(--radius-sm); animation: pulse 1.4s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+.state { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; padding: 3px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.state[data-state="running"] { color: var(--success); }
+.state[data-state="starting"] { color: var(--warn); }
+.state[data-state="error"] { color: var(--danger); }
+.state[data-state="idle"] { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (max-width: 1100px) { .app-shell { grid-template-columns: 200px minmax(0, 1fr); } .tabs button { font-size: 12px; } main { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .app-shell { grid-template-columns: 1fr; } .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); } .tabs { flex-direction: row; flex-wrap: wrap; } .tabs button { width: auto; min-height: 40px; } }
+@media (max-width: 640px) { .topbar { height: auto; min-height: 64px; padding: 12px; flex-wrap: wrap; } main { padding: 12px; } .panel { padding: 16px; } .tabs button { font-size: 11px; min-height: 40px; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+<div class="eyebrow" style="margin-bottom:2px">Lenswright  local AI</div>
+<div class="brand-name">lenswright</div>
+<button class="dl ico-btn" onclick="refresh()" title="Reload server status and models" style="margin-left:auto"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Refresh</button>
+<button id="themeBtn" class="dl ico-btn" onclick="toggleTheme()" title="Switch colour theme"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span id="themeLabel">Dark</span></button>
+</header>
+<div class="app-shell">
+<aside class="sidebar" data-od-id="sidebar">
+<div class="brand"><span class="brand-name">lenswright</span><span class="brand-sub">local AI workbench</span></div>
+<div class="tabs" role="tablist">
+<button id="tabOverview" role="tab" aria-selected="true" class="active" onclick="showTab('overview')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Overview</button>
+<button id="tabTxt" role="tab" aria-selected="false" onclick="showTab('txt')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Generate</button>
+<button id="tabTr" role="tab" aria-selected="false" onclick="showTab('tr')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Transcribe</button>
+<button id="tabUp" role="tab" aria-selected="false" onclick="showTab('up')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M7 10l5-5 5 5M4 4h4M16 4h4"/></svg>Upscale</button>
+<button id="tabCap" role="tab" aria-selected="false" onclick="showTab('cap')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h14M5 16h9"/></svg>Caption</button>
+<button id="tabImg" role="tab" aria-selected="false" onclick="showTab('img')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="9" cy="10" r="1.5"/><path d="m4 18 5-4 4 3 3-2 4 4"/></svg>Edit &amp; Inpaint</button>
+<button id="tabTools" role="tab" aria-selected="false" onclick="showTab('tools')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L4 16l4 4 5-5a4 4 0 0 0 5-5l-3 3-3-3 3-3Z"/></svg>Tools</button>
+<button id="tabOutputs" role="tab" aria-selected="false" onclick="showTab('outputs')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Outputs</button>
+<button id="tabModels" role="tab" aria-selected="false" onclick="showTab('models')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/></svg>Models</button>
+<button id="tabSettings" role="tab" aria-selected="false" onclick="showTab('settings')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.5A7 7 0 0 0 5 12a7 7 0 0 0 .1 1.2l-2 1.5 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.7a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.5A7 7 0 0 0 19 12Z"/></svg>Settings</button>
+<button id="tabTasks" role="tab" aria-selected="false" onclick="showTab('tasks')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Tasks</button>
+</div>
+<div class="sidebar-foot"><span class="eyebrow">10 tools · one local API</span><div class="engine-state" style="margin-top:var(--space-2)"><span class="dot" id="sidebar-dot"></span><span id="sidebar-status">Checking server…</span></div></div>
+</aside>
+<main>
+<div class="panel">
+<div id="warn"></div>
+<div id="imagemodelwrap">
+<label>Image model</label>
+<div class="modelrow">
+<select id="model" aria-label="Image model" onchange="try{localStorage.setItem('u_model',this.value)}catch(e){}; syncDownloads()"><option value="">Loading models…</option></select>
+<button class="dl" id="dlImage" onclick="downloadSelected('image')" style="display:none">Download</button>
+</div>
+<div class="hint" id="dlImageHint"></div>
+</div>
+
+<div id="formOverview" role="tabpanel" aria-labelledby="tabOverview">
+<div class="hero-accent" style="padding:var(--space-5);border-radius:var(--radius-md)">
+<div class="eyebrow">system at a glance</div>
+<div class="hero-title">Overview</div>
+<p class="hint">Live status read from this server on load and refresh.</p>
+</div>
+<div class="status-block" style="margin-top:var(--space-5)">
+<div class="row-between"><span class="eyebrow">Server status</span><span class="state" id="ov-state" data-state="idle">Checking</span></div>
+<div id="status" class="status-summary skeleton" role="status" aria-live="polite">Connecting to the local server…</div>
+</div>
+<div class="stat-grid" style="margin-top:var(--space-5);grid-template-columns:repeat(2,minmax(0,1fr))">
+<div class="stat-card"><span class="k">Image models available</span><span class="v" id="ov-image-count">—</span><span class="d">Ready to generate images</span></div>
+<div class="stat-card"><span class="k">Model for the next render</span><span class="v" id="ov-loaded-model" style="font-size:var(--text-lg)">—</span><span class="d">Loaded when a job starts</span></div>
+<div class="stat-card"><span class="k">Transcription model</span><span class="v" id="ov-audio-model" style="font-size:var(--text-lg)">—</span><span class="d" id="ov-audio-state">Installation and load state</span></div>
+<div class="stat-card"><span class="k">API address</span><span class="v" style="font-size:var(--text-lg)">127.0.0.1:8101</span><span class="d">For other apps and the phone</span></div>
+</div>
+<p class="hint">This panel explains what is ready to use. Other tabs keep the header clear.</p>
+</div>
+
+<div id="formTxt" style="display:none">
+<div class="hero-accent" data-od-id="server-hero" style="margin-bottom:var(--space-5);padding:var(--space-5);border-radius:var(--radius-md)">
+<div class="eyebrow">local AI workbench</div>
+<div class="hero-title">Generate</div>
+<p class="hint">Diffusion, restoration and transcription on one local API</p>
+<div class="stat-grid" style="margin-top:var(--space-5)">
+<div class="stat-card"><span class="k">models</span><span class="v" id="hero-models">—</span><span class="d">from /v1/models</span></div>
+<div class="stat-card"><span class="k">engines</span><span class="v">3</span><span class="d">diffusion · whisper · upscale</span></div>
+<div class="stat-card"><span class="k">API port</span><span class="v">8101</span><span class="d">localhost</span></div>
+</div>
+</div>
+<div style="margin-bottom:var(--space-5)">
+<div class="eyebrow">Prompt tools</div>
+<div class="row" style="margin-top:8px">
+<button class="dl" id="sample-prompts-btn" type="button">Sample prompts</button>
+<button class="dl" id="add-styles-btn" type="button">Add styles</button>
+</div>
+<div class="row" id="selected-styles" style="margin-top:12px"></div>
+<div id="sample-panel" style="display:none;margin-top:12px"></div>
+<div id="styles-panel" style="display:none;margin-top:12px">
+<div id="style-groups"></div>
+<div class="row" style="margin-top:12px">
+<button class="dl" id="styles-clear" type="button">Clear</button>
+<button class="dl btn-sage" id="styles-apply" type="button">Apply</button>
+</div>
+</div>
+</div>
+
+<div style="margin-bottom:var(--space-5)">
+<div class="eyebrow">Parameters</div>
+<div class="row" style="margin-top:8px">
+<div><label>Aspect ratio</label><select id="param-aspect">
+<option value="1:1">square (1:1)</option>
+<option value="4:3">landscape (4:3)</option>
+<option value="3:4">portrait (3:4)</option>
+<option value="16:9">wide (16:9)</option>
+<option value="9:16">tall (9:16)</option>
+<option value="custom">custom</option></select></div>
+<div><label>Width</label><input id="param-width" type="number" value="512" min="256" max="2048" style="width:100%"></div>
+<div><label>Height</label><input id="param-height" type="number" value="512" min="256" max="2048" style="width:100%"></div>
+<div><label>Seed</label><div class="stepper"><input id="param-seed" type="number" value="42" style="width:90px"><button id="seed-minus" type="button">−</button><button id="seed-plus" type="button">+</button></div></div>
+<div><label>Lock seed</label><input id="lock-seed" type="checkbox"></div>
+<div><label>Steps</label><div class="stepper"><input id="param-steps" type="number" value="6" min="1" max="100" style="width:64px"><button id="steps-minus" type="button">−</button><button id="steps-plus" type="button">+</button></div></div>
+</div>
+<p class="hint">Size is rounded to 32 px. A locked seed is reused; an unlocked seed is generated by the server and shown on the result.</p>
+</div>
+
+<label>Prompt</label>
+<textarea id="prompt" placeholder="a cozy mountain cabin at sunset, pine forest, detailed"></textarea>
+<label>Negative prompt</label>
+<textarea id="negprompt" placeholder="blurry, low quality, distorted, watermark"></textarea>
+<label>Guidance (1.0 = LCM fast; >1 uses negative prompt, slower)</label>
+<input type="number" id="guidance" value="1.0" min="1" max="3" step="0.1" style="width:100%">
+<label>Repeats (number of images, 1-4)</label>
+<input type="number" id="repeats" value="1" min="1" max="4" step="1" style="width:100%">
+<button class="go ico-btn btn-sage" id="btnTxt" onclick="generateTxt()" style="justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.5"/></svg>Generate</button>
+</div>
+
+<div id="imageModeBar" class="row" style="display:none;margin-bottom:var(--space-4)">
+<div><button class="dl mode-btn active" id="modeEdit" type="button" onclick="setImageMode('edit')">Edit image</button></div>
+<div><button class="dl mode-btn" id="modeInpaint" type="button" onclick="setImageMode('inpaint')">Inpaint / outpaint</button></div>
+</div>
+<div id="formImg" style="display:none">
+<label>Reference image</label>
+<input type="file" id="refimg" accept="image/*" onchange="previewRef(this,'refprev')">
+<img id="refprev" class="preview" style="display:none">
+<label>Prompt (what to change / style)</label>
+<textarea id="prompt2" placeholder="same cabin in winter, snow, night lights"></textarea>
+<label>Negative prompt</label>
+<textarea id="negprompt2" placeholder="blurry, low quality, distorted"></textarea>
+<div class="row">
+<div><label>Resolution</label><select id="size2" onchange="toggleCustom('size2','sizecustom2')">
+<option>256x256</option><option selected>512x512</option><option>768x768</option><option>1024x1024</option><option value="custom">custom…</option></select>
+<input id="sizecustom2" type="text" placeholder="WxH" style="display:none"></div>
+<div><label>Quality (effort)</label><select id="quality2"><option value="low">low</option><option value="medium" selected>medium</option><option value="high">high</option></select></div>
+</div>
+<label>Guidance (1.0 = LCM)</label>
+<input type="number" id="guidance2" value="1.0" min="1" max="3" step="0.1" style="width:100%">
+<label>Repeats (1-4)</label>
+<input type="number" id="repeats2" value="1" min="1" max="4" step="1" style="width:100%">
+<label>Change strength: <span id="strval">0.75</span></label>
+<input type="range" id="strength" min="0.1" max="1" step="0.05" value="0.75" style="width:100%" oninput="document.getElementById('strval').textContent=this.value">
+<button class="go" id="btnImg" onclick="generateImg()">Generate from reference</button>
+<button class="go" id="btnColorize" onclick="colorizeImg()" style="background:var(--accent);margin-top:8px">Colorize (DDColor, B&W → color)</button>
+<button class="go" id="btnRestore" onclick="restoreImg()" style="background:var(--accent);margin-top:8px">Restore (InstructPix2Pix, full repair)</button>
+</div>
+
+<div id="formPaint" style="display:none">
+<label>Image to fix (e.g. remove people in background)</label>
+<input type="file" id="paintimg" accept="image/*" onchange="loadPaint(this)">
+<label>Paint over the area to replace (white = repaint)</label>
+<canvas id="maskpad" width="384" height="384"></canvas>
+<div class="row">
+<div><label>Brush</label><input type="range" id="brush" min="4" max="60" value="24" style="width:100%"></div>
+<div><label>&nbsp;</label><button onclick="clearMask()" style="width:100%;padding:8px;border-radius:6px;border:1px solid var(--border2);background:var(--panel2);color:var(--fg);cursor:pointer">Clear mask</button></div>
+</div>
+<div class="row">
+<div><label>Mode</label><select id="paintmode" onchange="togglePaintColor()">
+<option value="add">Add / replace (prompt)</option>
+<option value="remove">Remove (prompt: empty background)</option>
+<option value="color">Change color (no AI)</option>
+<option value="outpaint">Expand canvas (outpaint)</option>
+</select></div>
+<div id="paintcolorwrap" style="display:none"><label>Target color</label><input type="color" id="paintcolor" value="#0066ff" style="width:100%;height:38px"></div>
+<div id="paintmarginwrap" style="display:none"><label>Expand each side by (%)</label><input type="number" id="paintmargin" value="25" min="5" max="100" step="5" style="width:100%"></div>
+</div>
+<label>Prompt (what should be there instead)</label>
+<textarea id="prompt3" placeholder="empty street, no people, clean background"></textarea>
+<label>Negative prompt</label>
+<textarea id="negprompt3" placeholder="blurry, low quality, distorted"></textarea>
+<div class="row">
+<div><label>Resolution</label><select id="size3" onchange="toggleCustom('size3','sizecustom3')">
+<option>256x256</option><option selected>512x512</option><option>768x768</option><option value="custom">custom…</option></select>
+<input id="sizecustom3" type="text" placeholder="WxH" style="display:none"></div>
+<div><label>Guidance</label><input type="number" id="guidance3" value="1.0" min="1" max="3" step="0.1" style="width:100%"></div>
+</div>
+<label>Inpaint strength: <span id="strval3">0.85</span></label>
+<input type="range" id="strength3" min="0.1" max="1" step="0.05" value="0.85" style="width:100%" oninput="document.getElementById('strval3').textContent=this.value">
+<button class="go" id="btnPaint" onclick="generatePaint()">Inpaint masked area</button>
+</div>
+
+<div id="formUp" style="display:none">
+<label>Image to upscale (Real-ESRGAN fast; SwinIR faithful; Z-Image generative refine)</label>
+<input type="file" id="upimg" accept="image/*" onchange="previewRef(this,'upprev')">
+<img id="upprev" class="preview" style="display:none">
+<div class="row">
+<div><label>Scale</label><select id="upscale"><option value="2" selected>2x</option><option value="3">3x</option><option value="4">4x</option></select></div>
+<div><label>Model</label><div class="modelrow"><select id="upmodel" onchange="try{localStorage.setItem('u_upmodel',this.value)}catch(e){}; syncDownloads()"><option value="RealESRGAN_x4v3">RealESRGAN x4</option></select><button class="dl" id="dlUpscale" onclick="downloadSelected('upscale')" style="display:none">Download</button></div><div class="hint" id="dlUpscaleHint"></div></div>
+</div>
+<div class="row">
+<div><label>Z-Image prompt (optional)</label><input type="text" id="upprompt" placeholder="high quality, sharp natural detail"></div>
+<div><label>Z-Image strength</label><input type="number" id="upstrength" value="0.33" min="0.05" max="0.9" step="0.05"></div>
+</div>
+<button class="go" id="btnUp" onclick="generateUp()">Upscale</button>
+</div>
+
+<div id="formTr" style="display:none">
+<label>Audio or video file (mp3/wav/m4a/webm/mp4, max 500 MB)</label>
+<input type="file" id="trfile" accept="audio/*,video/*">
+<div class="row">
+<div><label>Whisper model</label><div class="modelrow"><select id="trmodel" onchange="try{localStorage.setItem('u_trmodel',this.value)}catch(e){}; syncDownloads()"><option value="small">small</option></select><button class="dl" id="dlAudio" onclick="downloadSelected('audio')" style="display:none">Download</button></div><div class="hint" id="dlAudioHint"></div></div>
+<div><label>Language (empty = auto)</label><select id="trlang"><option value="">auto</option><option value="sk">sk</option><option value="cs">cs</option><option value="en">en</option></select></div>
+<div><label>Output</label><select id="trOutput"><option value="both" selected>transcript + subtitles</option><option value="txt">transcript (.txt)</option><option value="md">transcript (.md)</option><option value="srt">subtitles (.srt)</option><option value="vtt">subtitles (.vtt)</option><option value="json">json</option><option value="verbose_json">json + segments</option></select></div>
+</div>
+<div class="row">
+<div><label><input type="checkbox" id="trsplit"> Split into 30s chunks (remote WhisperApi only)</label></div>
+<div><label><input type="checkbox" id="trvad"> Silero VAD (skip silence; falls back to full audio)</label></div>
+<div><label><input type="checkbox" id="trDelete" disabled> Delete source after success <span class="hint">(server-side Tasks only)</span></label></div>
+</div>
+<div class="row">
+<div><label>Post-process (configured LLM provider)</label><select id="trpp"><option value="" selected>none</option><option value="cleanup">cleanup (fix spelling/punctuation)</option><option value="translate">translate</option><option value="summarize">summarize</option><option value="rewrite">rewrite</option></select></div>
+<div><label>Post-process target language</label><select id="trpplang"><option value="sk" selected>sk</option><option value="cs">cs</option><option value="en">en</option><option value="de">de</option><option value="pl">pl</option><option value="uk">uk</option><option value="hu">hu</option></select></div>
+</div>
+<button class="go ico-btn" id="btnTr" onclick="generateTr()" style="justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Transcribe</button>
+<div class="hint" id="trjob"><span id="trjobText"></span> <a href="#" id="trstop" style="display:none;color:var(--danger)" onclick="cancelJob();return false">stop</a></div>
+
+<hr style="border:0;border-top:1px solid var(--border2);margin:16px 0 8px">
+<div class="row-between"><label style="font-size:14px;font-weight:600;color:var(--text);margin:0">Live transcription (localhost only)</label><span id="liveState" class="state" data-state="idle" role="status" aria-live="polite">Idle</span></div>
+<div class="hint" id="liveHelp">Captures microphone and shared-tab audio continuously and writes two text files. Browser audio capture needs a secure context, so this works only when the page is opened on localhost; no TLS is configured and no audio is ever saved.</div>
+<div class="row">
+<div><label><input type="checkbox" id="liveMic" checked> Microphone</label></div>
+<div><label><input type="checkbox" id="liveDevice" checked> Shared tab audio</label></div>
+<div><label>Language (empty = auto)</label><select id="liveLang"><option value="">auto</option><option value="sk">sk</option><option value="cs">cs</option><option value="en">en</option></select></div>
+</div>
+<div class="row" style="margin-top:8px">
+<button class="go ico-btn" id="btnLiveStart" onclick="startLive()" style="margin-top:0;justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Start live</button>
+<button class="go ico-btn" id="btnLiveStop" onclick="stopLive()" style="margin-top:0;background:var(--danger);justify-content:center" disabled><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>Stop live</button>
+</div>
+<div class="hint" id="liveStatus" role="status" aria-live="polite">Idle. Select a source, then start live capture.</div>
+<div class="hint" id="liveSkip" role="status">Skipped sources: none.</div>
+<div class="row">
+<div><label>Microphone tail</label><div id="liveTailMic" class="hint" style="min-height:18px">…</div></div>
+<div><label>Device tail</label><div id="liveTailDevice" class="hint" style="min-height:18px">…</div></div>
+</div>
+<div class="row">
+<div><a href="#" id="liveLinkMic" style="display:none;color:var(--accent);font-size:12px" target="_blank" rel="noopener">Open microphone transcript</a></div>
+<div><a href="#" id="liveLinkDevice" style="display:none;color:var(--accent);font-size:12px" target="_blank" rel="noopener">Open device transcript</a></div>
+</div>
+
+<hr style="border:0;border-top:1px solid var(--border2);margin:16px 0 8px">
+<label style="font-size:14px;font-weight:600;color:var(--text);margin:0">Upload batch (PC)</label>
+<div class="hint">The browser uploads the selected files. For a server-side folder job with optional source deletion, use the Tasks tab or the CLI runner. Default folder: <code>~/Music/Recordings</code>.</div>
+<div class="row">
+<div style="flex:2"><label>Folder</label><input id="batchFolder" type="text" value="~/Music/Recordings"></div>
+<div><label>Folder picker</label><input id="batchFiles" type="file" webkitdirectory multiple accept="audio/*,video/*"></div>
+</div>
+<div class="row">
+<div><button class="go" id="batchRun" onclick="startBatch()">Run folder</button></div>
+<div><button class="go" id="batchCancel" onclick="cancelBatch()" style="background:var(--danger)">Cancel</button></div>
+</div>
+<div class="hint" id="batchProgressText">No batch running.</div>
+<div class="status-block" style="padding:8px"><div id="batchProgress" style="height:6px;width:0%;background:var(--accent);border-radius:99px"></div></div>
+
+<div id="txtout">transcript appears here…</div>
+<a href="#" id="trsave" style="display:none;color:var(--accent);font-size:12px" onclick="saveTranscript();return false">Save transcript</a>
+</div>
+
+<div id="formCap" style="display:none">
+<label>Image to describe (SmolVLM-500M, PC engine)</label>
+<input type="file" id="capimg" accept="image/*" onchange="previewRef(this,'capprev')">
+<img id="capprev" class="preview" style="display:none">
+<label>Prompt</label>
+<textarea id="prompt4" placeholder="Describe the image in detail."></textarea>
+<button class="go" id="btnCap" onclick="generateCap()">Caption</button>
+<div id="capout">caption appears here…</div>
+</div>
+
+<div id="formTools" style="display:none">
+<label>FFmpeg Tools — convert, compress, extract, trim</label>
+<div class="row">
+<div><label>Input file</label><input type="file" id="toolfile" accept="*/*"></div>
+<div><label>Operation</label><select id="toolop" onchange="refreshToolPresets()">
+<option value="convert-video">Convert Video</option>
+<option value="convert-audio">Convert Audio</option>
+<option value="convert-image">Convert Image</option>
+<option value="extract-audio">Extract Audio</option>
+<option value="trim">Trim</option>
+<option value="compress">Compress</option>
+<option value="video-upscale">Video AI Upscale (GPU)</option>
+<option value="info">Media Info</option>
+</select></div>
+</div>
+<div id="toolPresetWrap" class="row" style="margin-top:8px"><div><label>Preset</label><select id="toolpreset"></select></div></div>
+<div id="toolUpscaleWrap" class="row" style="margin-top:8px;display:none">
+<div><label>Scale</label><select id="vupscale"><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></select></div>
+<div><label>Method</label><select id="vupmethod"><option value="auto">Auto (best available)</option><option value="vendor">Vendor GPU only</option><option value="realesrgan">Real-ESRGAN (frame-by-frame)</option></select></div>
+</div>
+<div id="vupVendorInfo" class="hint" style="margin-top:6px;display:none"></div>
+<div id="toolOpts"></div>
+<label>Custom flags (optional — overrides preset)</label>
+<textarea id="toolflags" rows="2" placeholder="-c:v libx264 -crf 23 -preset medium"></textarea>
+<div class="row" style="margin-top:6px">
+  <div><label>Output name</label><input type="text" id="tooloutname" value="output.mp4"></div>
+</div>
+<div class="row" style="margin-top:8px;gap:8px">
+  <button class="go" id="btnTool" onclick="runTool()" style="flex:1">Run preset</button>
+  <button class="go" id="btnToolCustom" onclick="runToolCustom()" style="flex:1;background:var(--accent)">Run custom flags</button>
+</div>
+<div id="toolout">result appears here…</div>
+</div>
+
+<div id="formOutputs" style="display:none">
+<label>Output folder (every job writes its result here)</label>
+<div class="modelrow">
+<input id="outputsDir" type="text" readonly style="flex:1" value="…">
+<button class="dl ico-btn" onclick="openOutputsFolder()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v9H3z"/></svg>Open folder</button>
+<button class="dl ico-btn" style="background:var(--panel2);color:var(--text)" onclick="loadOutputs()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Refresh</button>
+<button class="dl ico-btn" style="background:var(--danger)" onclick="cleanupOutputs()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Delete all</button>
+</div>
+<div class="hint" id="outputsHint"></div>
+<div class="row" style="margin:var(--space-3) 0">
+<div style="flex:2"><input id="outputSearch" type="search" placeholder="Search file name" oninput="applyOutputFilter()"></div>
+<div style="flex:1"><select id="outputKind" onchange="applyOutputFilter()"><option value="">All kinds</option><option value="image">Images</option><option value="audio">Audio</option><option value="video">Video</option><option value="text">Text</option><option value="file">Other</option></select></div>
+</div>
+<div class="output-toolbar">
+<label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="outputAll" onchange="toggleAllOutputs(this.checked)"> Select all</label>
+<span class="hint" id="outputSelected" style="margin:0">0 selected</span>
+<button class="dl icon-button danger" id="deleteSelected" type="button" title="Delete selected outputs" onclick="deleteSelectedOutputs()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+</div>
+<div id="outputsList" class="output-list"></div>
+</div>
+
+<div id="formModels" style="display:none">
+<label>Creative Studio</label>
+<div class="row" style="margin-bottom:8px">
+<div style="flex:2"><input type="text" id="studioBrief" placeholder="Describe the image you want to make (e.g. anime character, product photo, poster)"></div>
+<div style="max-width:130px"><button class="go" style="margin-top:0" onclick="recommendStudio()">Recommend</button></div>
+</div>
+<div id="studioResult"></div>
+
+<label style="margin-top:14px">Installed / available models</label>
+<div class="row" style="margin-bottom:8px">
+<div><button class="go" style="margin-top:0" onclick="loadCatalog()">Refresh catalog</button></div>
+</div>
+<div class="hint" id="modelTransportHint"></div>
+<div id="modelList"></div>
+
+<label style="margin-top:18px">Curated catalogue · metadata only</label>
+<div class="row" style="margin-bottom:8px">
+<div style="flex:2"><input id="catalogueSearch" type="search" placeholder="Search name, task, licence" oninput="loadCatalogue()"></div>
+<div><select id="catalogueTier" onchange="loadCatalogue()"><option value="">All tiers</option><option value="S">S</option><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></div>
+<div><select id="catalogueCategory" onchange="loadCatalogue()"><option value="">All categories</option><option value="image_generation">Image generation</option><option value="image_generation_editing">Generation + editing</option><option value="vision_language">Vision-language</option><option value="transcription">Transcription</option><option value="ocr">OCR</option><option value="ocr_document_ai">OCR + documents</option><option value="upscaling_restoration">Upscaling/restoration</option><option value="face_restoration">Face restoration</option><option value="colorization">Colorization</option><option value="background_removal">Background removal</option><option value="segmentation">Segmentation</option><option value="vision_language_vision_tasks">Vision tasks</option></select></div>
+</div>
+<div class="row" style="margin-bottom:8px">
+<div style="flex:1"><input id="catalogueLicense" type="text" placeholder="Licence contains… (e.g. Apache, MIT, OpenRAIL)" onchange="loadCatalogue()"></div>
+<div style="flex:1"><input id="catalogueRuntime" type="text" placeholder="Runtime contains… (e.g. ONNX, Diffusers)" onchange="loadCatalogue()"></div>
+<div><select id="catalogueRam" onchange="loadCatalogue()"><option value="">Any device RAM</option><option value="4">4 GB</option><option value="6">6 GB</option><option value="8">8 GB</option><option value="12">12 GB</option><option value="16">16 GB</option><option value="24">24 GB</option><option value="32">32 GB</option></select></div>
+</div>
+<div id="catalogueList"></div>
+
+<label style="margin-top:14px">Find models on HuggingFace</label>
+<div class="row">
+<div><input type="text" id="modelQuery" placeholder="e.g. dreamshaper, sdxl, realesrgan, whisper"></div>
+<div style="max-width:110px"><button class="go" style="margin-top:0" onclick="findModels()">Search</button></div>
+</div>
+<div id="findResults"></div>
+
+<label style="margin-top:14px">Custom models (outside catalog)</label>
+<div id="customList"></div>
+</div>
+
+<div id="formTasks" style="display:none">
+<label>Automated tasks — recurring workflows</label>
+<div id="tasksList" class="status-block" style="margin-top:var(--space-4)">Loading tasks...</div>
+<div class="row" style="margin-top:var(--space-4)">
+<div><button class="go" onclick="refreshTasks()">Refresh</button></div>
+<div><button class="go" onclick="showNewTaskForm()">+ New task</button></div>
+</div>
+<div id="newTaskForm" style="display:none;margin-top:var(--space-4)">
+<label>Task name</label><input type="text" id="taskName" placeholder="Daily transcription">
+<label>Folder to scan</label><input type="text" id="taskFolder" placeholder="C:/recordings">
+<label>Schedule</label><select id="taskSchedule"><option value="manual">Manual only</option><option value="interval">Every N minutes</option><option value="daily">Daily at time</option><option value="hourly">Hourly</option></select>
+<div id="taskScheduleOpts" style="margin-top:8px"></div>
+<label>Steps (comma-separated: check_folder,transcribe,llm_process,delete_source,save_output)</label><input type="text" id="taskSteps" value="check_folder,transcribe,delete_source,save_output">
+<label>Transcription model</label><select id="taskModel"><option value="turbo">turbo</option><option value="small">small</option><option value="medium">medium</option></select>
+<label>LLM provider (optional)</label><select id="taskLlm"><option value="none">none</option><option value="configured">configured (Settings)</option></select>
+<button class="go" onclick="createTask()" style="margin-top:8px">Create task</button>
+</div>
+<div id="taskResult" style="margin-top:var(--space-4)"></div>
+</div>
+
+<div id="formSettings" style="display:none">
+<label>Server</label>
+<label style="margin-top:14px">API token (optional)</label>
+<input id="apiToken" type="password" placeholder="LENSWRIGHT_API_TOKEN" autocomplete="off">
+<div class="hint">Stored in this browser only; sent as Authorization: Bearer.</div>
+<div data-od-id="server-status" style="margin-bottom:var(--space-4)">
+<div class="eyebrow">Server role &amp; endpoints</div>
+<div class="stat-grid">
+<div class="stat-card"><span class="k">Role</span><span class="v">PC server</span><span class="d">localhost:8101</span></div>
+<div class="stat-card"><span class="k">Mode</span><span class="v">Local</span><span class="d">Remote / Auto in Settings</span></div>
+<div class="stat-card"><span class="k">API</span><span class="v">OpenAI-style</span><span class="d">external harnesses</span></div>
+</div>
+<div class="endpoint-list">
+<div class="endpoint"><span>GET /health</span><span class="state ep-status" data-ep="health" data-state="idle">unknown</span></div>
+<div class="endpoint"><span>GET /v1/models</span><span class="state ep-status" data-ep="models" data-state="idle">unknown</span></div>
+<div class="endpoint"><span>POST /v1/images/generations | edits | inpaint | upscale</span><span class="state ep-status" data-ep="images" data-state="idle">unknown</span></div>
+<div class="endpoint"><span>POST /v1/audio/transcriptions | translations</span><span class="state ep-status" data-ep="audio" data-state="idle">unknown</span></div>
+<div class="endpoint"><span>GET /v1/ffmpeg/presets · POST /v1/ffmpeg/{op}</span><span class="state ep-status" data-ep="ffmpeg" data-state="idle">unknown</span></div>
+</div>
+<p class="hint" id="server-foot">Paths follow the API contract. Checking the local server…</p>
+<button class="dl" id="server-refresh" type="button" onclick="refresh()" style="margin-top:8px">Recheck endpoints</button>
+</div>
+<div id="settingsBox" class="skeleton" style="font-size:12px;background:var(--input);border:1px solid var(--border);border-radius:6px;padding:10px;white-space:pre-wrap">Loading server settings…</div>
+
+<label style="margin-top:14px">HuggingFace token</label>
+<input id="hfToken" type="password" placeholder="hf_..." autocomplete="off">
+<div style="display:flex;gap:8px;margin-top:4px">
+<button class="secondary" onclick="saveSecrets();return false">Save</button>
+<button class="secondary" onclick="testHfToken();return false">Test token</button>
+<span id="hfTokenState" style="font-size:11px;color:var(--muted);align-self:center"></span>
+</div>
+
+<label style="margin-top:14px">LLM provider (post-processing, meeting notes)</label>
+<select id="llmProvider">
+  <option value="none">none</option>
+  <option value="ollama">ollama</option>
+  <option value="lmstudio">lmstudio</option>
+  <option value="openai">openai</option>
+  <option value="anthropic">anthropic</option>
+  <option value="mistral">mistral</option>
+  <option value="gemini">gemini</option>
+  <option value="llamacpp">llamacpp</option>
+  <option value="custom">custom (OpenAI-compatible)</option>
+</select>
+<label style="margin-top:8px">Base URL</label>
+<input id="llmBaseUrl" type="text" placeholder="http://127.0.0.1:1234/v1" autocomplete="off">
+<label style="margin-top:8px">Model</label>
+<input id="llmModel" type="text" placeholder="qwen3.5-9b" autocomplete="off">
+<label style="margin-top:8px">API key</label>
+<input id="llmApiKey" type="password" placeholder="sk-..." autocomplete="off">
+<div style="display:flex;gap:8px;margin-top:6px">
+<button class="secondary" onclick="saveSecrets();return false">Save</button>
+<button class="secondary" onclick="testLlm();return false">Test LLM</button>
+<span id="llmState" style="font-size:11px;color:var(--muted);align-self:center"></span>
+</div>
+<div style="font-size:11px;color:var(--muted);margin-top:8px">Stored locally in <code>pc/settings.local.json</code> (git-ignored). Secrets are never returned by the API.</div>
+</div>
+
+</div>
+<div>
+<div class="panel console-panel">
+<div class="row-between" style="margin-bottom:8px">
+<span class="eyebrow">Console · every action</span>
+<span>
+<a class="ico-btn" href="#" onclick="copyLog();return false" style="font-size:11px;margin-right:12px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/></svg>copy</a>
+<a class="ico-btn" id="webConsoleClear" href="#" onclick="clearLog();return false" style="font-size:11px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>clear</a>
+</span>
+</div>
+<div id="webConsole" role="log" aria-live="polite">No activity yet. Actions and their results appear here.</div>
+</div>
+<div class="panel" id="recentPanel">
+<div class="row-between" style="margin-bottom:var(--space-3)">
+<span class="eyebrow">Recent outputs</span>
+<span style="display:flex;align-items:center;gap:10px"><span class="hint" id="gallery-count" style="margin:0"></span><a href="#" onclick="showTab('outputs');return false" style="font-size:11px">View all</a></span>
+</div>
+<input id="gallery-search" type="search" placeholder="Search prompt or seed" style="margin-bottom:var(--space-3)">
+<div id="galleryEmpty" class="empty">No outputs yet. Generate an image or run a job to see results here.</div>
+<div id="gallery"></div>
+</div>
+</div>
+</main>
+</div>
+<dialog id="outputPreview" aria-labelledby="outputPreviewTitle">
+<div class="preview-head">
+<div><div class="eyebrow" id="outputPreviewKind">preview</div><div class="hero-title" id="outputPreviewTitle">Output</div></div>
+<button class="icon-button" type="button" title="Close preview" aria-label="Close preview" onclick="document.getElementById('outputPreview').close()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+</div>
+<div class="preview-body" id="outputPreviewBody"></div>
+<div class="preview-foot"><span class="hint" id="outputPreviewMeta" style="margin:0"></span><a class="dl ico-btn" id="outputPreviewDownload" href="#" target="_blank" rel="noopener">Open file</a></div>
+</dialog>
+<script>
+let MODELS = [];
+function toggleTheme(){
+  const dark = document.documentElement.classList.toggle('dark');
+  try { localStorage.setItem('lenswright-theme', dark ? 'dark' : 'light'); } catch(e){}
+  const b = document.getElementById('themeLabel');
+  if (b) b.textContent = dark ? 'Light' : 'Dark';
+}
+(function(){
+  try {
+    if (localStorage.getItem('lenswright-theme') === 'dark') {
+      document.documentElement.classList.add('dark');
+      const b = document.getElementById('themeLabel');
+      if (b) b.textContent = 'Light';
+    }
+  } catch(e){}
+})();
+const LOG_EMPTY = 'No activity yet. Actions and their results appear here.';
+const CONSOLE_MAX_LINES = 500;
+function appendConsole(level, action, message){
+  const el=document.getElementById('webConsole');
+  if(!el) return;
+  const ts=new Date().toLocaleTimeString('sk-SK',{hour12:false});
+  const line=`[${ts} ${String(level).toUpperCase()} ${action||'app'}] ${message}`;
+  const body=el.textContent===LOG_EMPTY ? '' : el.textContent;
+  const lines=(body ? body.split('\n') : []);
+  lines.push(line);
+  el.textContent=lines.slice(-CONSOLE_MAX_LINES).join('\n');
+  el.scrollTop=el.scrollHeight;
+}
+function log(m){ appendConsole('INFO','webui',m); }
+async function copyLog(){
+  const t=document.getElementById('webConsole').textContent||'';
+  try { await navigator.clipboard.writeText(t); log('console copied to clipboard'); }
+  catch(e){ log('clipboard unavailable: '+e+' — select the console text and copy manually'); }
+}
+function clearLog(){
+  const el=document.getElementById('webConsole');
+  el.textContent=LOG_EMPTY;
+  appendConsole('INFO','console','cleared');
+}
+document.addEventListener('click', (e)=>{
+  const b=e.target.closest('button');
+  if(b) appendConsole('BTN', b.id || (b.textContent||'').trim().slice(0,40), 'clicked');
+}, true);
+document.addEventListener('change', (e)=>{
+  const t=e.target;
+  if(t && (t.tagName==='SELECT' || t.type==='checkbox' || t.type==='file')){
+    const v=t.type==='file' ? `${t.files ? t.files.length : 0} file(s)` : (t.type==='checkbox' ? t.checked : t.value);
+    appendConsole('INFO', t.id || t.name || 'field', `changed → ${v}`);
+  }
+}, true);
+(function(){
+  const nativeFetch=window.fetch.bind(window);
+  window.fetch=async function(input, init){
+    const url=typeof input==='string' ? input : (input && input.url) || '';
+    const method=(init && init.method) || 'GET';
+    appendConsole('INFO','http',`→ ${method} ${url}`);
+    try {
+      const r=await nativeFetch(input, init);
+      appendConsole(r.ok?'SUCCESS':'ERROR','http',`← ${r.status} ${method} ${url}`);
+      return r;
+    } catch(err){
+      appendConsole('ERROR','http',`× ${method} ${url}: ${err && err.message ? err.message : err}`);
+      throw err;
+    }
+  };
+})();
+appendConsole('INFO','app','WebUI loaded');
+
+async function refreshTasks(){
+  try {
+    const r = await fetch('/v1/tasks');
+    const j = await r.json();
+    const el = document.getElementById('tasksList');
+    const tasks = j.tasks || [];
+    if (!tasks.length) { el.innerHTML = '<div class="empty">No tasks yet. Click + New task to create one.</div>'; return; }
+    // Task fields are user-controlled: escape text and delegate actions via
+    // data attributes instead of inline onclick handlers.
+    el.innerHTML = tasks.map(t => {
+      const lastRun = t.last_run ? new Date(t.last_run*1000).toLocaleString() : 'never';
+      const result = t.last_result ? (t.last_result.ok ? 'OK' : 'FAILED') : '';
+      const id = esc(t.id || '');
+      const name = esc(t.name || '');
+      const scheduleType = esc((t.schedule && t.schedule.type) || '');
+      const runCount = esc(String(t.run_count == null ? 0 : t.run_count));
+      const last = esc(lastRun);
+      const res = esc(result);
+      const enabled = !!t.enabled;
+      return '<div class="row-between" style="padding:8px 0;border-bottom:1px solid var(--border)">' +
+        '<div><b>'+name+'</b> <span class="hint">('+id+')</span><br><span class="hint">'+scheduleType+' | runs: '+runCount+' | last: '+last+' '+res+'</span></div>' +
+        '<div style="display:flex;gap:4px">' +
+        '<button class="dl" data-task-action="run" data-task-id="'+id+'">Run now</button>' +
+        '<button class="dl" data-task-action="toggle" data-task-id="'+id+'" data-task-enabled="'+(enabled?'1':'0')+'">'+(enabled?'Disable':'Enable')+'</button>' +
+        '<button class="dl" data-task-action="delete" data-task-id="'+id+'" style="color:var(--danger)">Delete</button>' +
+        '</div></div>';
+    }).join('');
+    el.querySelectorAll('[data-task-action]').forEach(btn => {
+      btn.addEventListener('click', function(){
+        const id = this.getAttribute('data-task-id') || '';
+        const action = this.getAttribute('data-task-action');
+        if (action === 'run') runTask(id);
+        else if (action === 'toggle') toggleTask(id, this.getAttribute('data-task-enabled') !== '1');
+        else if (action === 'delete') deleteTask(id);
+      });
+    });
+  } catch(e){ log('ERROR: '+e); }
+}
+
+function showNewTaskForm(){
+  const el = document.getElementById('newTaskForm');
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+
+async function createTask(){
+  const name = document.getElementById('taskName').value.trim();
+  const folder = document.getElementById('taskFolder').value.trim();
+  const schedType = document.getElementById('taskSchedule').value;
+  const stepsStr = document.getElementById('taskSteps').value.trim();
+  const model = document.getElementById('taskModel').value;
+  const llm = document.getElementById('taskLlm').value;
+  const steps = stepsStr.split(',').map(s => s.trim()).filter(Boolean).map(s => {
+    if (s === 'check_folder') return {type:'check_folder', folder: folder};
+    if (s === 'transcribe') return {type:'transcribe', model: model};
+    if (s === 'llm_process') return {type:'llm_process', prompt: 'Clean up this transcript.', provider: llm};
+    if (s === 'delete_source') return {type:'delete_source'};
+    if (s === 'save_output') return {type:'save_output', folder: 'output/text'};
+    return {type: s};
+  });
+  const schedule = {type: schedType};
+  if (schedType === 'interval') schedule.minutes = 60;
+  if (schedType === 'daily') { schedule.hour = 2; schedule.minute = 0; }
+  if (schedType === 'hourly') schedule.minute = 0;
+  try {
+    const r = await fetch('/v1/tasks', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, schedule, steps, enabled: true})});
+    const j = await r.json();
+    if (r.ok) { log('Task created: '+j.id); refreshTasks(); document.getElementById('newTaskForm').style.display='none'; }
+    else log('ERROR: '+JSON.stringify(j));
+  } catch(e){ log('ERROR: '+e); }
+}
+
+async function runTask(id){
+  try {
+    const r = await fetch('/v1/tasks/'+encodeURIComponent(id)+'/run', {method:'POST'});
+    const j = await r.json();
+    document.getElementById('taskResult').textContent = JSON.stringify(j, null, 2);
+    log('Task '+id+' ran: '+(j.ok?'OK':'FAILED'));
+    refreshTasks();
+  } catch(e){ log('ERROR: '+e); }
+}
+
+async function toggleTask(id, enabled){
+  try {
+    await fetch('/v1/tasks/'+encodeURIComponent(id), {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({enabled: enabled})});
+    refreshTasks();
+  } catch(e){ log('ERROR: '+e); }
+}
+
+async function deleteTask(id){
+  if (!confirm('Delete task '+id+'?')) return;
+  try {
+    await fetch('/v1/tasks/'+encodeURIComponent(id), {method:'DELETE'});
+    refreshTasks();
+  } catch(e){ log('ERROR: '+e); }
+}
+async function cancelModel(id){ try { await fetch('/v1/models/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}); log('stop requested: '+id); setTimeout(loadCatalog, 800); } catch(e){ log('cancel error: '+e); } }
+function saveTranscript(){ const t=document.getElementById('txtout').textContent||''; const blob=new Blob([t],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='transcript_'+Date.now()+'.txt'; a.click(); }
+const TABS = ['overview','txt','tr','up','cap','img','tools','outputs','models','settings','tasks'];
+function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); } if(t==='settings') loadSettings(); if(t==='tools') refreshToolPresets(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
+  // The image model selector only applies to the image tabs; showing it on
+  // Transcribe/Upscale/Caption made those tabs look like they used image models.
+  const imw = document.getElementById('imagemodelwrap');
+  if (imw) imw.style.display = (t==='txt'||t==='img') ? 'block' : 'none';
+  for (const x of TABS) {
+    const btn = document.getElementById('tab'+x[0].toUpperCase()+x.slice(1));
+    if (btn) btn.classList.toggle('active', x===t);
+    if (btn) btn.setAttribute('aria-selected', x===t ? 'true' : 'false');
+    const form = document.getElementById('form'+x[0].toUpperCase()+x.slice(1));
+    if (form) form.style.display = x===t?'block':'none';
+  }
+  const bar = document.getElementById('imageModeBar');
+  if (bar) bar.style.display = t==='img' ? 'flex' : 'none';
+  if (t==='img') setImageMode('edit');
+  else { const paint = document.getElementById('formPaint'); if (paint) paint.style.display = 'none'; }
+  const recent = document.getElementById('recentPanel');
+  if (recent) recent.style.display = ['overview','txt','img','paint','up'].includes(t) ? 'block' : 'none';
+}
+function setImageMode(mode){
+  const edit = document.getElementById('formImg');
+  const paint = document.getElementById('formPaint');
+  if (edit) edit.style.display = mode==='edit' ? 'block' : 'none';
+  if (paint) paint.style.display = mode==='inpaint' ? 'block' : 'none';
+  const a = document.getElementById('modeEdit');
+  const b = document.getElementById('modeInpaint');
+  if (a) a.classList.toggle('active', mode==='edit');
+  if (b) b.classList.toggle('active', mode==='inpaint');
+}
+function previewRef(inp, id){
+  const f = inp.files[0]; if(!f) return;
+  const img = document.getElementById(id);
+  if (img.dataset.objUrl) URL.revokeObjectURL(img.dataset.objUrl);
+  const url = URL.createObjectURL(f);
+  img.dataset.objUrl = url;
+  img.src = url; img.style.display='block';
+}
+function esc(value){
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function sizeLabel(x){
+  const mb = x && x.size_mb;
+  if (!mb) return '';
+  return mb >= 1024 ? (mb/1024).toFixed(1)+' GB' : mb+' MB';
+}
+function modelById(id){ return MODELS.find(x => x.id === id); }
+function fillSelect(sel, items, kind){
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = '';
+  for (const x of items) {
+    const o = document.createElement('option');
+    o.value = x.id;
+    const size = sizeLabel(x);
+    let suffix;
+    if (x.install_state === 'downloading') suffix = ' — downloading '+(x.install_progress||0)+'%';
+    else if (x.installed) suffix = ' (local)';
+    else suffix = size ? ' — '+size+', not installed' : ' (not installed)';
+    o.textContent = x.id + suffix;
+    sel.appendChild(o);
+  }
+  if (prev && items.some(x => x.id === prev)) sel.value = prev;
+  else if (items.length) sel.value = items[0].id;
+  return sel.value;
+}
+function syncDownloads(){
+  const map = [['image','model','dlImage','dlImageHint'],
+               ['audio','trmodel','dlAudio','dlAudioHint'],
+               ['upscale','upmodel','dlUpscale','dlUpscaleHint']];
+  for (const spec of map) {
+    const sel = document.getElementById(spec[1]);
+    const btn = document.getElementById(spec[2]);
+    const hint = document.getElementById(spec[3]);
+    if (!sel || !btn || !hint) continue;
+    const m = modelById(sel.value);
+    if (!m) { btn.style.display='none'; hint.textContent=''; continue; }
+    const size = sizeLabel(m);
+    if (m.install_state === 'preparing') {
+      btn.style.display='inline-block'; btn.disabled = true;
+      btn.textContent = 'Preparing…';
+      hint.textContent = m.id+' downloaded; building the runtime files now (no action needed).';
+    } else if (m.install_state === 'downloading') {
+      btn.style.display='inline-block'; btn.disabled = true;
+      btn.textContent = (m.install_progress||0)+'%';
+      hint.textContent = 'Downloading '+m.id+'… '+(m.install_progress||0)+'%'+(size?' of '+size:'');
+    } else if (m.installed) {
+      btn.style.display='none'; btn.disabled = false; btn.textContent='Download';
+      hint.textContent = '';
+    } else {
+      btn.style.display='inline-block'; btn.disabled = false; btn.textContent='Download';
+      hint.textContent = m.id+' is not installed'+(size?' ('+size+')':'')+'. Download it, otherwise the first request has to fetch it from the internet.';
+    }
+  }
+}
+async function downloadSelected(kind){
+  const selId = {image:'model', audio:'trmodel', upscale:'upmodel'}[kind];
+  const btnId = {image:'dlImage', audio:'dlAudio', upscale:'dlUpscale'}[kind];
+  const sel = document.getElementById(selId);
+  const id = sel && sel.value;
+  if (!id) return;
+  const btn = document.getElementById(btnId);
+  if (btn) { btn.disabled = true; btn.textContent = 'starting…'; }
+  log('download '+id+' ('+kind+')');
+  try {
+    const r = await fetch('/v1/models/install',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    const j = await r.json();
+    if (!r.ok) {
+      log('download ERROR '+r.status+': '+JSON.stringify(j).slice(0,300));
+      alert('Download failed: '+(j.error||r.status));
+      return;
+    }
+    pollModels();
+  } catch(e) {
+    log('download error: '+e);
+    if (btn) { btn.disabled = false; btn.textContent = 'Download'; }
+  }
+}
+let modelTimer = null;
+function pollModels(){
+  refresh();
+  clearTimeout(modelTimer);
+  modelTimer = setTimeout(() => {
+    if (MODELS.some(m => m.install_state === 'downloading' || m.install_state === 'preparing')) pollModels();
+  }, 2500);
+}
+async function refresh(){
+  const st = document.getElementById('status');
+  try {
+    const h = await (await fetch('/health')).json();
+    const m = await (await fetch('/v1/models')).json();
+    MODELS = m.data || [];
+    const allImageModels = MODELS.filter(x => x.kind === 'image');
+    const installedImageModels = allImageModels.filter(x => x.installed);
+    const audioModels = MODELS.filter(x => x.kind === 'audio');
+    const upModels = MODELS.filter(x => x.kind === 'upscale');
+    // Image models: only installed ones in the Generate dropdown.
+    // Downloadable / uninstallable models are managed in the Models tab.
+    const sel = document.getElementById('model');
+    const prev = sel.value;
+    fillSelect(sel, installedImageModels, 'image');
+    let chosen = prev;
+    try { if (!chosen) chosen = localStorage.getItem('u_model'); } catch(e){}
+    if (!chosen || !installedImageModels.some(x => x.id === chosen)) {
+      chosen = (m.default_image_model && installedImageModels.some(x => x.id === m.default_image_model))
+        ? m.default_image_model : (installedImageModels[0] && installedImageModels[0].id) || '';
+    }
+    if (chosen) sel.value = chosen;
+    // Hint when no image model is installed.
+    const imgHint = document.getElementById('dlImageHint');
+    if (imgHint) {
+      if (!installedImageModels.length) {
+        imgHint.textContent = 'No image model installed. Install one in the Models tab (e.g. DreamShaper_8).';
+        imgHint.style.color = 'var(--danger)';
+      } else {
+        imgHint.textContent = '';
+        imgHint.style.color = '';
+      }
+    }
+    const genBtn = document.getElementById('btnTxt');
+    if (genBtn) genBtn.disabled = !installedImageModels.length;
+    // Transcription models: installed only, mirroring Android. Downloads live in Models.
+    const trsel = document.getElementById('trmodel');
+    const prevTr = trsel.value;
+    const installedAudio = audioModels.filter(x => x.installed);
+    fillSelect(trsel, installedAudio, 'audio');
+    let savedTr = '';
+    try { savedTr = localStorage.getItem('u_trmodel') || ''; } catch(e){}
+    if (installedAudio.length) {
+      const prevEntry = installedAudio.find(x => x.id === prevTr);
+      const savedEntry = installedAudio.find(x => x.id === savedTr);
+      const pref = prevEntry || savedEntry || installedAudio[0];
+      if (pref) trsel.value = pref.id;
+      trsel.disabled = false;
+    } else {
+      trsel.innerHTML = '<option value="">No installed model</option>';
+      trsel.disabled = true;
+    }
+    const trBtn = document.getElementById('btnTr');
+    if (trBtn) trBtn.disabled = !installedAudio.length;
+    // Upscale models: installed only, mirroring Android.
+    const upsel = document.getElementById('upmodel');
+    const installedUp = upModels.filter(x => x.installed);
+    fillSelect(upsel, installedUp, 'upscale');
+    if (installedUp.length) {
+      try {
+        const savedUp = localStorage.getItem('u_upmodel');
+        if (savedUp && installedUp.some(x => x.id === savedUp)) upsel.value = savedUp;
+      } catch(e){}
+      upsel.disabled = false;
+    } else {
+      upsel.innerHTML = '<option value="">No installed model</option>';
+      upsel.disabled = true;
+    }
+    const upBtn = document.getElementById('btnUp');
+    if (upBtn) upBtn.disabled = !installedUp.length;
+    syncDownloads();
+    const trHint = document.getElementById('dlAudioHint');
+    if (trHint && !installedAudio.length) {
+      trHint.textContent = 'No audio model installed. Install one in the Models tab before transcribing.';
+      trHint.style.color = 'var(--danger)';
+    } else if (trHint) {
+      trHint.style.color = '';
+    }
+    const upHint = document.getElementById('dlUpscaleHint');
+    if (upHint && !installedUp.length) {
+      upHint.textContent = 'No upscale model installed. Install one in the Models tab.';
+      upHint.style.color = 'var(--danger)';
+    } else if (upHint) {
+      upHint.style.color = '';
+    }
+    const miss = m.missing_models || [];
+    const w = document.getElementById('warn');
+    if (miss.length && !localStorage.getItem('hideMissing')) { w.style.display='block'; w.innerHTML = 'Missing model files: '+esc(miss.join(', '))+' <button onclick="localStorage.setItem(\'hideMissing\',\'1\');document.getElementById(\'warn\').style.display=\'none\'" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px">hide</button>'; }
+    else { w.style.display='none'; }
+    const configuredAudio = h.audio_model || m.default_audio_model || '?';
+    const audioEntry = MODELS.find(x => x.id === configuredAudio);
+    const audioState = audioEntry ? (audioEntry.installed ? 'installed' : 'NOT INSTALLED')
+      : 'install state unknown';
+    const audioLoaded = h.audio_loaded ? (h.audio_model || configuredAudio) : 'none';
+    const loadedModel = h.current_model || h.model || '';
+    let audioLine;
+    if (audioState === 'NOT INSTALLED') audioLine = 'Transcription model '+configuredAudio+' is not installed — download it in Models before transcribing.';
+    else if (h.audio_loaded) audioLine = 'Transcription model '+configuredAudio+' is loaded and ready.';
+    else audioLine = 'Transcription model '+configuredAudio+' is installed and loads on first use.';
+    st.textContent = 'Server is online. '+installedImageModels.length+' image models are ready.'
+      + (loadedModel ? ' The next render uses '+loadedModel+'.' : ' A model is chosen when the render starts.')
+      + ' ' + audioLine + (h.busy ? ' The server is busy ('+(h.queue||0)+' jobs waiting).' : '');
+    st.classList.remove('skeleton');
+    const ovState = document.getElementById('ov-state'); if (ovState) { ovState.textContent = 'Online'; ovState.dataset.state = 'running'; }
+    const oi = document.getElementById('ov-image-count'); if (oi) oi.textContent = installedImageModels.length;
+    const olm = document.getElementById('ov-loaded-model'); if (olm) olm.textContent = loadedModel || 'On demand';
+    const oa = document.getElementById('ov-audio-model'); if (oa) oa.textContent = configuredAudio;
+    const oast = document.getElementById('ov-audio-state'); if (oast) oast.textContent = audioState + ' · ' + (h.audio_loaded ? 'loaded and ready' : 'idle');
+    const sb = document.getElementById('sidebar-status'); if (sb) sb.textContent = 'Server connected';
+    const sd = document.getElementById('sidebar-dot'); if (sd) sd.className = 'dot';
+    const hm = document.getElementById('hero-models');
+    if (hm) hm.textContent = MODELS.length;
+    document.querySelectorAll('.ep-status').forEach(function(el){
+      const live = el.getAttribute('data-ep') === 'health' || el.getAttribute('data-ep') === 'models';
+      el.textContent = live ? 'ready' : 'contract';
+      el.dataset.state = live ? 'running' : 'idle';
+    });
+    const foot = document.getElementById('server-foot');
+    if (foot) foot.textContent = 'Live from /health and /v1/models. Other rows are contract paths, not probed.';
+  } catch(e){
+    st.textContent = 'Server is unreachable. Start the PC server, then press Refresh to check again.';
+    st.classList.remove('skeleton');
+    const ovState = document.getElementById('ov-state'); if (ovState) { ovState.textContent = 'Offline'; ovState.dataset.state = 'error'; }
+    ['ov-image-count','ov-loaded-model','ov-audio-model'].forEach(function(id){
+      const el = document.getElementById(id); if (el) el.textContent = '—';
+    });
+    const oast = document.getElementById('ov-audio-state'); if (oast) oast.textContent = 'Not available while offline';
+    const sb = document.getElementById('sidebar-status'); if (sb) sb.textContent = 'Server unreachable';
+    const sd = document.getElementById('sidebar-dot'); if (sd) sd.className = 'dot bad';
+    document.querySelectorAll('.ep-status').forEach(function(el){
+      el.textContent = 'unverified'; el.dataset.state = 'idle';
+    });
+    const foot = document.getElementById('server-foot');
+    if (foot) foot.textContent = 'Server unreachable — endpoint status is unverified.';
+  }
+}
+function rid(){ return Math.random().toString(16).slice(2)+Date.now().toString(16); }
+function addCard(src, caption, fname, meta){
+  const g = document.getElementById('gallery');
+  const fig = document.createElement('figure');
+  const img = document.createElement('img'); img.src = src;
+  img.alt = caption || fname || 'Generated image';
+  img.loading = 'lazy';
+  img.style.cursor = 'zoom-in';
+  img.addEventListener('click', function(){
+    openOutputPreview({name: fname || 'output', kind: 'image', url: src});
+  });
+  const cap = document.createElement('figcaption');
+  const a = document.createElement('a'); a.href = src; a.download = fname||'image.png'; a.textContent = 'download PNG';
+  cap.textContent = caption+' ';
+  cap.appendChild(a);
+  if (meta && meta.prompt) {
+    const reuse = document.createElement('button');
+    reuse.type = 'button'; reuse.className = 'dl'; reuse.textContent = 'Reuse';
+    reuse.style.marginLeft = '6px';
+    reuse.addEventListener('click', function(){
+      const p = document.getElementById('prompt'); if (p) p.value = meta.prompt;
+      if (meta.seed !== undefined && meta.seed !== null) {
+        const seedInput = document.getElementById('param-seed');
+        if (seedInput) seedInput.value = meta.seed;
+        const lock = document.getElementById('lock-seed');
+        if (lock) {
+          lock.checked = true;
+          lock.dispatchEvent(new Event('change'));
+        }
+      }
+      if (meta.size) {
+        const parts = String(meta.size).split('x');
+        const w = parseInt(parts[0], 10), h = parseInt(parts[1], 10);
+        if (w && h) setParamSize(w, h);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      log('reused prompt' + (meta.seed !== undefined && meta.seed !== null ? ' seed='+meta.seed : ''));
+    });
+    cap.appendChild(reuse);
+  }
+  fig.dataset.search = (caption + ' ' + ((meta && meta.prompt) || '') + ' ' +
+    (meta && meta.seed !== undefined && meta.seed !== null ? meta.seed : '')).toLowerCase();
+  fig.dataset.name = fname || '';
+  fig.appendChild(img); fig.appendChild(cap);
+  g.prepend(fig);
+  const count = document.getElementById('gallery-count');
+  if (count) {
+    const n = g.children.length;
+    count.textContent = n + (n === 1 ? ' result' : ' results');
+  }
+  const empty = document.getElementById('galleryEmpty');
+  if (empty) empty.style.display = 'none';
+}
+async function loadRecentGallery(){
+  try {
+    const j = await (await fetch('/v1/outputs?limit=12')).json();
+    const files = (j.files || []).filter(function(f){ return f.kind === 'image'; }).slice(0, 8);
+    for (const f of files.slice().reverse()) {
+      const name = f.name || '';
+      if (name && document.querySelector('#gallery figure[data-name="'+CSS.escape(name)+'"]')) continue;
+      addCard(f.url, name, name, null);
+    }
+  } catch(e) { /* the Outputs tab is the authoritative library */ }
+}
+function removeGalleryCard(name){
+  if (!name) return;
+  const fig = document.querySelector('#gallery figure[data-name="'+CSS.escape(name)+'"]');
+  if (fig) fig.remove();
+  const g = document.getElementById('gallery');
+  const count = document.getElementById('gallery-count');
+  if (g && count) {
+    const n = g.children.length;
+    count.textContent = n ? n + (n === 1 ? ' result' : ' results') : '';
+  }
+  if (g && !g.children.length) {
+    const empty = document.getElementById('galleryEmpty');
+    if (empty) empty.style.display = '';
+  }
+}
+function clearRecentGallery(){
+  const g = document.getElementById('gallery');
+  if (g) g.innerHTML = '';
+  const count = document.getElementById('gallery-count');
+  if (count) count.textContent = '';
+  const empty = document.getElementById('galleryEmpty');
+  if (empty) empty.style.display = '';
+}
+async function pollProgress(id, btn, label){
+  const t0 = Date.now();
+  let errs = 0;
+  while (Date.now()-t0 < 1000*60*10) {
+    await new Promise(r=>setTimeout(r, 2000));
+    let p = null;
+    try { p = await (await fetch('/v1/images/progress/'+id)).json(); }
+    catch(e){ if(++errs > 5) break; else continue; }
+    if (p && p.status && p.status!=='unknown') {
+      btn.textContent = label+'… '+ (p.percent||0) +'%';
+      if (p.status==='done'||p.status==='error') break;
+    }
+  }
+}
+function toggleCustom(selId, inputId){
+  const v = document.getElementById(selId).value;
+  document.getElementById(inputId).style.display = v === 'custom' ? 'block' : 'none';
+}
+function resolveSize(selId, inputId){
+  const v = document.getElementById(selId).value;
+  if (v === 'custom') return (document.getElementById(inputId).value || '').trim() || '512x512';
+  return v;
+}
+function togglePaintColor(){
+  const m = document.getElementById('paintmode').value;
+  document.getElementById('paintcolorwrap').style.display = m === 'color' ? 'block' : 'none';
+  const mw = document.getElementById('paintmarginwrap');
+  if (mw) mw.style.display = m === 'outpaint' ? 'block' : 'none';
+}
+let FFPRESETS = null;
+async function loadFfPresets(){
+  if (FFPRESETS) return FFPRESETS;
+  try { FFPRESETS = await (await fetch('/v1/ffmpeg/presets')).json(); } catch(e){ FFPRESETS = {}; }
+  return FFPRESETS;
+}
+async function refreshToolPresets(){
+  const op = document.getElementById('toolop').value;
+  const wrap = document.getElementById('toolPresetWrap');
+  const sel = document.getElementById('toolpreset');
+  let p;
+  try { p = await loadFfPresets(); }
+  catch(e){ log('presets error: '+e); if (wrap) wrap.style.display='none'; return; }
+  const vupWrap = document.getElementById('toolUpscaleWrap');
+  const vupInfo = document.getElementById('vupVendorInfo');
+  if (op === 'video-upscale') {
+    wrap.style.display = 'none';
+    if (vupWrap) vupWrap.style.display = 'flex';
+    if (vupInfo) {
+      vupInfo.style.display = 'block';
+      vupInfo.textContent = 'Detecting GPU upscalers...';
+      fetch('/v1/upscale/vendors').then(r=>r.json()).then(v=>{
+        const avail = Object.entries(v.available||{}).filter(([k,val])=>val).map(([k])=>k);
+        vupInfo.textContent = 'GPU: '+(v.vendor||'?')+' | Best: '+(v.best||'?')+' | Available: '+avail.join(', ');
+      }).catch(()=>{ vupInfo.textContent='GPU upscaler detection unavailable'; });
+    }
+    return;
+  }
+  if (vupWrap) vupWrap.style.display = 'none';
+  if (vupInfo) vupInfo.style.display = 'none';
+  let map = null;
+  if (op === 'convert-video' || op === 'compress') map = p.video;
+  else if (op === 'convert-audio') map = p.audio;
+  else if (op === 'convert-image') map = p.image;
+  if (!map) { wrap.style.display = 'none'; return; }
+  wrap.style.display = 'flex';
+  sel.innerHTML = '';
+  for (const [k, v] of Object.entries(map)) {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = k + ' — ' + (v.desc || '');
+    sel.appendChild(o);
+  }
+}
+function fileToB64(file){
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(',')[1]);
+    r.onerror = rej;
+    r.readAsDataURL(file);
+  });
+}
+async function generateTxt(){
+  const btn = document.getElementById('btnTxt');
+  const size = paramSize();
+  const steps = paramInt('param-steps', 6);
+  const seed = paramSeed();
+  const body = { model: document.getElementById('model').value,
+    prompt: document.getElementById('prompt').value.trim(),
+    negative_prompt: document.getElementById('negprompt').value.trim(),
+    guidance: +(document.getElementById('guidance').value || 1),
+    size: size,
+    quality: 'medium',
+    steps: steps,
+    n: +(document.getElementById('repeats').value || 1), request_id: rid() };
+  if (seed !== null) body.seed = seed;
+  if(!body.prompt){ alert('Enter a prompt'); return; }
+  btn.disabled = true; btn.textContent = 'Generating…';
+  log('POST /v1/images/generations model='+body.model+' size='+size+' steps='+steps+(seed!==null?' seed='+seed:' seed=random'));
+  pollProgress(body.request_id, btn, 'Generating');
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/images/generations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    const actualSeed = (j.seed !== undefined && j.seed !== null) ? j.seed : seed;
+    const actualSize = j.size || size;
+    const actualSteps = j.steps || steps;
+    const elapsed = (j.elapsed !== undefined && j.elapsed !== null) ? j.elapsed : secs;
+    if (seed === null && actualSeed !== null) {
+      const seedInput = document.getElementById('param-seed');
+      if (seedInput) seedInput.value = actualSeed;
+    }
+    const meta = [body.model, actualSize, actualSeed !== null ? 'seed '+actualSeed : '',
+                  actualSteps+' steps', elapsed+'s'].filter(Boolean).join(' · ');
+    for (const d of (j.data||[])) {
+      addCard('data:image/png;base64,'+d.b64_json, meta+' · '+body.prompt.slice(0,80),
+              'txt_'+Date.now()+'.png',
+              { prompt: body.prompt, seed: actualSeed, steps: actualSteps, size: actualSize });
+    }
+    log('done in '+elapsed+'s seed='+actualSeed);
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Generate'; refresh(); }
+}
+async function generateImg(){
+  const btn = document.getElementById('btnImg');
+  const f = document.getElementById('refimg').files[0];
+  const prompt = document.getElementById('prompt2').value.trim();
+  if(!f){ alert('Pick a reference image'); return; }
+  if(!prompt){ alert('Enter a prompt'); return; }
+  const fd = new FormData();
+  fd.append('prompt', prompt); fd.append('image', f);
+  fd.append('negative_prompt', document.getElementById('negprompt2').value.trim());
+  fd.append('guidance', document.getElementById('guidance2').value || '1.0');
+  fd.append('model', document.getElementById('model').value);
+  fd.append('size', resolveSize('size2', 'sizecustom2'));
+  fd.append('quality', document.getElementById('quality2').value);
+  fd.append('n', document.getElementById('repeats2').value || '1');
+  fd.append('strength', document.getElementById('strength').value);
+  const id = rid(); fd.append('request_id', id);
+  btn.disabled = true; btn.textContent = 'Generating…';
+  pollProgress(id, btn, 'Generating');
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/images/edits',{method:'POST',body:fd});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    const items = j.data || (j.image ? [{b64_json:j.image}] : []);
+    for (const d of items) addCard('data:image/png;base64,'+d.b64_json, 'edit · '+prompt.slice(0,80)+' · '+secs+'s', 'edit_'+Date.now()+'.png');
+    log('done in '+secs+'s');
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Generate from reference'; refresh(); }
+}
+async function colorizeImg(){
+  const btn = document.getElementById('btnColorize');
+  const f = document.getElementById('refimg').files[0];
+  if(!f){ alert('Pick a reference image'); return; }
+  btn.disabled = true; btn.textContent = 'Colorizing…';
+  const t0 = Date.now();
+  try {
+    const b64 = await fileToB64(f);
+    const r = await fetch('/v1/images/colorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:b64,request_id:rid()})});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    addCard('data:image/png;base64,'+j.image, 'colorize (DDColor) · '+secs+'s', 'colorize_'+Date.now()+'.png');
+    log('colorized in '+secs+'s engine='+(j.engine||'?'));
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Colorize (DDColor, B&W → color)'; refresh(); }
+}
+async function restoreImg(){
+  const btn = document.getElementById('btnRestore');
+  const f = document.getElementById('refimg').files[0];
+  if(!f){ alert('Pick a reference image'); return; }
+  btn.disabled = true; btn.textContent = 'Restoring…';
+  const t0 = Date.now();
+  try {
+    const b64 = await fileToB64(f);
+    const r = await fetch('/v1/images/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:b64,prompt:'restore and colorize this old photo, remove damage, enhance clarity, natural daylight colors, preserve original faces and clothing',request_id:rid()})});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    addCard('data:image/png;base64,'+j.image, 'restore (InstructPix2Pix) · '+secs+'s', 'restore_'+Date.now()+'.png');
+    log('restored in '+secs+'s engine='+(j.engine||'?'));
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Restore (InstructPix2Pix, full repair)'; refresh(); }
+}
+// --- Inpaint mask editor ---
+let paintImg = null;
+const pad = document.getElementById('maskpad');
+const pctx = pad.getContext('2d');
+pctx.fillStyle = '#000'; pctx.fillRect(0,0,pad.width,pad.height);
+let drawing = false;
+function padPos(e){
+  const r = pad.getBoundingClientRect();
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX) - r.left;
+  const cy = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+  return [cx * pad.width / r.width, cy * pad.height / r.height];
+}
+function dot(x, y){
+  pctx.fillStyle = '#fff'; pctx.strokeStyle = '#fff';
+  const b = +document.getElementById('brush').value;
+  pctx.lineWidth = b; pctx.lineCap = 'round';
+  pctx.beginPath(); pctx.moveTo(x, y); pctx.lineTo(x+0.1, y+0.1); pctx.stroke();
+}
+pad.addEventListener('pointerdown', e => { drawing = true; pad.setPointerCapture(e.pointerId); const [x,y]=padPos(e); dot(x,y); });
+pad.addEventListener('pointermove', e => { if(!drawing) return; const [x,y]=padPos(e); dot(x,y); });
+pad.addEventListener('pointerup', () => drawing = false);
+function clearMask(){ pctx.fillStyle='#000'; pctx.fillRect(0,0,pad.width,pad.height); }
+function loadPaint(inp){
+  const f = inp.files[0]; if(!f) return;
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    c.getContext('2d').drawImage(img, 0, 0);
+    paintImg = c.toDataURL('image/png').split(',')[1];
+    clearMask(); log('inpaint source loaded '+img.width+'x'+img.height);
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(f);
+}
+async function generateOutpaint(prompt){
+  const btn = document.getElementById('btnPaint');
+  const pct = Math.max(5, Math.min(100, +document.getElementById('paintmargin').value || 25));
+  const body = { image: paintImg, prompt,
+    negative_prompt: document.getElementById('negprompt3').value.trim(),
+    guidance: +(document.getElementById('guidance3').value || 1),
+    margin: pct / 100,
+    steps: 6,
+    model: document.getElementById('model').value,
+    strength: 0.99, request_id: rid() };
+  btn.disabled = true; btn.textContent = 'Expanding…';
+  log('POST /v1/images/outpaint margin='+pct+'% prompt='+prompt.slice(0,60));
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/images/outpaint',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status+': '+(j.error||'')); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    addCard('data:image/png;base64,'+j.image,
+      'outpaint '+(j.input_size||[]).join('x')+' → '+(j.output_size||[]).join('x')+' · '+(j.engine||'?')+' · '+secs+'s',
+      'outpaint_'+Date.now()+'.png');
+    log('outpaint done in '+secs+'s '+(j.input_size||[]).join('x')+' -> '+(j.output_size||[]).join('x'));
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Inpaint masked area'; refresh(); }
+}
+async function generatePaint(){
+  const btn = document.getElementById('btnPaint');
+  const prompt = document.getElementById('prompt3').value.trim();
+  if(!paintImg){ alert('Pick an image first'); return; }
+  const paintMode = document.getElementById('paintmode').value;
+  if(!prompt && paintMode !== 'color'){ alert('Enter a prompt'); return; }
+  if (paintMode === 'outpaint') { return generateOutpaint(prompt); }
+  const mask = pad.toDataURL('image/png').split(',')[1];
+  const mode = document.getElementById('paintmode').value;
+  const body = { image: paintImg, mask, prompt,
+    negative_prompt: document.getElementById('negprompt3').value.trim(),
+    guidance: +(document.getElementById('guidance3').value || 1),
+    mode: mode,
+    color: document.getElementById('paintcolor').value,
+    width: parseInt((resolveSize('size3','sizecustom3')||'512x512').split('x')[0]) || 512,
+    height: parseInt((resolveSize('size3','sizecustom3')||'512x512').split('x')[1]) || 512,
+    model: document.getElementById('model').value,
+    strength: +document.getElementById('strength3').value, request_id: rid() };
+  btn.disabled = true; btn.textContent = 'Inpainting…';
+  pollProgress(body.request_id, btn, 'Inpainting');
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/images/inpaint',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    addCard('data:image/png;base64,'+j.image, 'inpaint ('+(j.engine||'?')+') · '+prompt.slice(0,80)+' · '+secs+'s', 'inpaint_'+Date.now()+'.png');
+    log('done in '+secs+'s engine='+(j.engine||'?'));
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Inpaint masked area'; refresh(); }
+}
+async function generateUp(){
+  const btn = document.getElementById('btnUp');
+  const f = document.getElementById('upimg').files[0];
+  if(!f){ alert('Pick an image'); return; }
+  const body = { image: await fileToB64(f), scale: +document.getElementById('upscale').value,
+    model: document.getElementById('upmodel').value,
+    prompt: document.getElementById('upprompt').value,
+    strength: +document.getElementById('upstrength').value, request_id: rid() };
+  btn.disabled = true; btn.textContent = 'Upscaling…';
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/images/upscale',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    addCard('data:image/png;base64,'+j.image, 'upscale '+j.scale+'x ('+j.model+') · '+secs+'s', 'up_'+Date.now()+'.png');
+    log('done in '+secs+'s');
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Upscale'; refresh(); }
+}
+let JOB_TIMER = null;
+function watchJob(rid){
+  const text = document.getElementById('trjobText');
+  const stop = document.getElementById('trstop');
+  stop.style.display = 'inline';
+  stop.dataset.rid = rid;
+  stop.onclick = (e) => { e.preventDefault(); cancelJob(rid); };
+  clearInterval(JOB_TIMER);
+  JOB_TIMER = setInterval(async () => {
+    try {
+      const j = await (await fetch('/v1/jobs/' + rid)).json();
+      if(j.state === 'running'){
+        const pct = j.percent || 0;
+        const done = Math.round(j.done || 0), total = Math.round(j.total || 0);
+        text.textContent = 'job ' + pct + '%' + (total ? ' (' + done + '/' + total + ' s)' : '') +
+          (j.message ? ' · ' + j.message : '');
+      } else {
+        text.textContent = 'job ' + j.state + (j.error ? ': ' + j.error : '');
+        stop.style.display = 'none';
+        clearInterval(JOB_TIMER);
+      }
+    } catch(e){ /* job gone */ }
+  }, 2000);
+}
+async function cancelJob(rid){
+  const target = rid || document.getElementById('trstop').dataset.rid;
+  if(!target) return;
+  try {
+    const j = await (await fetch('/v1/jobs/' + target + '/cancel', {method:'POST'})).json();
+    log('cancel: ' + JSON.stringify(j));
+    document.getElementById('trjobText').textContent = 'cancelling…';
+  } catch(e){ log('cancel error: ' + e); }
+}
+
+async function generateTr(){
+  const btn = document.getElementById('btnTr');
+  const f = document.getElementById('trfile').files[0];
+  if(!f){ alert('Pick an audio/video file'); return; }
+  if (f.size > 500 * 1024 * 1024) {
+    alert('File is '+(f.size/1024/1024).toFixed(0)+' MB; the limit is 500 MB.');
+    return;
+  }
+  const fd = new FormData();
+  fd.append('file', f);
+  const rid = rid();
+  fd.append('request_id', rid);
+  watchJob(rid);
+  const model = document.getElementById('trmodel').value || 'small';
+  fd.append('model', model);
+  const lang = document.getElementById('trlang').value;
+  if (lang) fd.append('language', lang);
+  const split = document.getElementById('trsplit').checked;
+  fd.append('auto_split', split ? 'true' : 'false');
+  fd.append('use_vad', document.getElementById('trvad').checked ? 'true' : 'false');
+  const output = document.getElementById('trOutput').value || 'both';
+  const responseFormat = output === 'both' ? 'json' : output;
+  fd.append('output_format', output);
+  fd.append('response_format', responseFormat);
+  fd.append('delete_source', document.getElementById('trDelete').checked ? 'true' : 'false');
+  const pp = document.getElementById('trpp').value;
+  if (pp) {
+    fd.append('post_process', pp);
+    fd.append('post_process_operation', pp);
+    fd.append('post_process_lang', document.getElementById('trpplang').value || 'sk');
+  }
+  btn.disabled = true; btn.textContent = pp ? 'Transcribing + LLM…' : 'Transcribing…';
+  appendConsole('INFO','transcribe',`POST /v1/audio/transcriptions model=${model} output=${output} file=${f.name} (${(f.size/1024/1024).toFixed(1)} MB)`);
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/audio/transcriptions',{method:'POST',body:fd});
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    if(['txt','md','srt','vtt'].includes(output)){
+      const body = await r.text();
+      if(!r.ok){ appendConsole('ERROR','transcribe',`HTTP ${r.status}: ${body.slice(0,300)}`); alert('Error '+r.status); return; }
+      document.getElementById('txtout').textContent = `[${output} · ${secs}s]\n${body}`;
+      document.getElementById('trsave').style.display='inline';
+      appendConsole('SUCCESS','transcribe',`${output} written in ${secs}s (${body.split('\n').length} lines)`);
+      return;
+    }
+    const j = await r.json();
+    if(!r.ok){ appendConsole('ERROR','transcribe',`HTTP ${r.status}: ${JSON.stringify(j).slice(0,500)}`); alert('Error '+r.status); return; }
+    const outputs = Array.isArray(j.outputs) ? j.outputs : [];
+    document.getElementById('txtout').textContent = '['+(j.language||'?')+' · '+(j.engine||'?')+' · '+secs+'s]\n'+(j.text||'(empty)')+
+      (outputs.length ? '\n\nOutputs:\n'+outputs.map(o=>'- '+o.path).join('\n') : '');
+    document.getElementById('trsave').style.display='inline';
+    appendConsole('SUCCESS','transcribe',`done in ${secs}s engine=${j.engine||'?'} outputs=${outputs.map(o=>o.path).join(', ')||'none'}`);
+    if(j.deleted_source) appendConsole('WARN','transcribe','source deleted after outputs were saved');
+    if(j.delete_requested && !j.deleted_source) appendConsole('WARN','transcribe','delete requested but ignored (upload has no source path)');
+    (j.warnings||[]).forEach(w=>appendConsole('WARN','transcribe',w));
+  } catch(e){ appendConsole('ERROR','transcribe',String(e)); } finally {
+    btn.disabled=false; btn.textContent='Transcribe';
+    document.getElementById('trstop').style.display='none';
+    refresh();
+  }
+}
+
+let batchAbort=null;
+function batchProgress(pct, text){
+  const bar=document.getElementById('batchProgress');
+  const label=document.getElementById('batchProgressText');
+  if(bar) bar.style.width=Math.max(0,Math.min(100,pct))+'%';
+  if(label) label.textContent=text;
+}
+async function startBatch(){
+  const input=document.getElementById('batchFiles');
+  const files=input && input.files ? Array.from(input.files) : [];
+  if(!files.length){ appendConsole('WARN','batch','no folder or files selected'); alert('Choose a folder first'); return; }
+  const output=document.getElementById('trOutput').value || 'both';
+  const batchFmt=['md','srt','json'].includes(output) ? output : 'txt';
+  if(output!==batchFmt) appendConsole('WARN','batch',`${output} is not supported by batch; using ${batchFmt}`);
+  const fd=new FormData();
+  files.forEach(f=>fd.append('files', f, f.name));
+  fd.append('model', document.getElementById('trmodel').value || 'small');
+  fd.append('language', document.getElementById('trlang').value || 'sk');
+  fd.append('output_format', batchFmt);
+  fd.append('response_format', batchFmt === 'json' ? 'json' : 'text');
+  fd.append('auto_split', document.getElementById('trsplit').checked ? 'true' : 'false');
+  fd.append('request_id', rid());
+  batchAbort=new AbortController();
+  const btn=document.getElementById('batchRun'); btn.disabled=true;
+  batchProgress(5,`Uploading ${files.length} file(s)…`);
+  appendConsole('INFO','batch',`start folder=${document.getElementById('batchFolder').value} files=${files.length} model=${fd.get('model')} output=${batchFmt}`);
+  try {
+    const r=await fetch('/v1/audio/transcribe-batch',{method:'POST',body:fd,signal:batchAbort.signal});
+    const j=await r.json();
+    batchProgress(100,`Finished: ${j.successful||0} ok, ${j.failed||0} failed`);
+    appendConsole(r.ok?'SUCCESS':'ERROR','batch',`HTTP ${r.status} total=${j.total||0} successful=${j.successful||0} failed=${j.failed||0}`);
+    (j.results||[]).forEach(x=>appendConsole(x.status==='success'?'SUCCESS':'ERROR','batch',`${x.name}: ${x.status}${x.error?' — '+x.error:''}`));
+    const out=document.getElementById('txtout');
+    if(out) out.textContent='[batch · '+new Date().toLocaleTimeString()+' ]\n'+(j.combined_text||'(no combined text)');
+  } catch(e){
+    if(e && e.name==='AbortError'){ batchProgress(0,'Cancelled.'); appendConsole('WARN','batch','cancelled by user'); }
+    else { batchProgress(0,'Failed.'); appendConsole('ERROR','batch',String(e)); }
+  } finally {
+    btn.disabled=false; batchAbort=null; refresh();
+  }
+}
+function cancelBatch(){
+  if(batchAbort){ batchAbort.abort(); appendConsole('BTN','batch','cancel requested'); }
+  else appendConsole('WARN','batch','no batch running');
+}
+
+// ---- Live transcription (localhost only) ----
+// Back-pressure policy: capture never pauses, at most two commits are in
+// flight per source, and the oldest unprocessed chunk is dropped with a logged
+// warning when the queue is full. Only transcript text is persisted (POSTed to
+// the live session append endpoint); captured PCM stays in memory as base64 on
+// the realtime WebSocket. No browser audio-recording API and no audio file is
+// used anywhere.
+const LIVE_COMMIT_MS = 5000;     // buffer length / commit cadence
+const LIVE_MAX_INFLIGHT = 2;     // at most two commits in flight per source
+const LIVE_MAX_QUEUE = 2;        // max waiting chunks; drop the oldest beyond this
+const LIVE_DRAIN_MS = 10000;     // bounded wait for pending completions on Stop
+const LIVE_MODEL = 'turbo';      // Whisper model announced to /v1/realtime
+let LIVE = null;                 // active session state, or null when idle
+let LIVE_STARTING = false;       // synchronous claim held until the session is created
+
+// Inline AudioWorklet processor: forwards float frames to the main thread,
+// where they are downsampled to 16 kHz int16. Loaded from a Blob URL so the
+// WebUI stays a single self-contained HTML file.
+const LIVE_WORKLET_SOURCE = `
+class LivePcmProcessor extends AudioWorkletProcessor {
+  process(inputs) {
+    const input = inputs[0];
+    const channel = input && input[0];
+    if (channel && channel.length) {
+      const copy = new Float32Array(channel);
+      this.port.postMessage(copy, [copy.buffer]);
+    }
+    return true;
+  }
+}
+registerProcessor('live-pcm-processor', LivePcmProcessor);
+`;
+
+function setLivePhase(phase){
+  const el = document.getElementById('liveState');
+  if (!el) return;
+  el.dataset.state = phase;
+  el.textContent = phase.charAt(0).toUpperCase() + phase.slice(1);
+}
+function setLiveSkip(source, reason){
+  const el = document.getElementById('liveSkip');
+  if (!el) return;
+  const lines = (el.dataset.skip || '').split('|').filter(Boolean);
+  const line = (source === 'mic' ? 'Microphone' : 'Shared tab audio') + ': ' + reason;
+  const idx = lines.findIndex(function(x){ return x.indexOf(line.split(':')[0] + ':') === 0; });
+  if (idx >= 0) lines[idx] = line; else lines.push(line);
+  el.dataset.skip = lines.join('|');
+  el.textContent = 'Skipped sources: ' + lines.join(' · ');
+}
+function resetLiveSkip(){
+  const el = document.getElementById('liveSkip');
+  if (el) { el.dataset.skip = ''; el.textContent = 'Skipped sources: none.'; }
+}
+function setLiveStatus(msg){
+  const el = document.getElementById('liveStatus');
+  if (el) el.textContent = msg;
+  let phase = 'idle';
+  if (/fail|error|denied|could not|no live source|warning|unavailable|needs localhost/i.test(msg)) phase = 'error';
+  else if (/start|creating|connecting/i.test(msg)) phase = 'starting';
+  else if (/captur|live:/i.test(msg)) phase = 'running';
+  else if (/stopp|stopped|idle|select at least/i.test(msg)) phase = 'idle';
+  setLivePhase(phase);
+  log('live: ' + msg);
+}
+function setLiveButtons(running){
+  const secure = window.isSecureContext;
+  const start = document.getElementById('btnLiveStart');
+  const stop = document.getElementById('btnLiveStop');
+  if (start) { start.disabled = running || !secure; start.style.display = running ? 'none' : ''; }
+  if (stop) { stop.disabled = !running || !secure; stop.style.display = running ? '' : 'none'; }
+  for (const id of ['liveMic','liveDevice','liveLang']) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = running || !secure;
+  }
+}
+function initLiveControls(){
+  // Over LAN / Tailscale plain HTTP there is no secure context: browser audio
+  // capture is impossible, so disable the controls and explain why up front.
+  if (!window.isSecureContext) {
+    setLiveStatus('Live capture needs localhost');
+    const h = document.getElementById('liveHelp');
+    if (h) h.textContent = 'Live capture is disabled: browser audio capture needs a secure context. Open this page on localhost (127.0.0.1). No TLS is configured.';
+    ['btnLiveStart','btnLiveStop','liveMic','liveDevice','liveLang'].forEach(function(id){
+      const el = document.getElementById(id);
+      if (el) el.title = 'Live capture requires localhost (secure context)';
+    });
+  }
+  setLiveButtons(false);
+}
+function resetLiveLinks(){
+  for (const id of ['liveLinkMic','liveLinkDevice']) {
+    const a = document.getElementById(id);
+    if (a) { a.style.display = 'none'; a.removeAttribute('href'); }
+  }
+  for (const id of ['liveTailMic','liveTailDevice']) {
+    const t = document.getElementById(id);
+    if (t) t.textContent = '…';
+  }
+}
+function enableLiveLinks(descriptors){
+  const map = {mic: 'liveLinkMic', device: 'liveLinkDevice'};
+  for (const source of Object.keys(map)) {
+    const a = document.getElementById(map[source]);
+    const d = descriptors && descriptors[source];
+    if (!a) continue;
+    if (d && d.url) {
+      a.href = d.url;
+      a.style.display = 'inline';
+      a.textContent = 'Open ' + (source === 'mic' ? 'microphone' : 'device') +
+        ' transcript (' + (d.name || 'file') + ')';
+    }
+  }
+}
+function fmtLiveTime(ms){
+  const s = Math.max(0, Math.floor((ms || 0) / 1000));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+function pcmToBase64(samples){
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  let binary = '';
+  const step = 0x8000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + step));
+  }
+  return btoa(binary);
+}
+
+// Incremental linear resampler: float frames at ctx.sampleRate -> 16 kHz int16.
+// st.buf holds unconsumed input samples and st.pos is the fractional read index.
+function feedFloat(st, input){
+  if (st.stopped || !input || !input.length) return;
+  const ratio = st.inRate / 16000;
+  for (let i = 0; i < input.length; i++) st.buf.push(input[i]);
+  let pos = st.pos;
+  while (true) {
+    const i0 = Math.floor(pos), i1 = i0 + 1;
+    if (i1 >= st.buf.length) break;       // need one following sample to interpolate
+    let v = st.buf[i0] + (st.buf[i1] - st.buf[i0]) * (pos - i0);
+    if (v > 1) v = 1; else if (v < -1) v = -1;
+    st.pcm.push(v < 0 ? Math.round(v * 0x8000) : Math.round(v * 0x7FFF));
+    pos += ratio;
+  }
+  const consumed = Math.floor(pos);
+  if (consumed > 0) { st.buf = st.buf.slice(consumed); pos -= consumed; }
+  st.pos = pos;
+}
+
+function cutLiveChunk(st){
+  if (!st.pcm.length) return;
+  const samples = new Int16Array(st.pcm);
+  st.pcm = [];
+  enqueueLiveChunk(st, {samples: samples, elapsedMs: Date.now() - st.startTime});
+}
+function enqueueLiveChunk(st, chunk){
+  st.queue.push(chunk);
+  while (st.queue.length > LIVE_MAX_QUEUE) {
+    const dropped = st.queue.shift();
+    st.state.loss = true;
+    log('live: ' + st.source + ' queue full, dropped oldest unprocessed ' +
+        (dropped.samples.length / 16000).toFixed(1) + ' s chunk');
+    setLiveStatus('Live: busy, dropped an old ' + st.source + ' chunk (see log).');
+  }
+  pumpLive(st);
+}
+function pumpLive(st){
+  if (st.finishSent) return;
+  if (!st.ws || st.ws.readyState !== WebSocket.OPEN) return;
+  while (st.inFlight < LIVE_MAX_INFLIGHT && st.queue.length) {
+    sendLiveCommit(st, st.queue.shift());
+  }
+}
+function sendLiveCommit(st, chunk){
+  try {
+    const appendMsg = JSON.stringify({type: 'input_audio_buffer.append',
+                                      audio: pcmToBase64(chunk.samples)});
+    const commitMsg = JSON.stringify({type: 'input_audio_buffer.commit'});
+    st.ws.send(appendMsg);
+    st.ws.send(commitMsg);
+    st.inFlight++;
+    st.awaitingCommitted.push(chunk.elapsedMs);
+  } catch (e) {
+    log('live: ' + st.source + ' commit send failed: ' + e);
+  }
+}
+function handleLiveMessage(st, ev){
+  let msg;
+  try { msg = JSON.parse(ev.data); } catch (e) { return; }
+  const t = msg.type || '';
+  if (t === 'input_audio_buffer.committed') {
+    const elapsed = st.awaitingCommitted.length
+      ? st.awaitingCommitted.shift() : (Date.now() - st.startTime);
+    st.itemElapsed[msg.item_id] = elapsed;
+  } else if (t === 'conversation.item.input_audio_transcription.completed') {
+    onLiveCompleted(st, msg);
+  } else if (t === 'conversation.item.input_audio_transcription.failed') {
+    onLiveFailed(st, msg);
+  } else if (t === 'session.finished') {
+    // The server acknowledged Stop; the socket closes next.
+  } else if (t === 'error') {
+    log('live: ' + st.source + ' server error: ' + JSON.stringify(msg.error || {}));
+  }
+}
+function onLiveCompleted(st, msg){
+  st.inFlight = Math.max(0, st.inFlight - 1);
+  const elapsed = st.itemElapsed[msg.item_id];
+  delete st.itemElapsed[msg.item_id];
+  const at = elapsed == null ? (Date.now() - st.startTime) : elapsed;
+  const text = msg.transcript || '';
+  const p = appendLive(st.sid, st.source, text, msg.item_id, at);
+  st.appends.add(p);
+  p.then(() => { st.appends.delete(p); });
+  if (text.trim()) {
+    const tail = document.getElementById(st.source === 'mic' ? 'liveTailMic' : 'liveTailDevice');
+    if (tail) tail.textContent = '[' + fmtLiveTime(at) + '] ' + text.trim().slice(-200);
+  }
+  pumpLive(st);   // a slot just freed; send any queued chunk
+}
+function onLiveFailed(st, msg){
+  st.inFlight = Math.max(0, st.inFlight - 1);
+  const err = (msg.error && msg.error.message) || 'unknown error';
+  log('live: ' + st.source + ' transcription failed: ' + err);
+  pumpLive(st);
+}
+function appendLive(sid, source, text, itemId, elapsedMs){
+  return fetch('/v1/live/sessions/' + encodeURIComponent(sid) + '/append', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      source: source,
+      text: text,
+      item_id: itemId || '',
+      elapsed_ms: Math.max(0, Math.round(elapsedMs || 0)),
+    })
+  }).then(function(r){
+    if (!r.ok) log('live: append ' + source + ' failed: HTTP ' + r.status);
+    return r;
+  }).catch(function(e){ log('live: append ' + source + ' error: ' + e); });
+}
+
+async function setupLiveAudio(st, srcNode, ctx){
+  // A silent gain keeps the processing graph pulled (so the worklet/processor
+  // runs) without playing the captured audio back to the speakers.
+  const silent = ctx.createGain();
+  silent.gain.value = 0;
+  silent.connect(ctx.destination);
+  try {
+    if (ctx.audioWorklet) {
+      const url = URL.createObjectURL(
+        new Blob([LIVE_WORKLET_SOURCE], {type: 'application/javascript'}));
+      try { await ctx.audioWorklet.addModule(url); }
+      finally { URL.revokeObjectURL(url); }
+      const node = new AudioWorkletNode(ctx, 'live-pcm-processor');
+      node.port.onmessage = function(ev){ feedFloat(st, ev.data); };
+      srcNode.connect(node);
+      node.connect(silent);
+      st.node = node;
+      return;
+    }
+  } catch (e) {
+    log('live: AudioWorklet unavailable, falling back to ScriptProcessor: ' + e);
+  }
+  // Fallback for browsers without AudioWorklet.
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  proc.onaudioprocess = function(ev){ feedFloat(st, ev.inputBuffer.getChannelData(0)); };
+  srcNode.connect(proc);
+  proc.connect(silent);
+  st.node = proc;
+}
+function stopLiveAudio(st){
+  st.stopped = true;
+  try {
+    if (st.node) {
+      st.node.disconnect();
+      if (st.node.port) st.node.port.onmessage = null;
+      if ('onaudioprocess' in st.node) st.node.onaudioprocess = null;
+    }
+  } catch(e){}
+  try { if (st.srcNode) st.srcNode.disconnect(); } catch(e){}
+  try { if (st.stream) st.stream.getTracks().forEach(function(t){ t.stop(); }); } catch(e){}
+  try { if (st.ctx && st.ctx.state !== 'closed') st.ctx.close(); } catch(e){}
+}
+function teardownLiveSource(st){
+  try { if (st.timer) clearInterval(st.timer); } catch(e){}
+  try { if (st.ws) { st.ws.onclose = null; st.ws.close(); } } catch(e){}
+}
+function liveSleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+// Stop helper: drain queued chunks, send session.finish (all commits were sent
+// before it, so the server replies to them before closing), then wait boundedly
+// for every in-flight completion and append POST. Returns false on timeout.
+async function drainLive(state){
+  const deadline = Date.now() + LIVE_DRAIN_MS;
+  const sources = Object.values(state.sources);
+  // Phase A: keep queued chunks moving as completions free in-flight slots.
+  while (Date.now() < deadline) {
+    let queued = 0;
+    for (const st of sources) { pumpLive(st); queued += st.queue.length; }
+    if (queued === 0) break;
+    await liveSleep(50);
+  }
+  if (sources.some(function(st){ return st.queue.length > 0; })) state.loss = true;
+  // Phase B: finish, then wait for pending completions and append POSTs.
+  for (const st of sources) {
+    st.finishSent = true;
+    try {
+      if (st.ws && st.ws.readyState === WebSocket.OPEN)
+        st.ws.send(JSON.stringify({type: 'session.finish'}));
+    } catch(e){ log('live: finish send failed: ' + e); }
+  }
+  while (Date.now() < deadline) {
+    const pending = sources.reduce(
+      function(n, st){ return n + st.inFlight + st.appends.size; }, 0);
+    if (pending === 0) return !state.loss;
+    await liveSleep(50);
+  }
+  state.loss = true;
+  log('live: drain timed out; some transcripts may be missing');
+  return false;
+}
+
+async function startLiveSource(state, source, lang){
+  let stream;
+  try {
+    if (source === 'mic') {
+      stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    } else {
+      stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: true});
+      // Only the audio track is needed; stop the shared video immediately.
+      stream.getVideoTracks().forEach(function(t){ t.stop(); });
+      if (stream.getAudioTracks().length === 0) {
+        stream.getTracks().forEach(function(t){ t.stop(); });
+        setLiveStatus('Device audio: no tab audio was shared (the shared tab/screen had no audio track).');
+        setLiveSkip('device', 'no tab audio was shared');
+        log('live: device source returned no audio track');
+        return;   // per-source error; the other source keeps running
+      }
+    }
+  } catch (e) {
+    setLiveStatus(source + ' capture failed: ' + (e && e.name ? e.name : e));
+    setLiveSkip(source, (e && e.name ? e.name : String(e)) + ' — permission denied or capture unavailable');
+    log('live: ' + source + ' capture failed: ' + e);
+    return;
+  }
+  stream.getAudioTracks().forEach(function(t){
+    t.addEventListener('ended', function(){ log('live: ' + source + ' audio track ended'); });
+  });
+  let ctx;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    ctx = new Ctx();
+    await ctx.resume();
+  } catch (e) {
+    stream.getTracks().forEach(function(t){ t.stop(); });
+    setLiveStatus(source + ' audio context failed: ' + e);
+    setLiveSkip(source, 'audio context unavailable');
+    log('live: ' + source + ' AudioContext failed: ' + e);
+    return;
+  }
+  const srcNode = ctx.createMediaStreamSource(stream);
+  const st = {
+    state: state, source: source, sid: state.sid,
+    stream: stream, ctx: ctx, srcNode: srcNode, node: null, ws: null, timer: null,
+    inRate: ctx.sampleRate, buf: [], pos: 0, pcm: [],
+    queue: [], inFlight: 0, awaitingCommitted: [], itemElapsed: {}, appends: new Set(),
+    startTime: state.startTime, stopped: false, finishSent: false,
+  };
+  const wsUrl = (location.protocol === 'https:' ? 'wss://' : 'ws://') +
+    location.host + '/v1/realtime';
+  const ws = new WebSocket(wsUrl);
+  st.ws = ws;
+  state.sources[source] = st;
+  ws.onopen = function(){
+    ws.send(JSON.stringify({type: 'session.update', session: {
+      type: 'transcription',
+      live_session_id: st.sid,
+      audio: {input: {
+        format: {type: 'audio/pcm', rate: 16000},
+        transcription: {model: LIVE_MODEL, language: lang || undefined},
+        turn_detection: null,
+      }},
+    }}));
+    pumpLive(st);   // send any chunks buffered while the socket was opening
+  };
+  ws.onmessage = function(ev){ handleLiveMessage(st, ev); };
+  ws.onerror = function(){ log('live: ' + source + ' WebSocket error'); };
+  ws.onclose = function(){
+    if (!state.stopping) log('live: ' + source + ' WebSocket closed unexpectedly');
+  };
+  await setupLiveAudio(st, srcNode, ctx);
+  st.timer = setInterval(function(){ cutLiveChunk(st); }, LIVE_COMMIT_MS);
+}
+
+async function startLive(){
+  if (!window.isSecureContext) { setLiveStatus('Live capture needs localhost'); return; }
+  if (LIVE || LIVE_STARTING) { setLiveStatus('A live session is already starting or running.'); return; }
+  const mic = document.getElementById('liveMic').checked;
+  const dev = document.getElementById('liveDevice').checked;
+  if (!mic && !dev) { setLiveStatus('Select at least one live source.'); return; }
+  const lang = document.getElementById('liveLang').value;
+
+  // Claim the session synchronously, before the first await (the create POST),
+  // and disable Start. A second click during the fetch or permission prompts
+  // must not open a second session whose capture, socket and 5 s timer would
+  // be orphaned (no handle left to stop them).
+  LIVE_STARTING = true;
+  const startBtn = document.getElementById('btnLiveStart');
+  if (startBtn) startBtn.disabled = true;
+  setLiveStatus('Starting live session…');
+  resetLiveLinks();
+  resetLiveSkip();
+
+  let session;
+  try {
+    const r = await fetch('/v1/live/sessions', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({language: lang, model: LIVE_MODEL, label: 'webui'}),
+    });
+    if (!r.ok) { throw new Error('HTTP ' + r.status); }
+    session = await r.json();
+  } catch (e) {
+    // Fetch/parse failure: release the claim and restore the controls so the
+    // user can retry. No session was created, so there is nothing to close.
+    LIVE_STARTING = false;
+    setLiveButtons(false);
+    setLiveStatus('Could not start: ' + (e && e.message ? e.message : e));
+    return;
+  }
+
+  const state = {
+    sid: session.id, startTime: Date.now(), descriptors: session.descriptors || {},
+    sources: {}, stopping: false, loss: false,
+  };
+  LIVE = state;
+  LIVE_STARTING = false;
+  setLiveButtons(true);
+  const wanted = [];
+  if (mic) wanted.push('mic');
+  if (dev) wanted.push('device');
+  for (const source of wanted) {
+    await startLiveSource(state, source, lang);
+  }
+  const active = Object.keys(state.sources);
+  if (!active.length) {
+    // No capture source started (permission denied / no audio track). stopLive
+    // clears LIVE and restores buttons, so the user can retry.
+    setLiveStatus('No live source could start; closing the session.');
+    await stopLive();
+    return;
+  }
+  setLiveStatus('Live: ' + active.join(' + ') + ' capturing (commit every 5 s).');
+  log('live: session ' + state.sid + ' started with ' + active.join(', '));
+}
+
+async function stopLive(){
+  const state = LIVE;
+  if (!state) { setLiveStatus('No live session is running.'); return; }
+  if (state.stopping) return;
+  state.stopping = true;
+  setLiveStatus('Stopping live capture…');
+  // 1. Freeze capture: stop the commit timer, ignore further audio samples and
+  //    flush the final partial (< 5 s) chunk so the last utterance is kept.
+  for (const st of Object.values(state.sources)) {
+    clearInterval(st.timer);
+    st.stopped = true;
+    cutLiveChunk(st);
+  }
+  // 2. Drain queued chunks, send session.finish and wait (bounded) for the
+  //    in-flight completions / append POSTs before the files are closed.
+  const drained = await drainLive(state);
+  // 3. Close the session on the server and enable the two file links.
+  let closed = false, descriptors = state.descriptors;
+  try {
+    const r = await fetch('/v1/live/sessions/' + encodeURIComponent(state.sid) + '/close',
+                          {method: 'POST'});
+    closed = r.ok;
+    if (r.ok) { const j = await r.json(); descriptors = j.descriptors || descriptors; }
+    else log('live: close HTTP ' + r.status);
+  } catch (e) { log('live: close error: ' + e); }
+  enableLiveLinks(descriptors);
+  // 4. Stop streams, close audio contexts and sockets.
+  for (const st of Object.values(state.sources)) { stopLiveAudio(st); teardownLiveSource(st); }
+  LIVE = null;
+  setLiveButtons(false);
+  if (!drained || state.loss) {
+    setLiveStatus('Stopped with warnings: some audio may not have been transcribed (see log).');
+  } else {
+    setLiveStatus(closed ? 'Stopped. Transcripts saved.' : 'Stopped (close failed).');
+  }
+}
+
+async function generateCap(){
+  const btn = document.getElementById('btnCap');
+  const f = document.getElementById('capimg').files[0];
+  if(!f){ alert('Pick an image'); return; }
+  const body = { image: await fileToB64(f),
+    prompt: document.getElementById('prompt4').value.trim() || 'Describe the image in detail.',
+    request_id: rid() };
+  btn.disabled = true; btn.textContent = 'Captioning… (loads VLM on first use)';
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/images/caption',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    document.getElementById('capout').textContent = '['+(j.engine||'?')+' · '+secs+'s]\n'+(j.text||'(empty)');
+    log('caption done in '+secs+'s engine='+(j.engine||'?'));
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Caption'; refresh(); }
+}
+async function runTool(){
+  const btn = document.getElementById('btnTool');
+  const f = document.getElementById('toolfile').files[0];
+  if(!f){ alert('Pick a file'); return; }
+  const op = document.getElementById('toolop').value;
+  if (op === 'video-upscale') { return runVideoUpscale(f, btn); }
+  const fd = new FormData();
+  fd.append('file', f);
+  if(op==='convert-video' || op==='convert-audio' || op==='convert-image'){
+    const sel = document.getElementById('toolpreset');
+    fd.append('preset', sel.value || (op==='convert-audio' ? 'mp3-128' : 'mp4-h264'));
+  }
+  if(op==='trim'){ fd.append('start','0'); fd.append('end','10'); }
+  if(op==='compress'){ fd.append('target_size_mb','10'); }
+  btn.disabled = true; btn.textContent = 'Processing...';
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/ffmpeg/'+op,{method:'POST',body:fd});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    if(j.file){
+      const a = document.createElement('a');
+      a.href = 'data:application/octet-stream;base64,'+j.file;
+      a.download = j.filename||'output';
+      a.click();
+      log('done in '+secs+'s -> '+(j.filename||'output'));
+    } else if(j.info){
+      document.getElementById('toolout').textContent = JSON.stringify(j.info,null,2);
+      log('info fetched in '+secs+'s');
+    }
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Run'; refresh(); }
+}
+
+async function runVideoUpscale(f, btn){
+  const fd = new FormData();
+  fd.append('file', f);
+  fd.append('scale', document.getElementById('vupscale').value);
+  fd.append('method', document.getElementById('vupmethod').value);
+  btn.disabled = true; btn.textContent = 'Upscaling...';
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/videos/upscale',{method:'POST',body:fd});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status+': '+(j.error||j.detail||'')); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    const url = j.url || (j.outputs && j.outputs[0] && j.outputs[0].url);
+    if(url){
+      const a = document.createElement('a');
+      a.href = url; a.download = ''; a.click();
+      log('video upscale done in '+secs+'s via '+(j.engine||j.method||'?')+' -> '+url);
+      document.getElementById('toolout').textContent = 'Upscaled: '+j.scale+'x via '+(j.engine||'?')+' in '+secs+'s\n'+(j.frames||0)+' frames';
+    }
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Run'; refresh(); }
+}
+
+async function runToolCustom(){
+  const btn = document.getElementById('btnToolCustom');
+  const f = document.getElementById('toolfile').files[0];
+  if(!f){ alert('Pick a file'); return; }
+  const flags = document.getElementById('toolflags').value.trim();
+  const outName = document.getElementById('tooloutname').value.trim() || 'output.mp4';
+  const fd = new FormData();
+  fd.append('file', f);
+  fd.append('flags', flags);
+  fd.append('output_name', outName);
+  btn.disabled = true; btn.textContent = 'Processing...';
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/ffmpeg/run',{method:'POST',body:fd});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j).slice(0,500)); alert('Error '+r.status+': '+(j.detail||j.error||'')); return; }
+    const secs = ((Date.now()-t0)/1000).toFixed(1);
+    if(j.file){
+      const a = document.createElement('a');
+      a.href = 'data:application/octet-stream;base64,'+j.file;
+      a.download = j.filename||outName;
+      a.click();
+      log('custom done in '+secs+'s -> '+(j.filename||outName));
+    }
+  } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Run custom flags'; refresh(); }
+}
+
+// ---------- outputs ----------
+function fmtSize(n){
+  if(!n) return '0 B';
+  if(n > 1048576) return (n/1048576).toFixed(1)+' MB';
+  if(n > 1024) return Math.round(n/1024)+' KB';
+  return n+' B';
+}
+function fmtDate(ts){
+  try { return new Date(ts*1000).toLocaleString(); } catch(e){ return ''; }
+}
+async function cleanupOutputs(){
+  if(!confirm('Delete all output files and clear caches?')) return;
+  try {
+    const r = await fetch('/v1/cleanup',{method:'POST'});
+    const j = await r.json();
+    log('cleanup: deleted '+(j.deleted||0)+' files');
+    clearRecentGallery();
+    await loadOutputs();
+  } catch(e){ log('ERROR: '+e); }
+}
+let _outShown = 0;
+let _outFilterTimer = null;
+function applyOutputFilter(){
+  clearTimeout(_outFilterTimer);
+  _outFilterTimer = setTimeout(loadOutputs, 200);
+}
+async function loadOutputs(){
+  const box = document.getElementById('outputsList');
+  const hint = document.getElementById('outputsHint');
+  box.innerHTML = '<div class="skeleton" style="height:36px"></div>';
+  const all = document.getElementById('outputAll'); if (all) all.checked = false;
+  updateOutputSelection();
+  try {
+    const j = await (await fetch('/v1/outputs?limit=200')).json();
+    document.getElementById('outputsDir').value = j.dir || '';
+    box.innerHTML = '';
+    const _allFiles = j.files || [];
+    _outShown = 0;
+    const _q = ((document.getElementById('outputSearch')||{}).value||'').trim().toLowerCase();
+    const _kind = (document.getElementById('outputKind')||{}).value||'';
+    const _files = _allFiles.filter(function(f){
+      return (!_kind || f.kind === _kind) &&
+        (!_q || String(f.name||'').toLowerCase().includes(_q));
+    });
+    hint.textContent = (_files.length === _allFiles.length)
+      ? _allFiles.length+' file(s) · select rows or open a preview'
+      : _files.length+' of '+_allFiles.length+' file(s) · select rows or open a preview';
+    if(!_files.length){
+      box.innerHTML = '<div class="hint">'+(_allFiles.length
+        ? 'No files match the filter.'
+        : 'No outputs yet — run Generate, Upscale, Transcribe or an FFmpeg tool.')+'</div>';
+      updateOutputSelection();
+      return;
+    }
+    const OUT_PAGE = 20;
+    function renderOutputPage(){
+      const more = document.getElementById('outputsLoadMore');
+      if (more) more.remove();
+      const slice = _files.slice(_outShown, _outShown + OUT_PAGE);
+      for(const f of slice){
+      const row = document.createElement('div');
+      row.className = 'output-row';
+      const chk = document.createElement('input');
+      chk.type = 'checkbox'; chk.className = 'output-check'; chk.value = f.path || '';
+      chk.setAttribute('aria-label', 'Select '+f.name);
+      chk.addEventListener('change', updateOutputSelection);
+      let thumb;
+      if (f.kind === 'image') {
+        thumb = document.createElement('img'); thumb.className = 'output-thumb'; thumb.src = f.url; thumb.alt = '';
+      } else {
+        thumb = document.createElement('div'); thumb.className = 'output-icon'; thumb.textContent = (f.kind||'file').slice(0,4);
+      }
+      const info = document.createElement('div');
+      info.className = 'output-info';
+      const link = document.createElement('a');
+      link.className = 'output-name'; link.href = f.url; link.target = '_blank'; link.rel = 'noopener';
+      link.title = f.path || ''; link.textContent = f.name;
+      const meta = document.createElement('div');
+      meta.className = 'hint'; meta.style.margin = '0';
+      meta.textContent = (f.kind||'')+' · '+fmtSize(f.size)+' · '+fmtDate(f.mtime);
+      info.appendChild(link); info.appendChild(meta);
+      const actions = document.createElement('div');
+      actions.className = 'output-actions';
+      const prev = document.createElement('button');
+      prev.className = 'dl icon-button'; prev.title = 'Preview'; prev.setAttribute('aria-label','Preview '+f.name);
+      prev.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+      prev.onclick = () => openOutputPreview(f);
+      const del = document.createElement('button');
+      del.className = 'dl icon-button danger'; del.title = 'Delete'; del.setAttribute('aria-label','Delete '+f.name);
+      del.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+      del.onclick = () => deleteOutput(f.path);
+      actions.appendChild(prev); actions.appendChild(del);
+      row.appendChild(chk); row.appendChild(thumb); row.appendChild(info); row.appendChild(actions);
+      box.appendChild(row);
+    }
+    _outShown += slice.length;
+    if (_outShown < _files.length) {
+      const more = document.createElement('button');
+      more.id = 'outputsLoadMore';
+      more.className = 'dl';
+      more.style.cssText = 'width:100%;margin-top:8px';
+      more.textContent = 'Load more ('+(_files.length - _outShown)+' remaining)';
+      more.onclick = renderOutputPage;
+      box.appendChild(more);
+    }
+    updateOutputSelection();
+    }
+    renderOutputPage();
+  } catch(e){
+    box.textContent = 'outputs error: '+e;
+  }
+}
+function updateOutputSelection(){
+  const checks = document.querySelectorAll('.output-check');
+  const n = Array.from(checks).filter(function(c){ return c.checked; }).length;
+  const label = document.getElementById('outputSelected'); if (label) label.textContent = n+' selected';
+  const btn = document.getElementById('deleteSelected'); if (btn) btn.disabled = n === 0;
+  const all = document.getElementById('outputAll'); if (all) all.checked = checks.length > 0 && n === checks.length;
+}
+function toggleAllOutputs(checked){
+  document.querySelectorAll('.output-check').forEach(function(c){ c.checked = checked; });
+  updateOutputSelection();
+}
+async function deleteSelectedOutputs(){
+  const paths = Array.from(document.querySelectorAll('.output-check')).filter(function(c){ return c.checked; }).map(function(c){ return c.value; });
+  if (!paths.length) return;
+  if (!confirm('Delete '+paths.length+' output file(s)?')) return;
+  for (const p of paths) {
+    try { await fetch('/v1/outputs/'+p, {method:'DELETE'}); } catch(e){ log('bulk delete error: '+e); }
+  }
+  log('deleted '+paths.length+' output file(s)');
+  paths.forEach(function(p){ removeGalleryCard(String(p).split(/[\\/]/).pop()); });
+  loadOutputs();
+}
+function openOutputPreview(f){
+  const dlg = document.getElementById('outputPreview'); if (!dlg) return;
+  document.getElementById('outputPreviewTitle').textContent = f.name || 'Output';
+  document.getElementById('outputPreviewKind').textContent = f.kind || 'output';
+  const _metaBits = [f.kind || 'output'];
+  if (f.size) _metaBits.push(fmtSize(f.size));
+  if (f.mtime) _metaBits.push(fmtDate(f.mtime));
+  document.getElementById('outputPreviewMeta').textContent = _metaBits.join(' · ');
+  const dl = document.getElementById('outputPreviewDownload'); if (dl) { dl.href = f.url; dl.textContent = 'Open file'; }
+  const body = document.getElementById('outputPreviewBody'); body.innerHTML = '';
+  if (f.kind === 'image') {
+    const img = document.createElement('img'); img.src = f.url; img.alt = f.name || ''; body.appendChild(img);
+  } else {
+    const pre = document.createElement('pre'); pre.className = 'code'; pre.textContent = 'Loading preview…'; body.appendChild(pre);
+    fetch(f.url).then(function(r){ return r.text(); }).then(function(t){ pre.textContent = t.slice(0,20000); })
+      .catch(function(){ pre.textContent = 'Preview unavailable inline. Use Open file.'; });
+  }
+  dlg.showModal();
+}
+async function deleteOutput(path){
+  if(!confirm('Delete '+path+'?')) return;
+  try {
+    const r = await fetch('/v1/outputs/'+path, {method:'DELETE'});
+    if(!r.ok){ log('delete failed: '+r.status); return; }
+    log('deleted '+path);
+    removeGalleryCard(String(path).split(/[\\/]/).pop());
+    loadOutputs();
+  } catch(e){ log('delete error: '+e); }
+}
+async function openOutputsFolder(){
+  try {
+    const r = await fetch('/v1/outputs/open', {method:'POST'});
+    const j = await r.json();
+    if(!r.ok){ log('open folder failed: '+(j.error||r.status)); alert(j.error||('Error '+r.status)); return; }
+    log('opened '+j.opened);
+  } catch(e){ log('open folder error: '+e); }
+}
+
+// ---------- batch ----------
+let BATCH_TIMER = null;
+async function runBatch(){
+  const prompts = document.getElementById('batchPrompts').value.split('\n')
+    .map(x => x.trim()).filter(x => x);
+  if(!prompts.length){ alert('Enter at least one prompt'); return; }
+  const jobs = prompts.map(p => ({type:'generate', prompt:p,
+    size: document.getElementById('batchSize').value,
+    quality: document.getElementById('batchQuality').value,
+    steps: +document.getElementById('batchSteps').value || 6}));
+  const btn = document.getElementById('btnBatch');
+  btn.disabled = true; btn.textContent = 'Starting…';
+  try {
+    const r = await fetch('/v1/batch',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({jobs, stop_on_error:false})});
+    const j = await r.json();
+    if(!r.ok){ log('batch error '+r.status+': '+JSON.stringify(j)); alert('Error '+r.status); return; }
+    document.getElementById('batchStatus').textContent = 'batch ' + j.id + ': 0/' + j.total;
+    pollBatch(j.id);
+  } catch(e){ log('batch error: '+e); }
+  finally { btn.disabled=false; btn.textContent='Run batch'; }
+}
+function pollBatch(id){
+  clearInterval(BATCH_TIMER);
+  BATCH_TIMER = setInterval(async () => {
+    try {
+      const j = await (await fetch('/v1/batch/'+id)).json();
+      document.getElementById('batchStatus').textContent =
+        'batch ' + id + ': ' + j.done + '/' + j.total + ' · ' + (j.state||'') +
+        (j.error ? ' · ' + j.error : '');
+      const box = document.getElementById('batchList');
+      box.innerHTML = '';
+      for(const r of (j.results||[])){
+        const card = document.createElement('div');
+        card.style.cssText = 'padding:6px 0;border-bottom:1px solid var(--border);font-size:12px';
+        if(r.ok){
+          card.innerHTML = '<b>'+esc((r.index||0)+1)+'. OK</b> '+ esc(r.engine||'');
+          if (r.outputs && r.outputs[0]) {
+            const link = document.createElement('a');
+            link.href = r.outputs[0].url || '#';
+            link.target = '_blank';
+            link.rel = 'noopener';
+            link.style.color = '#58a6ff';
+            link.textContent = 'open';
+            card.appendChild(document.createTextNode(' '));
+            card.appendChild(link);
+          }
+        } else {
+          card.innerHTML = '<b style="color:var(--danger)">'+esc((r.index||0)+1)+'. FAIL</b> '+ esc(r.error||'');
+        }
+        box.appendChild(card);
+      }
+      if(j.state !== 'running'){ clearInterval(BATCH_TIMER); refresh(); }
+    } catch(e){ log('batch poll error: '+e); }
+  }, 2000);
+}
+function loadBatch(){ /* nothing to load */ }
+
+// ---------- models (install/uninstall) ----------
+let CATALOG = [];
+let KINDS = [];
+async function loadCatalog(){
+  const box = document.getElementById('modelList');
+  if (box) box.innerHTML = '<div class="skeleton" style="height:48px;margin-bottom:var(--space-2)"></div><div class="skeleton" style="height:48px"></div>';
+  try {
+    const r = await fetch('/v1/models/catalog');
+    const j = await r.json();
+    CATALOG = j.models || [];
+    KINDS = j.kinds || [];
+    renderCatalog();
+    loadCustom();
+    loadTransportHint();
+  } catch(e){ log('catalog error: '+e); if (box) box.innerHTML = '<div class="empty">Could not load catalog: '+esc(String(e))+'</div>'; }
+}
+async function loadTransportHint(){
+  const el = document.getElementById('modelTransportHint');
+  if(!el) return;
+  try {
+    const j = await (await fetch('/v1/models/transports')).json();
+    const part = (name, entry) => name+' '+(entry && entry.available ? 'available'
+      : 'unavailable'+(entry && entry.reason ? ' ('+entry.reason+')' : ''));
+    const bits = [part('HTTP', j.http), part('Xet', j.xet), 'auto → '+(j.auto_resolves_to||'?')];
+    if (j.partials_resumable === false) bits.push('partial resume unavailable');
+    el.textContent = 'Download transport: '+bits.join(' · ');
+  } catch(e) { el.textContent = ''; }
+}
+function fmtGb(x){ return (x||0).toFixed(2)+' GB'; }
+
+async function recommendStudio(){
+  const box = document.getElementById('studioResult');
+  if (!box) return;
+  const brief = (document.getElementById('studioBrief')?.value || '').trim();
+  if (!brief) { box.innerHTML = '<div class="empty">Describe what you want to make first.</div>'; return; }
+  box.innerHTML = '<div class="skeleton" style="height:42px"></div>';
+  try {
+    const response = await fetch('/v1/studios/recommend', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({brief: brief, platform: 'pc'}),
+    });
+    const j = await response.json();
+    if (!response.ok) throw new Error(j.error || response.statusText);
+    box.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'hint';
+    head.textContent = 'Studio: ' + (j.studios || []).map(s => s.label).join(' · ');
+    box.appendChild(head);
+    for (const m of j.models || []) {
+      const card = document.createElement('div');
+      card.style.cssText = 'padding:6px 0;border-bottom:1px solid var(--border)';
+      const status = m.compatibility?.status || 'UNCHECKED';
+      const badge = document.createElement('span');
+      badge.className = 'state';
+      badge.dataset.state = status === 'SAFE' ? 'running' : 'idle';
+      badge.textContent = status;
+      const name = document.createElement('b');
+      name.textContent = ' ' + (m.name || m.model_id);
+      card.appendChild(badge); card.appendChild(name);
+      const meta = document.createElement('div');
+      meta.className = 'hint';
+      const size = m.download_gb == null ? 'size unknown' : m.download_gb + ' GB';
+      meta.textContent = (m.category || '') + ' · ' + size + ' · ' +
+        (m.license || 'licence unknown');
+      card.appendChild(meta);
+      box.appendChild(card);
+    }
+    for (const w of j.warnings || []) {
+      const row = document.createElement('div');
+      row.className = 'hint';
+      row.textContent = '⚠ ' + w;
+      box.appendChild(row);
+    }
+  } catch (e) {
+    box.innerHTML = '<div class="empty">Recommendation failed: ' + esc(String(e)) + '</div>';
+  }
+}
+
+async function loadCatalogue(){
+  const box = document.getElementById('catalogueList');
+  if (!box) return;
+  const params = new URLSearchParams({platform: 'pc'});
+  const q = (document.getElementById('catalogueSearch')?.value || '').trim();
+  const tier = document.getElementById('catalogueTier')?.value || '';
+  const category = document.getElementById('catalogueCategory')?.value || '';
+  const license = (document.getElementById('catalogueLicense')?.value || '').trim();
+  const runtime = (document.getElementById('catalogueRuntime')?.value || '').trim();
+  const ram = document.getElementById('catalogueRam')?.value || '';
+  if (q) params.set('q', q);
+  if (tier) params.set('tier', tier);
+  if (category) params.set('category', category);
+  if (license) params.set('license', license);
+  if (runtime) params.set('runtime', runtime);
+  if (ram) params.set('ram_gb', ram);
+  box.innerHTML = '<div class="skeleton" style="height:42px"></div>';
+  try {
+    const j = await (await fetch('/v1/catalogue/models?' + params.toString())).json();
+    box.innerHTML = '';
+    const rows = j.data || [];
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">No catalogue models match those filters.</div>';
+      return;
+    }
+    for (const m of rows) box.appendChild(catalogueCard(m));
+  } catch (e) {
+    box.innerHTML = '<div class="empty">Catalogue unavailable: ' + esc(String(e)) + '</div>';
+  }
+}
+
+function catalogueCard(m){
+  const card = document.createElement('div');
+  card.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border)';
+  const head = document.createElement('div');
+  head.className = 'row-between';
+  const title = document.createElement('div');
+  const badge = document.createElement('span');
+  badge.className = 'state';
+  badge.dataset.state = m.tier === 'S' ? 'running' : 'idle';
+  badge.textContent = m.tier || '?';
+  const name = document.createElement('b');
+  name.textContent = ' ' + (m.name || m.model_id);
+  title.appendChild(badge); title.appendChild(name);
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;gap:6px;align-items:center';
+  const fit = document.createElement('button');
+  fit.className = 'dl'; fit.type = 'button'; fit.textContent = 'Check fit';
+  const out = document.createElement('div');
+  out.className = 'hint'; out.style.margin = '4px 0 0';
+  fit.addEventListener('click', async function(){
+    fit.disabled = true; fit.textContent = 'Checking…';
+    try {
+      const r = await fetch('/v1/catalogue/models/' + encodeURIComponent(m.model_id) +
+                            '/compatibility?platform=pc', {method: 'POST'});
+      const j = await r.json();
+      out.textContent = (j.status || 'UNKNOWN') +
+        (j.warnings && j.warnings.length ? ' · ' + j.warnings[0] :
+         (j.evidence && j.evidence.length ? ' · ' + j.evidence[0] : ''));
+    } catch (e) {
+      out.textContent = 'Compatibility check failed: ' + e;
+    } finally {
+      fit.disabled = false; fit.textContent = 'Check fit';
+    }
+  });
+  actions.appendChild(fit);
+  if (m.download_url) {
+    const src = document.createElement('a');
+    src.className = 'dl ico-btn'; src.href = m.download_url;
+    src.target = '_blank'; src.rel = 'noopener'; src.textContent = 'Source';
+    actions.appendChild(src);
+  }
+  head.appendChild(title); head.appendChild(actions);
+  const meta = document.createElement('div');
+  meta.className = 'hint'; meta.style.margin = '4px 0 0';
+  const size = m.download_gb == null ? 'size unknown' : m.download_gb + ' GB';
+  const ram = m.ram_min_gb == null ? ' · RAM unknown' : ' · RAM ' + m.ram_min_gb + ' GB+';
+  const vram = m.vram_min_gb == null ? ' · VRAM unknown' : ' · VRAM ' + m.vram_min_gb + ' GB+';
+  meta.textContent = (m.category || '') + ' · ' + size + ram + vram +
+    ' · ' + (m.license || 'licence unknown') + ' · ' + (m.runtime || 'runtime unknown');
+  const extra = document.createElement('div');
+  extra.className = 'hint';
+  extra.textContent = (m.params ? m.params + ' · ' : '') +
+    'verified: ' + (m.verified || 'unknown') +
+    (m.verified_date ? ' (' + m.verified_date + ')' : '');
+  card.appendChild(head); card.appendChild(meta); card.appendChild(extra);
+  const licence = String(m.license || '').toLowerCase();
+  if (!licence || /non-commercial|research|community|bria|gemma terms|check|verify/.test(licence)) {
+    const warn = document.createElement('div');
+    warn.className = 'hint';
+    warn.textContent = '⚠ Check licence terms before commercial use';
+    card.appendChild(warn);
+  }
+  card.appendChild(out);
+  return card;
+}
+
+function catalogRow(m){
+  const row = document.createElement('div');
+  row.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border)';
+
+  const line = document.createElement('div');
+  line.style.cssText = 'display:flex;gap:8px;align-items:center';
+
+  const info = document.createElement('div');
+  info.style.cssText = 'flex:1';
+  const state = m.installed ? 'INSTALLED'
+    : (m.install_state==='downloading' ? 'DOWNLOADING '+(m.install_progress||0)+'%'
+    : (m.install_state==='error' || m.install_state==='failed' ? 'ERROR' : 'not installed'));
+  const color = m.installed ? '#7ee787'
+    : ((m.install_state==='error'||m.install_state==='failed') ? '#ff7b72' : '#d29922');
+  const engine = m.engine ? ' · '+m.engine : '';
+  info.innerHTML = '<b style="font-size:13px">'+esc(m.label||m.id)+'</b>'
+    + '<div style="font-size:11px;color:var(--muted)">'+esc(m.id)+esc(engine)+' · '
+    + esc(m.size_mb ? m.size_mb+' MB' : fmtGb(m.size_gb))
+    + ' · <span style="color:'+color+'">'+esc(state)+'</span></div>'
+    + (m.install_error ? '<div style="font-size:11px;color:var(--danger)">'+esc(m.install_error)+'</div>' : '');
+
+  const btn = document.createElement('button');
+  btn.className = 'go';
+  btn.style.cssText = 'margin:0;width:130px;padding:6px;font-size:12px;'
+    + (m.installed ? 'background:var(--danger)' : 'background:#238636');
+  const noSource = m.has_source === false;
+  const downloading = m.install_state === 'downloading';
+  const preparing = m.install_state === 'preparing';
+  btn.textContent = preparing ? 'Preparing…' : downloading ? 'Stop'
+    : (m.installed ? 'Uninstall' : (noSource ? 'No source' : 'Install'));
+  btn.disabled = !downloading && (!m.installed && noSource);
+  btn.onclick = () => preparing ? null
+    : downloading ? cancelModel(m.id)
+    : (m.installed ? uninstallModel(m.id) : installModel(m.id));
+
+  line.appendChild(info);
+  line.appendChild(btn);
+  row.appendChild(line);
+
+  if (m.install_state === 'downloading') {
+    const bar = document.createElement('div');
+    bar.style.cssText = 'height:4px;background:var(--panel2);border-radius:2px;margin-top:6px';
+    const fill = document.createElement('div');
+    fill.style.cssText = 'height:4px;width:'+(m.install_progress||2)+'%;background:#2f81f7;border-radius:2px';
+    bar.appendChild(fill);
+    row.appendChild(bar);
+  }
+  return row;
+}
+
+function renderCatalog(){
+  const box = document.getElementById('modelList');
+  box.innerHTML = '';
+  const labels = {};
+  for (const k of KINDS) labels[k.id] = k.label;
+  const groups = {};
+  for (const m of CATALOG) {
+    const k = m.kind || 'other';
+    (groups[k] = groups[k] || []).push(m);
+  }
+  const order = KINDS.map(k => k.id).filter(k => groups[k]);
+  for (const k of Object.keys(groups)) if (!order.includes(k)) order.push(k);
+
+  for (const kind of order) {
+    const items = groups[kind];
+    const det = document.createElement('details');
+    det.open = true;
+    det.style.cssText = 'margin:6px 0';
+    const sum = document.createElement('summary');
+    sum.style.cssText = 'cursor:pointer;font-size:12px;font-weight:600;color:var(--text);padding:8px 4px';
+    sum.textContent = (labels[kind] || kind) + '  (' + items.length + ')';
+    det.appendChild(sum);
+    for (const m of items) det.appendChild(catalogRow(m));
+    box.appendChild(det);
+  }
+}
+async function findModels(){
+  const q = document.getElementById('modelQuery').value.trim();
+  if(!q){ alert('Enter a search query'); return; }
+  const box = document.getElementById('findResults');
+  box.innerHTML = '<div class="skeleton" style="height:48px;margin-bottom:var(--space-2)"></div><div class="skeleton" style="height:48px"></div>';
+  try {
+    const r = await fetch('/v1/models/find?q='+encodeURIComponent(q)+'&limit=15');
+    const j = await r.json();
+    if(!r.ok){ box.textContent = 'ERROR: '+(j.error||r.status); return; }
+    box.innerHTML = '';
+    if(!(j.models||[]).length){ box.innerHTML = '<div class="empty">No models found for "'+esc(q)+'". Try another name.</div>'; return; }
+    for (const m of j.models) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)';
+      const info = document.createElement('div');
+      info.style.cssText = 'flex:1;font-size:12px';
+      info.innerHTML = '<b>'+esc(m.id)+'</b>'
+        + '<div style="color:var(--muted);font-size:11px">'+esc(m.pipeline_tag||m.library||'?')
+        + ' · ↓'+esc(m.downloads)+' · ♥'+esc(m.likes)+(m.gated?' · gated':'')+'</div>';
+      const btn = document.createElement('button');
+      btn.className = 'go';
+      btn.style.cssText = 'margin:0;width:96px;padding:5px;font-size:11px;background:var(--accent)';
+      btn.textContent = 'Add';
+      btn.onclick = () => addCustom(m.id);
+      row.appendChild(info); row.appendChild(btn);
+      box.appendChild(row);
+    }
+  } catch(e){ box.textContent = 'ERROR: '+e; }
+}
+
+async function addCustom(repoId){
+  log('adding '+repoId+'…');
+  try {
+    const r = await fetch('/v1/models/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repo_id:repoId})});
+    const j = await r.json();
+    if(!r.ok){ log('add ERROR '+r.status+': '+JSON.stringify(j)); alert(JSON.stringify(j)); return; }
+    log('adding '+repoId+' (background)');
+    pollAdd(j.id);
+  } catch(e){ log('add error: '+e); }
+}
+
+let addTimer = null;
+function pollAdd(name){
+  clearTimeout(addTimer);
+  fetch('/v1/models/add/status/'+encodeURIComponent(name)).then(r=>r.json()).then(j=>{
+    if(j.state === 'downloading'){ addTimer = setTimeout(()=>pollAdd(name), 3000); }
+    else {
+      log('add '+name+': '+j.state+(j.error?' ('+j.error+')':''));
+      loadCustom();
+      refresh();
+    }
+  }).catch(()=>{ addTimer = setTimeout(()=>pollAdd(name), 5000); });
+}
+
+async function loadCustom(){
+  const box = document.getElementById('customList');
+  if (box) box.innerHTML = '<div class="skeleton" style="height:36px"></div>';
+  try {
+    const r = await fetch('/v1/models/custom');
+    const j = await r.json();
+    if (box) box.innerHTML = '';
+    if (!box) return;
+    if(!(j.models||[]).length){ box.innerHTML = '<div class="empty">No custom models.</div>'; return; }
+    for (const m of j.models) {
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)';
+      const info = document.createElement('div');
+      info.style.cssText = 'flex:1;font-size:12px';
+      const state = m.state === 'downloading' ? 'DOWNLOADING '+m.progress+'%' : (m.state === 'error' ? 'ERROR' : '');
+      info.innerHTML = '<b>'+esc(m.name)+'</b><div style="color:var(--muted);font-size:11px">'
+        + esc(fmtGb(m.size_gb))+(state?' · <span style="color:var(--warn)">'+esc(state)+'</span>':'')+'</div>';
+      const btn = document.createElement('button');
+      btn.className = 'go';
+      btn.style.cssText = 'margin:0;width:96px;padding:5px;font-size:11px;background:var(--danger)';
+      btn.textContent = 'Delete';
+      btn.disabled = m.state === 'downloading';
+      btn.onclick = () => deleteCustom(m.name);
+      row.appendChild(info); row.appendChild(btn);
+      box.appendChild(row);
+    }
+  } catch(e){ log('custom list error: '+e); }
+}
+
+async function deleteCustom(name){
+  if(!confirm('Delete model directory "'+name+'" from models/?')) return;
+  try {
+    const r = await fetch('/v1/models/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    const j = await r.json();
+    if(!r.ok){ log('delete ERROR '+r.status+': '+JSON.stringify(j)); alert(JSON.stringify(j)); return; }
+    log('deleted custom model '+name);
+    loadCustom();
+  } catch(e){ log('delete error: '+e); }
+}
+
+async function installModel(id){
+  log('install '+id+'…');
+  try {
+    const pr = await fetch('/v1/models/preflight',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    const pj = await pr.json();
+    if(!pr.ok){ log('preflight ERROR '+pr.status+': '+JSON.stringify(pj)); alert(JSON.stringify(pj)); return; }
+    if(pj.ok === false){ log('preflight refused '+id+': '+pj.reason); alert('Cannot download '+id+': '+pj.reason); return; }
+    log('preflight ok '+id+' transport='+pj.transport);
+    const r = await fetch('/v1/models/install',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j)); alert(JSON.stringify(j)); return; }
+    pollCatalog();
+  } catch(e){ log('install error: '+e); }
+}
+async function uninstallModel(id){
+  if(!confirm('Uninstall '+id+'? Files will be deleted.')) return;
+  log('uninstall '+id+'…');
+  try {
+    const r = await fetch('/v1/models/uninstall',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+    const j = await r.json();
+    if(!r.ok){ log('ERROR '+r.status+': '+JSON.stringify(j)); alert(JSON.stringify(j)); return; }
+    log('removed '+id);
+    loadCatalog();
+  } catch(e){ log('uninstall error: '+e); }
+}
+let catalogTimer = null;
+function pollCatalog(){
+  loadCatalog();
+  refresh();
+  clearTimeout(catalogTimer);
+  catalogTimer = setTimeout(() => {
+    if (CATALOG.some(m => m.install_state === 'downloading' || m.install_state === 'preparing')) pollCatalog();
+  }, 3000);
+}
+
+// ---------- settings ----------
+async function loadSettings(){
+  try {
+    const r = await fetch('/v1/settings');
+    const j = await r.json();
+    const e = j.engines || {};
+    document.getElementById('settingsBox').textContent =
+      'version: '+j.version+'\n'
+      + 'port: '+j.port+'\n'
+      + 'whisper: '+(j.whisper_mode||'?')+(j.whisper_url?' · remote url '+j.whisper_url:'')+'\n'
+      + 'models dir: '+j.models_dir+'\n'
+      + 'output dir: '+(j.output_dir||'-')+'\n'
+      + 'default image model: '+j.default_image_model+'\n'
+      + 'audio models: '+(j.audio_models||[]).join(', ')+'\n\n'
+      + 'engines:\n'
+      + '  torch: '+(e.torch?'yes':'no')+'  cuda: '+(e.cuda?'yes':'no')+'\n'
+      + '  onnxruntime: '+(e.onnxruntime?'yes':'no')+'\n'
+      + '  whisper native: '+(e.whisper_native?'yes':'no')+'\n'
+      + '  ffmpeg: '+(e.ffmpeg||'not found')+'\n'
+      + '  ffprobe: '+(e.ffprobe||'not found')+'\n'
+      + '  yt-dlp: '+(e.ytdlp||'not installed (pip install yt-dlp)');
+    document.getElementById('settingsBox').classList.remove('skeleton');
+  } catch(e){
+    document.getElementById('settingsBox').textContent = 'settings error: '+e;
+    document.getElementById('settingsBox').classList.remove('skeleton');
+  }
+  loadSecrets();
+}
+
+// ---------- secrets (HF token, LLM provider) ----------
+async function loadSecrets(){
+  try {
+    const r = await fetch('/v1/settings/secrets');
+    const j = await r.json();
+    const conf = j._configured || {};
+    const llm = j.llm || {};
+    const hf = document.getElementById('hfToken');
+    if (hf) { hf.value = ''; hf.placeholder = conf.hf_token ? ('saved: '+(j.hf_token||'****')) : 'hf_...'; }
+    const prov = document.getElementById('llmProvider');
+    if (prov) prov.value = llm.provider || 'none';
+    const bu = document.getElementById('llmBaseUrl'); if (bu) bu.value = llm.base_url || '';
+    const mdl = document.getElementById('llmModel'); if (mdl) mdl.value = llm.model || '';
+    const key = document.getElementById('llmApiKey');
+    if (key) { key.value = ''; key.placeholder = conf.llm_api_key ? ('saved: '+(llm.api_key||'****')) : 'sk-...'; }
+    const st = document.getElementById('hfTokenState');
+    if (st) st.textContent = conf.hf_token ? 'configured' : 'not set';
+    const ls = document.getElementById('llmState');
+    if (ls) ls.textContent = (llm.provider && llm.provider !== 'none') ? ('provider: '+llm.provider) : 'not configured';
+  } catch(e){}
+}
+
+async function saveSecrets(){
+  const body = {
+    llm: {
+      provider: document.getElementById('llmProvider').value,
+      base_url: document.getElementById('llmBaseUrl').value.trim(),
+      model: document.getElementById('llmModel').value.trim(),
+      api_key: document.getElementById('llmApiKey').value,
+    }
+  };
+  const hfEl = document.getElementById('hfToken');
+  if (hfEl && hfEl.value.trim()) body.hf_token = hfEl.value.trim();
+  try {
+    const r = await fetch('/v1/settings/secrets', {
+      method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    log('settings saved');
+    loadSecrets();
+  } catch(e){ log('settings save failed: '+e); }
+}
+
+async function testHfToken(){
+  const el = document.getElementById('hfTokenState');
+  if (el) el.textContent = 'testing…';
+  try {
+    const r = await fetch('/v1/settings/secrets/test/hf', {method:'POST'});
+    const j = await r.json();
+    if (el) el.textContent = (j.ok ? 'OK: ' : 'FAIL: ') + (j.detail||'');
+  } catch(e){ if (el) el.textContent = 'test failed: '+e; }
+}
+
+async function testLlm(){
+  const el = document.getElementById('llmState');
+  if (el) el.textContent = 'testing…';
+  try {
+    const r = await fetch('/v1/settings/secrets/test/llm', {method:'POST'});
+    const j = await r.json();
+    if (el) el.textContent = (j.ok ? 'OK: ' : 'FAIL: ') + (j.detail||'');
+  } catch(e){ if (el) el.textContent = 'test failed: '+e; }
+}
+
+const SAMPLES = [
+  'a neon sign reading "OPEN LATE" reflected in a rain puddle on a city street at night',
+  'a cat in a moss garden, soft morning light, ceramic textures',
+  'a tiny moss garden on a windowsill, rain on the glass, warm film photography',
+  'a red fox curled beneath paper lanterns, ink wash style, gentle shadows',
+  'a glass terrarium city at night, miniature streets, glowing storefronts',
+  'an astronaut sipping tea inside a derelict greenhouse, golden hour rays',
+  'a quiet brutalist library carved into a cliff, warm reading lamps',
+  'a paper boat on a flooded marble hallway, soft window light'
+];
+const STYLE_GROUPS = {
+  Colors: ['cool tones','dawn','desaturated','dramatic lighting','dusk','earthy','golden hour','high contrast','jewel tones','monochrome','muted','neon','pastel','sepia','soft','vibrant','vivid','warm tones'],
+  Styles: ['3D render','abstract','anime','art deco','art nouveau','baroque','comic book','cyberpunk','impressionist','ink wash','line art','low-poly','minimalist','oil painting','pencil sketch','photorealistic','pixel art','steampunk','surrealist','watercolor'],
+  Adjectives: ['cinematic','detailed','dreamy','moody','sharp','atmospheric']
+};
+const chosenStyles = new Set();
+function renderSelectedStyles(){
+  const box = document.getElementById('selected-styles'); if (!box) return;
+  box.innerHTML = chosenStyles.size
+    ? Array.from(chosenStyles).map(function(s){ return '<span class="badge">' + esc(s) + '</span>'; }).join('')
+    : '<span class="hint" style="margin:0">No styles selected.</span>';
+}
+function initPromptTools(){
+  const sampleBtn = document.getElementById('sample-prompts-btn');
+  const samplePanel = document.getElementById('sample-panel');
+  if (sampleBtn && samplePanel) {
+    samplePanel.innerHTML = SAMPLES.map(function(p, i){
+      return '<button class="dl" data-sample="' + i + '" type="button" style="display:block;width:100%;text-align:left;margin-top:6px">' + esc(p) + '</button>';
+    }).join('');
+    sampleBtn.addEventListener('click', function(){ samplePanel.style.display = samplePanel.style.display === 'none' ? 'block' : 'none'; });
+    samplePanel.addEventListener('click', function(e){
+      const b = e.target.closest('[data-sample]'); if (!b) return;
+      const p = document.getElementById('prompt'); if (p) p.value = SAMPLES[+b.getAttribute('data-sample')];
+      log('sample prompt loaded');
+    });
+  }
+  const stylesBtn = document.getElementById('add-styles-btn');
+  const stylesPanel = document.getElementById('styles-panel');
+  if (stylesBtn && stylesPanel) {
+    stylesBtn.addEventListener('click', function(){
+      stylesPanel.style.display = stylesPanel.style.display === 'none' ? 'block' : 'none';
+      const groups = document.getElementById('style-groups');
+      if (groups && !groups.children.length) groups.innerHTML = Object.keys(STYLE_GROUPS).map(function(name){
+        return '<div class="style-group"><h4>' + name + '</h4><div class="row">' + STYLE_GROUPS[name].map(function(s){
+          return '<button class="dl" data-style="' + esc(s) + '" type="button">' + esc(s) + '</button>';
+        }).join('') + '</div></div>';
+      }).join('');
+    });
+    stylesPanel.addEventListener('click', function(e){
+      const c = e.target.closest('[data-style]'); if (!c) return;
+      const s = c.getAttribute('data-style');
+      if (chosenStyles.has(s)) { chosenStyles.delete(s); c.style.background = ''; c.style.color = ''; }
+      else { chosenStyles.add(s); c.style.background = 'var(--sage)'; c.style.color = 'var(--sage-ink)'; }
+      renderSelectedStyles();
+    });
+    const clear = document.getElementById('styles-clear');
+    if (clear) clear.addEventListener('click', function(){
+      chosenStyles.clear(); renderSelectedStyles();
+      document.querySelectorAll('[data-style]').forEach(function(c){ c.style.background = ''; c.style.color = ''; });
+    });
+    const apply = document.getElementById('styles-apply');
+    if (apply) apply.addEventListener('click', function(){
+      const p = document.getElementById('prompt');
+      if (p && chosenStyles.size) {
+        const missing = Array.from(chosenStyles).filter(function(s){
+          return p.value.toLowerCase().indexOf(s.toLowerCase()) === -1;
+        });
+        if (missing.length) p.value = (p.value.trim() + ', ' + missing.join(', ')).replace(/^,\s*/,'');
+      }
+      stylesPanel.style.display = 'none';
+      log(chosenStyles.size ? chosenStyles.size + ' styles applied' : 'no styles selected');
+    });
+  }
+  renderSelectedStyles();
+
+  // Parameters: size presets, seed lock and steps.
+  const aspect = document.getElementById('param-aspect');
+  const width = document.getElementById('param-width');
+  const height = document.getElementById('param-height');
+  if (aspect) aspect.addEventListener('change', function(){
+    const map = { '1:1': [512, 512], '4:3': [640, 480], '3:4': [480, 640],
+                  '16:9': [1024, 576], '9:16': [576, 1024] };
+    const pair = map[aspect.value];
+    if (pair) setParamSize(pair[0], pair[1]);
+  });
+  [width, height].forEach(function(el){
+    if (el) el.addEventListener('input', function(){
+      if (aspect) aspect.value = 'custom';
+    });
+  });
+  const clamp = function(id, lo, hi, d){
+    const el = document.getElementById(id); if (!el) return;
+    el.value = Math.max(lo, Math.min(hi, (+el.value || lo) + d));
+  };
+  const bind = function(id, fn){ const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
+  bind('seed-minus', function(){ clamp('param-seed', 0, 0x7FFFFFFF, -1); });
+  bind('seed-plus', function(){ clamp('param-seed', 0, 0x7FFFFFFF, 1); });
+  bind('steps-minus', function(){ clamp('param-steps', 1, 100, -1); });
+  bind('steps-plus', function(){ clamp('param-steps', 1, 100, 1); });
+  const lock = document.getElementById('lock-seed');
+  const seedEl = document.getElementById('param-seed');
+  if (seedEl && lock) seedEl.disabled = !lock.checked;
+  if (lock) lock.addEventListener('change', function(){
+    if (seedEl) seedEl.disabled = !lock.checked;
+    log(lock.checked ? 'seed locked at ' + (seedEl || {}).value : 'seed unlocked (server picks)');
+  });
+}
+
+function paramInt(id, fallback){
+  const el = document.getElementById(id);
+  const n = parseInt((el && el.value) || '', 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+function paramSize(){
+  let w = paramInt('param-width', 512);
+  let h = paramInt('param-height', 512);
+  w = Math.max(256, Math.min(2048, Math.round(w / 32) * 32));
+  h = Math.max(256, Math.min(2048, Math.round(h / 32) * 32));
+  return w + 'x' + h;
+}
+function setParamSize(w, h){
+  const we = document.getElementById('param-width');
+  const he = document.getElementById('param-height');
+  if (we) we.value = w;
+  if (he) he.value = h;
+  const aspect = document.getElementById('param-aspect');
+  if (aspect) {
+    const map = { '512x512': '1:1', '640x480': '4:3', '480x640': '3:4',
+                  '1024x576': '16:9', '576x1024': '9:16' };
+    aspect.value = map[(w + 'x' + h)] || 'custom';
+  }
+}
+function paramSeed(){
+  const lock = document.getElementById('lock-seed');
+  if (!lock || !lock.checked) return null;
+  return Math.max(0, Math.min(0x7FFFFFFF, paramInt('param-seed', 42)));
+}
+function initGallerySearch(){
+  const input = document.getElementById('gallery-search');
+  if (!input) return;
+  input.addEventListener('input', function(){
+    const q = input.value.trim().toLowerCase();
+    document.querySelectorAll('#gallery figure').forEach(function(fig){
+      fig.style.display = (!q || (fig.dataset.search || '').includes(q)) ? '' : 'none';
+    });
+  });
+}
+initPromptTools();
+initGallerySearch();
+
+function initTabs(){
+  for (const x of TABS) {
+    const suffix = x[0].toUpperCase()+x.slice(1);
+    const tab = document.getElementById('tab'+suffix);
+    const panel = document.getElementById('form'+suffix);
+    if (tab && panel) {
+      tab.setAttribute('aria-controls', panel.id);
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tab.id);
+    }
+  }
+}
+// Optional bearer token for LAN/Tailscale deployments. Stored locally and
+// attached to same-origin /v1 requests so the bundled WebUI keeps working
+// when LENSWRIGHT_API_TOKEN is enabled.
+(function initApiToken(){
+  function syncTokenCookie(token){
+    document.cookie = token
+      ? 'lenswright_token=' + encodeURIComponent(token) + '; path=/; SameSite=Strict'
+      : 'lenswright_token=; path=/; Max-Age=0; SameSite=Strict';
+  }
+  const el = document.getElementById('apiToken');
+  if (el) {
+    const saved = localStorage.getItem('lenswright_api_token') || '';
+    el.value = saved;
+    syncTokenCookie(saved);
+    el.addEventListener('change', function(){
+      const value = el.value.trim();
+      if (value) localStorage.setItem('lenswright_api_token', value);
+      else localStorage.removeItem('lenswright_api_token');
+      syncTokenCookie(value);
+    });
+  }
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    init = init || {};
+    const token = localStorage.getItem('lenswright_api_token');
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (token && url.startsWith('/v1/')) {
+      const headers = new Headers(init.headers || {});
+      if (!headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + token);
+      init.headers = headers;
+    }
+    return originalFetch(input, init);
+  };
+})();
+
+initTabs();
+showTab('overview');
+refresh();
+loadRecentGallery();
+initLiveControls();
+try {
+  for (const id of ['model','prompt','prompt2','prompt3','size','size2','quality','quality2']) {
+    const el = document.getElementById(id);
+    const saved = localStorage.getItem('u_'+id);
+    if (saved !== null && el) el.value = saved;
+    if (el) el.addEventListener('change', () => { localStorage.setItem('u_'+id, el.value); if(id==='model') refresh(); });
+  }
+} catch(e){}
+
+
+</script>
+</body>
+</html>

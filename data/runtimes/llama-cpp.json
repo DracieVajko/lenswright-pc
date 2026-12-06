@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "runtime_id": "llama-cpp",
+  "label": "llama.cpp",
+  "version": "detected",
+  "type": "runtime",
+  "optional": true,
+  "platforms": ["windows", "linux", "macos", "android"],
+  "architectures": ["x86_64", "arm64"],
+  "accelerators": ["cpu", "vulkan", "nvidia_cuda", "apple_metal"],
+  "formats": ["gguf"],
+  "dependencies": [],
+  "conflicts": [],
+  "probe": {
+    "python_module": "llama_cpp",
+    "commands": ["llama-cli", "llama-server"]
+  },
+  "artifact": {
+    "url": "https://github.com/ggml-org/llama.cpp/releases",
+    "sha256": "",
+    "signature": "",
+    "size_bytes": 0
+  },
+  "install": {"requires_admin": false, "requires_restart": true},
+  "license": {"spdx": "MIT"}
+}

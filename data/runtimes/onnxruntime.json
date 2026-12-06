@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "runtime_id": "onnxruntime",
+  "label": "ONNX Runtime",
+  "version": "detected",
+  "type": "runtime",
+  "optional": true,
+  "platforms": ["windows", "linux", "macos"],
+  "architectures": ["x86_64", "arm64"],
+  "accelerators": ["cpu", "nvidia_cuda", "directml", "openvino"],
+  "formats": ["onnx"],
+  "dependencies": [],
+  "conflicts": [],
+  "probe": {"python_module": "onnxruntime"},
+  "artifact": {
+    "url": "https://onnxruntime.ai/docs/install/",
+    "sha256": "",
+    "signature": "",
+    "size_bytes": 0
+  },
+  "install": {"requires_admin": false, "requires_restart": false},
+  "license": {"spdx": "MIT"}
+}

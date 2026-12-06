@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "runtime_id": "openvino",
+  "label": "OpenVINO",
+  "version": "detected",
+  "type": "runtime",
+  "optional": true,
+  "platforms": ["windows", "linux"],
+  "architectures": ["x86_64", "arm64"],
+  "accelerators": ["cpu", "intel_gpu", "intel_npu"],
+  "formats": ["onnx", "openvino_ir"],
+  "dependencies": [],
+  "conflicts": [],
+  "probe": {"python_module": "openvino"},
+  "artifact": {
+    "url": "https://pypi.org/project/openvino/",
+    "sha256": "",
+    "signature": "",
+    "size_bytes": 0
+  },
+  "install": {"requires_admin": false, "requires_restart": true},
+  "license": {"spdx": "Apache-2.0"}
+}
