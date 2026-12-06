@@ -19,6 +19,9 @@
     {"local_id": "ddcolor-full", "catalogue_id": "ddcolor", "platform": "pc", "relation": "variant"},
     {"local_id": "ddcolor-artistic", "catalogue_id": "ddcolor", "platform": "pc", "relation": "variant"},
     {"local_id": "deoldify-artistic", "catalogue_id": "deoldify", "platform": "pc", "relation": "variant"},
+    {"local_id": "parakeet-v3", "catalogue_id": "parakeet-tdt-v3", "platform": "pc", "relation": "exact"},
+    {"local_id": "z-image-turbo-fp8", "catalogue_id": "z-image-turbo", "platform": "pc", "relation": "variant"},
+    {"local_id": "supertonic-3", "catalogue_id": "supertonic-3", "platform": "pc", "relation": "exact"},
 
     {"local_id": "lcm-dreamshaper-int8-onnx", "catalogue_id": "sd15-lcm-mobile", "platform": "android", "relation": "variant"},
     {"local_id": "whisper-base", "catalogue_id": "whisper-base-android", "platform": "android", "relation": "packaging"},
