@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lenswright.local/schemas/device-profile.schema.json",
+  "title": "Lenswright device profile",
+  "description": "Shared, best-effort device profile emitted by the PC and Android profilers. Unknown values are null or absent; they are never zero.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "captured_at",
+    "platform",
+    "os",
+    "cpu",
+    "memory",
+    "gpus",
+    "storage",
+    "runtimes",
+    "warnings",
+    "evidence"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "pattern": "^\\d+\\.\\d+$"},
+    "captured_at": {"type": "string", "minLength": 1},
+    "platform": {"enum": ["pc", "android"]},
+    "os": {
+      "type": "object",
+      "required": ["system", "release"],
+      "properties": {
+        "system": {"type": "string"},
+        "release": {"type": "string"},
+        "version": {"type": ["string", "null"]},
+        "sdk_int": {"type": ["integer", "null"], "minimum": 1},
+        "security_patch": {"type": ["string", "null"]},
+        "machine": {"type": ["string", "null"]}
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "required": ["architecture", "logical_cores"],
+      "properties": {
+        "model": {"type": ["string", "null"]},
+        "architecture": {"type": ["string", "null"]},
+        "logical_cores": {"type": ["integer", "null"], "minimum": 1},
+        "instruction_sets": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["total_gb", "available_gb"],
+      "properties": {
+        "total_gb": {"type": ["number", "null"], "minimum": 0},
+        "available_gb": {"type": ["number", "null"], "minimum": 0},
+        "threshold_gb": {"type": ["number", "null"], "minimum": 0},
+        "low_memory": {"type": ["boolean", "null"]},
+        "memory_class_mb": {"type": ["integer", "null"], "minimum": 0},
+        "large_memory_class_mb": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "gpus": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "vendor": {"type": ["string", "null"]},
+          "name": {"type": ["string", "null"]},
+          "dedicated_vram_gb": {"type": ["number", "null"], "minimum": 0},
+          "free_vram_gb": {"type": ["number", "null"], "minimum": 0},
+          "used_vram_gb": {"type": ["number", "null"], "minimum": 0},
+          "driver": {"type": ["string", "null"]},
+          "gl_es": {"type": ["string", "null"]},
+          "vulkan_version": {"type": ["integer", "null"], "minimum": 0},
+          "vulkan_level": {"type": ["integer", "null"], "minimum": 0},
+          "source": {"type": "string"}
+        }
+      }
+    },
+    "accelerators": {
+      "type": "object",
+      "properties": {
+        "cuda_driver": {"type": "boolean"},
+        "vulkan_loader": {"type": "boolean"},
+        "metal": {"type": "boolean"},
+        "openvino": {"type": "boolean"},
+        "onnxruntime_providers": {"type": "array", "items": {"type": "string"}},
+        "npu": {"type": "string"},
+        "npu_evidence": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "storage": {
+      "type": "object",
+      "required": ["total_gb", "free_gb"],
+      "properties": {
+        "total_gb": {"type": ["number", "null"], "minimum": 0},
+        "free_gb": {"type": ["number", "null"], "minimum": 0},
+        "path": {"type": "string"}
+      }
+    },
+    "thermal": {
+      "type": "object",
+      "properties": {
+        "status": {"type": ["integer", "null"]},
+        "headroom": {"type": ["number", "null"]}
+      }
+    },
+    "soc": {
+      "type": "object",
+      "properties": {
+        "manufacturer": {"type": ["string", "null"]},
+        "model": {"type": ["string", "null"]},
+        "hardware": {"type": ["string", "null"]},
+        "board": {"type": ["string", "null"]},
+        "device": {"type": ["string", "null"]},
+        "abis": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "runtimes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["runtime_id", "installed", "support_level"],
+        "properties": {
+          "runtime_id": {"type": "string"},
+          "label": {"type": "string"},
+          "installed": {"type": "boolean"},
+          "support_level": {
+            "enum": [
+              "DETECTED",
+              "API_AVAILABLE",
+              "RUNTIME_INSTALLED",
+              "INITIALIZED",
+              "EXECUTED",
+              "VALIDATED"
+            ]
+          },
+          "validated": {"type": "boolean"}
+        }
+      }
+    },
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "evidence": {
+      "type": "object",
+      "required": ["source", "model_loaded"],
+      "properties": {
+        "source": {"type": "string"},
+        "model_loaded": {"const": false},
+        "validated": {"type": "boolean"}
+      }
+    }
+  }
+}

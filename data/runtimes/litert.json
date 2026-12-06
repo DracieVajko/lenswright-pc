@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "runtime_id": "litert",
+  "label": "LiteRT",
+  "version": "detected",
+  "type": "runtime",
+  "optional": true,
+  "platforms": ["android", "linux", "macos"],
+  "architectures": ["arm64", "x86_64"],
+  "accelerators": ["cpu", "gpu", "google_tensor"],
+  "formats": ["tflite", "litertlm"],
+  "dependencies": [],
+  "conflicts": [],
+  "probe": {},
+  "artifact": {
+    "url": "https://ai.google.dev/edge/litert",
+    "sha256": "",
+    "signature": "",
+    "size_bytes": 0
+  },
+  "install": {"requires_admin": false, "requires_restart": true},
+  "license": {"spdx": "Apache-2.0"}
+}

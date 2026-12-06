@@ -1,0 +1,35 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Models and weights (downloaded, never committed)
+models/
+*.safetensors
+*.ckpt
+*.bin
+*.pt
+*.onnx
+*.onnx.data
+*.gguf
+
+# Local runtime files
+logs/
+run/
+output/
+*.log
+*.bak*
+
+# Local machine configuration and secrets
+models.json
+settings.local.json
+.env
+.env.*
+*.pem
+*.key
+
+# Caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+__pycache__/

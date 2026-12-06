@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "note": "Maps per-product packaging ids to curated catalogue records. The relation states why the link is defensible; it is not an equality claim.",
+  "aliases": [
+    {"local_id": "DreamShaper_8", "catalogue_id": "sd15", "platform": "pc", "relation": "finetune"},
+    {"local_id": "AbsoluteReality_1.8", "catalogue_id": "sd15", "platform": "pc", "relation": "finetune"},
+    {"local_id": "amazing-logos-v3", "catalogue_id": "sd15", "platform": "pc", "relation": "finetune"},
+    {"local_id": "AnimagineXL_3.1", "catalogue_id": "sdxl-base", "platform": "pc", "relation": "finetune"},
+    {"local_id": "JuggernautXL_v9", "catalogue_id": "sdxl-base", "platform": "pc", "relation": "finetune"},
+    {"local_id": "NoobAI-XL-Vpred", "catalogue_id": "sdxl-base", "platform": "pc", "relation": "finetune"},
+    {"local_id": "SDXL_Turbo", "catalogue_id": "sdxl-base", "platform": "pc", "relation": "variant"},
+    {"local_id": "flux2-klein-4b", "catalogue_id": "flux2-klein-4b", "platform": "pc", "relation": "exact"},
+    {"local_id": "turbo", "catalogue_id": "whisper-large-v3-turbo", "platform": "pc", "relation": "packaging"},
+    {"local_id": "small", "catalogue_id": "whisper-small", "platform": "pc", "relation": "packaging"},
+    {"local_id": "RealESRGAN_x4v3", "catalogue_id": "realesrgan-x4plus", "platform": "pc", "relation": "packaging"},
+    {"local_id": "swinir-realsr-x4", "catalogue_id": "swinir", "platform": "pc", "relation": "packaging"},
+    {"local_id": "swinir-realsr-x4-upscale", "catalogue_id": "swinir", "platform": "pc", "relation": "packaging"},
+    {"local_id": "waifu2x", "catalogue_id": "waifu2x", "platform": "pc", "relation": "packaging"},
+    {"local_id": "ddcolor-full", "catalogue_id": "ddcolor", "platform": "pc", "relation": "variant"},
+    {"local_id": "ddcolor-artistic", "catalogue_id": "ddcolor", "platform": "pc", "relation": "variant"},
+    {"local_id": "deoldify-artistic", "catalogue_id": "deoldify", "platform": "pc", "relation": "variant"},
+
+    {"local_id": "lcm-dreamshaper-int8-onnx", "catalogue_id": "sd15-lcm-mobile", "platform": "android", "relation": "variant"},
+    {"local_id": "whisper-base", "catalogue_id": "whisper-base-android", "platform": "android", "relation": "packaging"},
+    {"local_id": "whisper-small", "catalogue_id": "whisper-small-android", "platform": "android", "relation": "packaging"},
+    {"local_id": "realesrgan-x4plus-ncnn", "catalogue_id": "realesrgan-mobile", "platform": "android", "relation": "packaging"},
+    {"local_id": "ddcolor-full", "catalogue_id": "ddcolor-tiny-android", "platform": "android", "relation": "variant"},
+    {"local_id": "ddcolor-artistic", "catalogue_id": "ddcolor-tiny-android", "platform": "android", "relation": "variant"}
+  ]
+}

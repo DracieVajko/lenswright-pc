@@ -1,0 +1,42 @@
+[
+  {
+    "name": "Daily transcription",
+    "schedule": {
+      "type": "daily",
+      "hour": 2,
+      "minute": 0
+    },
+    "steps": [
+      {
+        "type": "check_folder",
+        "folder": "C:/recordings",
+        "extensions": [
+          ".mp3",
+          ".wav",
+          ".m4a"
+        ]
+      },
+      {
+        "type": "transcribe",
+        "model": "turbo"
+      },
+      {
+        "type": "llm_process",
+        "prompt": "Clean up this transcript.",
+        "provider": "gemma"
+      },
+      {
+        "type": "delete_source"
+      },
+      {
+        "type": "save_output",
+        "folder": "output/text"
+      }
+    ],
+    "enabled": true,
+    "id": "task-3145d128",
+    "last_run": null,
+    "last_result": null,
+    "run_count": 0
+  }
+]
