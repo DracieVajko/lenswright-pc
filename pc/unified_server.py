@@ -1807,8 +1807,10 @@ from unified.media_routes import (
     ALLOWED_WHISPER,
 )
 from unified.media_routes import router as media_router
+from unified.mcp_routes import router as mcp_router
 
 app.routes.extend(media_router.routes)
+app.routes.extend(mcp_router.routes)
 
 
 def _load_local_settings():
