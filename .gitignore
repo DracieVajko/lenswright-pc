@@ -23,6 +23,7 @@ output/
 # Local machine configuration and secrets
 models.json
 settings.local.json
+pc/mcp_servers.json
 .env
 .env.*
 *.pem

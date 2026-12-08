@@ -1,0 +1,13 @@
+{
+  "servers": [
+    {
+      "id": "blender",
+      "name": "Blender MCP",
+      "command": "uvx",
+      "args": ["blender-mcp"],
+      "enabled": false,
+      "timeout": 30,
+      "note": "Replace command/args with the Blender MCP server you installed. Blender must be running with its MCP add-on enabled. See pc/docs/MCP-BLENDER.md."
+    }
+  ]
+}

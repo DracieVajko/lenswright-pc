@@ -2333,6 +2333,36 @@ def audio_voices():
     return {"voices": voices, "engine": engine, "installed": installed}
 
 
+# ---------- 3D modeling (optional Sculta engine) ----------
+class ScultaRequest(BaseModel):
+    script: str = ""
+
+
+@router.post("/v1/3d/eval")
+def sculta_eval(req: ScultaRequest):
+    """Run a Sculta-Pipe script; GLB/PNG/SVG are stored in outputs."""
+    from unified import sculta_engine
+    try:
+        result = sculta_engine.run_eval(req.script)
+    except sculta_engine.ScultaMissing as e:
+        return JSONResponse(status_code=503, content={
+            "error": "sculta_not_installed", "reason": str(e)})
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+    except Exception as e:
+        logger.error("sculta failed: %s", e)
+        return JSONResponse(status_code=500, content={"error": str(e)[:300]})
+    rid = f"3d-{uuid.uuid4().hex[:8]}"
+    outputs = []
+    for kind, ext, blob in (("file", ".glb", result.glb),
+                           ("file", ".svg", result.svg),
+                           ("image", ".png", result.png)):
+        if blob:
+            outputs.append(_store_output(kind, ext, blob, rid))
+    return {"ok": result.ok, "stdout": result.stdout, "outputs": outputs,
+            "engine": "sculta", "request_id": rid}
+
+
 # ---------- webui ----------
 
 @router.get("/webui", response_class=HTMLResponse)
