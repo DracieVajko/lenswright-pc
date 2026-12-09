@@ -1,12 +1,12 @@
 # Rust port status (PC + Android)
 
-Last updated 2026-12-09. This is the honest checklist for "rewrite everything in
+Last updated 2026-12-10. This is the honest checklist for "rewrite everything in
 Rust". A row is **Done** only when the Rust code exists, compiles and has a
 test or a measured run; **Partial** means the route exists but a backend or
 input format is missing; **Todo** means it still lives only in Python.
 
 The Rust PC server is `rust/` (`lw-server`). It builds and tests with
-`cargo test` in WSL: **89 tests, 0 failures** (28 engine, 55 server, 6 `lw-moe`).
+`cargo test` in WSL: **116 tests, 0 failures** (29 engine, 78 server, 6 `lw-moe`, 3 `lw-gguf`).
 
 ## PC API
 
@@ -14,7 +14,6 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 |---|---|---|
 | `/`, `/webui` | Done | Serves the existing `pc/webui_unified.html`. |
 | `/health`, `/healthz` | Done | |
-| `/v1/models` | Done | File discovery with kinds. |
 | `/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `add/status/{id}`, `progress/{id}`, `delete`, `uninstall` | Done | Direct-URL downloads and single-file HF repo resolution (sharded/multi-file repos are refused with a reason); curl resume, progress, SHA-256 `.READY`, guarded uninstall. |
 | `/v1/models`, `find`, `catalog`, `transports` | Done | One row per installed group or custom URL with kind, size, GGUF quant/context, fit and install state; `/find` searches HuggingFace; `/catalog` returns `{models, kinds}`; `/transports` reports HTTP/Xet honestly. Builtin multi-file HF snapshots remain Python-only. |
 | `/v1/models/import` | Done | Multipart local import with a `.READY` manifest and registry entry. |
