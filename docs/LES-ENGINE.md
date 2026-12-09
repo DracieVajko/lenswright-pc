@@ -159,6 +159,37 @@ answer and, when llama.cpp prints it, the decode tok/s.
   on this PC was skipped because another 16 GB `llama-server` was already
   resident and the host had only ~5 GB free. Phone run remains the next step.
 
+## Device results on the V2415 (2026-12-09)
+
+The 0.9.2 build passed the full 24-check device suite (install, server, sidebar,
+FFmpeg, voices, MCP, jobs, compatibility, OCR, image generation, harmonize,
+upscale, colorize, inpaint, outpaint, img2img edits) **before** the LES runs.
+
+Then the LES experiments were tried on the same phone:
+
+1. **Liquid Fusion VL 2B + `libllamomni.so`.** The child process crashed with
+   `SIGSEGV` (null pointer) in `common_sampler_init` after the model failed to
+   load; the app process disappeared and adb dropped. The crash is upstream:
+   `mtmd-cli.cpp` calls `common_sampler_init(model, …)` before checking
+   `if (!model || !lctx)`.
+2. **MiniCPM-V 4.7 1B.** The first run failed honestly with
+   `MoE experts path and slot bank size must be set together` (the slot bank
+   flag is invalid for a dense model). The retry without the flag loaded the
+   model and then the **phone rebooted**: `adb` dropped and `/proc/uptime` came
+   back at ~10 s.
+
+A userspace process cannot reboot Android by itself, so the reboot points to a
+kernel/driver or watchdog problem under the combined storage and CPU load, not
+to a bug we can fix in the wrapper. Until the cause is known:
+
+- Do **not** run LES on the V2415 unattended.
+- The 35B LCO model is not viable on this phone yet; the 1B is the only
+  candidate for a supervised retry.
+- The Tools **Run LES** button now asks for confirmation and says the phone may
+  restart.
+- Dense models run with mmap and repack; only MoE runs use `--no-mmap
+  --no-repack --moe-slot-bank`.
+
 ## Risks and unknowns
 
 - **Not run on the V2415 yet.** The engine is built, not validated.
