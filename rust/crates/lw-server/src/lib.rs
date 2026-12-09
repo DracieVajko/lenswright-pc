@@ -10,6 +10,7 @@ pub mod chat;
 pub mod documents;
 pub mod image_ops;
 pub mod jobs;
+pub mod live;
 pub mod management;
 pub mod registry;
 pub mod runtime_packages;
@@ -51,6 +52,7 @@ pub struct AppState {
     pub jobs: JobRegistry,
     pub model_manager: std::sync::Arc<models::ModelManager>,
     pub batch: batch::BatchRegistry,
+    pub live: live::LiveSessions,
     pub task_registry: tasks::TaskRegistry,
     pub secrets: SecretsStore,
     pub timeout: Duration,
@@ -76,6 +78,7 @@ impl AppState {
             outputs: OutputStore::new(data_dir.join("outputs")),
             jobs: JobRegistry::with_file(data_dir.join("jobs.jsonl")),
             batch: batch::BatchRegistry::default(),
+            live: live::LiveSessions::new(data_dir.join("outputs")),
             model_manager: std::sync::Arc::new(models::ModelManager::new(
                 models_root.clone(),
                 data_dir.join("custom_models.json"),
@@ -140,6 +143,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/batch", post(create_batch))
         .route("/v1/batch/{bid}", get(get_batch))
         .route("/v1/batch/{bid}/cancel", post(cancel_batch))
+        .route("/v1/live/sessions", post(live_create))
+        .route("/v1/live/sessions/{sid}", get(live_status))
+        .route("/v1/live/sessions/{sid}/append", post(live_append))
+        .route("/v1/live/sessions/{sid}/close", post(live_close))
         .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
@@ -149,6 +156,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/images/restore", post(image_ops::restore))
         .route("/v1/images/upscale", post(image_ops::upscale))
         .route("/v1/images/colorize", post(image_ops::colorize))
+        .route("/v1/images/face-restore", post(image_ops::face_restore))
+        .route("/v1/images/restore-upscale", post(image_ops::restore_upscale))
         .route("/v1/images/caption", post(vision_caption))
         .route("/v1/images/ocr", post(vision_ocr))
         .route("/v1/les/generate", post(generate_les))
@@ -441,6 +450,47 @@ async fn preflight_model(
         "compatibility": fit,
         "moe": moe,
     })))
+}
+
+async fn live_create(
+    State(state): State<AppState>,
+    Json(body): Json<live::CreateBody>,
+) -> Json<Value> {
+    Json(state.live.create(&body.language, &body.model, &body.label))
+}
+
+async fn live_status(
+    State(state): State<AppState>,
+    AxumPath(sid): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .live
+        .status(&sid)
+        .map(Json)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown live session: {sid}")))
+}
+
+async fn live_append(
+    State(state): State<AppState>,
+    AxumPath(sid): AxumPath<String>,
+    Json(body): Json<live::AppendBody>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .live
+        .append(&sid, &body.source, &body.text, &body.item_id, body.elapsed_ms)
+        .map(Json)
+        .map_err(ApiError::BadRequest)
+}
+
+async fn live_close(
+    State(state): State<AppState>,
+    AxumPath(sid): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .live
+        .close(&sid)
+        .map(Json)
+        .map_err(ApiError::BadRequest)
 }
 
 #[derive(Debug, Deserialize)]

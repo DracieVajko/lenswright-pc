@@ -12,7 +12,7 @@ use crate::{ApiError, AppState};
 
 /// Body shared by edits/inpaint/outpaint/harmonize/restore. `image` and
 /// `mask` are base64 PNG bytes, matching the Python server contract.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct ImageOpRequest {
     #[serde(default)]
     pub image: String,
@@ -270,6 +270,39 @@ op_handler!(harmonize, Op::Harmonize);
 op_handler!(restore, Op::Restore);
 op_handler!(upscale, Op::Upscale);
 op_handler!(colorize, Op::Colorize);
+
+/// 503 with the same honest message as the Python server: GFPGAN was removed
+/// after producing invalid output, so there is nothing to call.
+pub async fn face_restore() -> (axum::http::StatusCode, Json<Value>) {
+    (
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({
+            "error": "will not load",
+            "detail": "GFPGAN v1.4 was removed after producing invalid output.",
+            "hint": "Use /v1/images/restore or /v1/images/colorize.",
+        })),
+    )
+}
+
+/// Restore, then upscale the restored image through the same sd.cpp path.
+pub async fn restore_upscale(
+    state: axum::extract::State<AppState>,
+    Json(req): Json<ImageOpRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let state = state.0;
+    let restored = run_image_op(&state, Op::Restore, req.clone()).await?;
+    let image = restored["image"].as_str().unwrap_or("").to_string();
+    if image.is_empty() {
+        return Err(ApiError::Unavailable("restore produced no image".into()));
+    }
+    let mut upscale_req = req;
+    upscale_req.image = image;
+    upscale_req.mask = String::new();
+    upscale_req.strength = None;
+    run_image_op(&state, Op::Upscale, upscale_req)
+        .await
+        .map(Json)
+}
 
 #[cfg(test)]
 mod tests {

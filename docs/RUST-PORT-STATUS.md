@@ -28,7 +28,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/images/generations` | Done | sd.cpp. |
 | `/v1/images/edits`, `inpaint`, `outpaint`, `harmonize`, `restore`, `upscale`, `colorize` | Done | sd.cpp `-i`/`--mask`/`--strength`. |
 | `/v1/images/caption`, `/v1/images/ocr` | Done | Base64 image ? LES (`-sys` instruction); 503 without the engine. |
-| `/v1/images/face-restore`, `/v1/images/restore-upscale` | Todo | face-restore is removed upstream; restore-upscale needs the upscaler chain. |
+| `/v1/images/face-restore`, `/v1/images/restore-upscale` | Done | face-restore is an honest 503 (removed upstream); restore-upscale chains restore then upscale. |
 | `/v1/images/progress/{id}` | Partial | Returns `unknown` because generation is synchronous. |
 | `/v1/les/generate` | Done | llama.cpp-omni. |
 | `/v1/moe/cache-plan` | Done | Uses the `lw-moe` slot-bank budget to answer resident MB and whether it fits free RAM. |
@@ -41,7 +41,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/outputs`, `/{rel}`, `/open` | Done | Traversal-safe. |
 | `/v1/settings`, `/v1/settings/secrets` | Done | Redacted, 0600 on Unix. |
 | `/v1/batch`, `/{bid}`, `/{bid}/cancel` | Partial | Image and upscale jobs run; other job types return an explicit per-job error. |
-| `/v1/live/sessions[...]` | Todo | |
+| `/v1/live/sessions[...]` | Done | Create/append/close/status with per-source text files, timestamped lines and duplicate `item_id` suppression. |
 | `/v1/videos/upscale`, `/v1/upscale/vendors` | Todo | Needs frame extraction + NCNN upscaler. |
 | `/v1/text/process` | Done | Runs the local LES engine; 503 when no engine/model is installed. |
 | `/v1/update/check`, `/v1/update/apply` | Partial | Check answers honestly; apply returns 501. |
