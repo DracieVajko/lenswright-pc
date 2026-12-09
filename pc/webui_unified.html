@@ -281,6 +281,15 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 .state[data-state="starting"] { color: var(--warn); }
 .state[data-state="error"] { color: var(--danger); }
 .state[data-state="idle"] { color: var(--muted); }
+.subtabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: var(--space-4); border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.subtabs button { min-height: 34px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel2); color: var(--muted); font-family: var(--font-body); font-size: 12px; cursor: pointer; }
+.subtabs button:hover { color: var(--text); }
+.subtabs button.active { background: var(--accent); border-color: var(--accent); color: var(--accent-on); }
+.model-mem { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
+.resident-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.cleanup-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.settings-section { min-height: 120px; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 1100px) { .app-shell { grid-template-columns: 200px minmax(0, 1fr); } .tabs button { font-size: 12px; } main { grid-template-columns: 1fr; } }
 @media (max-width: 760px) { .app-shell { grid-template-columns: 1fr; } .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); } .tabs { flex-direction: row; flex-wrap: wrap; } .tabs button { width: auto; min-height: 40px; } }
@@ -640,6 +649,28 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 </div>
 <div id="findResults"></div>
 
+<label style="margin-top:18px">Add a direct download</label>
+<div class="row" style="margin-bottom:6px">
+<div style="flex:2"><input id="dlName" placeholder="model id (letters, digits, . _ -)"></div>
+<div><select id="dlKind"><option value="image">image</option><option value="audio">audio</option><option value="upscale">upscale</option><option value="ocr">ocr</option><option value="vlm">vlm</option><option value="custom">custom</option></select></div>
+</div>
+<div class="row">
+<div style="flex:3"><input id="dlUrl" placeholder="https://.../model.gguf"></div>
+<div style="max-width:130px"><button class="go" style="margin-top:0" onclick="addDownload()">Add URL</button></div>
+</div>
+<div class="hint" id="dlAddState"></div>
+
+<label style="margin-top:14px">Import a local file</label>
+<div class="row" style="margin-bottom:6px">
+<div style="flex:2"><input id="importName" placeholder="model id"></div>
+<div><select id="importKind"><option value="image">image</option><option value="audio">audio</option><option value="upscale">upscale</option><option value="ocr">ocr</option><option value="vlm">vlm</option><option value="custom">custom</option></select></div>
+</div>
+<div class="row">
+<div style="flex:3"><input type="file" id="importFile"></div>
+<div style="max-width:130px"><button class="go" style="margin-top:0" onclick="importModel()">Import</button></div>
+</div>
+<div class="hint" id="importState"></div>
+
 <label style="margin-top:14px">Custom models (outside catalog)</label>
 <div id="customList"></div>
 </div>
@@ -665,10 +696,15 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 </div>
 
 <div id="formSettings" style="display:none">
-<label>Server</label>
-<label style="margin-top:14px">API token (optional)</label>
-<input id="apiToken" type="password" placeholder="LENSWRIGHT_API_TOKEN" autocomplete="off">
-<div class="hint">Stored in this browser only; sent as Authorization: Bearer.</div>
+<div class="subtabs" role="tablist" aria-label="Settings sections">
+<button id="settab-general" class="active" role="tab" aria-selected="true" onclick="showSettings('general')">General</button>
+<button id="settab-models" role="tab" aria-selected="false" onclick="showSettings('models')">Models</button>
+<button id="settab-connections" role="tab" aria-selected="false" onclick="showSettings('connections')">Connections</button>
+<button id="settab-keys" role="tab" aria-selected="false" onclick="showSettings('keys')">API keys</button>
+<button id="settab-about" role="tab" aria-selected="false" onclick="showSettings('about')">About</button>
+</div>
+
+<div id="setGeneral" class="settings-section">
 <div data-od-id="server-status" style="margin-bottom:var(--space-4)">
 <div class="eyebrow">Server role &amp; endpoints</div>
 <div class="stat-grid">
@@ -687,16 +723,25 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <button class="dl" id="server-refresh" type="button" onclick="refresh()" style="margin-top:8px">Recheck endpoints</button>
 </div>
 <div id="settingsBox" class="skeleton" style="font-size:12px;background:var(--input);border:1px solid var(--border);border-radius:6px;padding:10px;white-space:pre-wrap">Loading server settings…</div>
-
-<label style="margin-top:14px">HuggingFace token</label>
-<input id="hfToken" type="password" placeholder="hf_..." autocomplete="off">
-<div style="display:flex;gap:8px;margin-top:4px">
-<button class="secondary" onclick="saveSecrets();return false">Save</button>
-<button class="secondary" onclick="testHfToken();return false">Test token</button>
-<span id="hfTokenState" style="font-size:11px;color:var(--muted);align-self:center"></span>
 </div>
 
-<label style="margin-top:14px">LLM provider (post-processing, meeting notes)</label>
+<div id="setModels" class="settings-section" style="display:none">
+<div class="eyebrow">Resident now</div>
+<div id="residentPanel" class="hint">Checking what is loaded…</div>
+<div class="row" style="margin-top:8px"><div><button class="secondary" type="button" onclick="loadResident()">Refresh resident</button></div></div>
+<div class="eyebrow" style="margin-top:18px">Temporary files</div>
+<p class="hint">Removes only <code>lw-*</code> files from the system temp folder. Outputs and models are untouched.</p>
+<div class="cleanup-row">
+<button class="secondary" type="button" onclick="runCleanup(true)">Preview cleanup</button>
+<button class="secondary" type="button" onclick="runCleanup(false)">Clean temp files</button>
+<span id="cleanupState" class="hint" style="margin:0"></span>
+</div>
+<div class="eyebrow" style="margin-top:18px">Model storage</div>
+<p class="hint">Models live under the server's models folder. Add direct URLs or import local files in the Models tab; installed groups show their size and fit above one list.</p>
+</div>
+
+<div id="setConnections" class="settings-section" style="display:none">
+<label>LLM provider (post-processing, meeting notes)</label>
 <select id="llmProvider">
   <option value="none">none</option>
   <option value="ollama">ollama</option>
@@ -722,6 +767,30 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div style="font-size:11px;color:var(--muted);margin-top:8px">Stored locally in <code>pc/settings.local.json</code> (git-ignored). Secrets are never returned by the API.</div>
 </div>
 
+<div id="setKeys" class="settings-section" style="display:none">
+<label>API token (optional)</label>
+<input id="apiToken" type="password" placeholder="LENSWRIGHT_API_TOKEN" autocomplete="off">
+<div class="hint">Stored in this browser only; sent as Authorization: Bearer.</div>
+<label style="margin-top:14px">HuggingFace token</label>
+<input id="hfToken" type="password" placeholder="hf_..." autocomplete="off">
+<div style="display:flex;gap:8px;margin-top:4px">
+<button class="secondary" onclick="saveSecrets();return false">Save</button>
+<button class="secondary" onclick="testHfToken();return false">Test token</button>
+<span id="hfTokenState" style="font-size:11px;color:var(--muted);align-self:center"></span>
+</div>
+</div>
+
+<div id="setAbout" class="settings-section" style="display:none">
+<div class="eyebrow">Lenswright PC</div>
+<p class="hint">Local AI workbench: diffusion, restoration, transcription, OCR and FFmpeg on one OpenAI-style API. The Rust server runs the same WebUI and keeps every engine as a supervised child process.</p>
+<div class="stat-grid" style="margin-top:12px">
+<div class="stat-card"><span class="k">Server</span><span class="v">Rust</span><span class="d">lw-server</span></div>
+<div class="stat-card"><span class="k">WebUI</span><span class="v">Local</span><span class="d">/ and /webui</span></div>
+<div class="stat-card"><span class="k">Catalogue snapshot</span><span class="v">2026-12-09</span><span class="d">data/catalogue</span></div>
+</div>
+<p class="hint" style="margin-top:12px">Shortcuts live in the sidebar: Generate, Transcribe, Upscale, Caption, Edit, Tools, Outputs, Models, Settings and Tasks.</p>
+</div>
+</div>
 </div>
 <div>
 <div class="panel console-panel">
@@ -922,7 +991,7 @@ async function deleteTask(id){
 async function cancelModel(id){ try { await fetch('/v1/models/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}); log('stop requested: '+id); setTimeout(loadCatalog, 800); } catch(e){ log('cancel error: '+e); } }
 function saveTranscript(){ const t=document.getElementById('txtout').textContent||''; const blob=new Blob([t],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='transcript_'+Date.now()+'.txt'; a.click(); }
 const TABS = ['overview','txt','tr','up','cap','img','tools','outputs','models','settings','tasks'];
-function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); } if(t==='settings') loadSettings(); if(t==='tools') refreshToolPresets(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
+function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); } if(t==='settings'){ loadSettings(); loadResident(); } if(t==='tools') refreshToolPresets(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
   // The image model selector only applies to the image tabs; showing it on
   // Transcribe/Upscale/Caption made those tabs look like they used image models.
   const imw = document.getElementById('imagemodelwrap');
@@ -965,7 +1034,14 @@ function esc(value){
   });
 }
 function sizeLabel(x){
-  const mb = x && x.size_mb;
+  if (!x) return '';
+  const bytes = x.size_bytes;
+  if (bytes) {
+    if (bytes >= 1e9) return (bytes/1e9).toFixed(2)+' GB';
+    if (bytes >= 1e6) return Math.round(bytes/1e6)+' MB';
+    return Math.max(1, Math.round(bytes/1e3))+' KB';
+  }
+  const mb = x.size_mb;
   if (!mb) return '';
   return mb >= 1024 ? (mb/1024).toFixed(1)+' GB' : mb+' MB';
 }
@@ -2719,7 +2795,7 @@ function catalogRow(m){
   const engine = m.engine ? ' · '+m.engine : '';
   info.innerHTML = '<b style="font-size:13px">'+esc(m.label||m.id)+'</b>'
     + '<div style="font-size:11px;color:var(--muted)">'+esc(m.id)+esc(engine)+' · '
-    + esc(m.size_mb ? m.size_mb+' MB' : fmtGb(m.size_gb))
+    + esc(sizeLabel(m) || fmtGb(m.size_gb))
     + ' · <span style="color:'+color+'">'+esc(state)+'</span></div>'
     + (m.install_error ? '<div style="font-size:11px;color:var(--danger)">'+esc(m.install_error)+'</div>' : '');
 
@@ -2740,6 +2816,26 @@ function catalogRow(m){
   line.appendChild(info);
   line.appendChild(btn);
   row.appendChild(line);
+
+  const mem = document.createElement('div');
+  mem.className = 'model-mem';
+  const fit = m.compatibility || null;
+  if (fit) {
+    const badge = document.createElement('span');
+    badge.className = 'state';
+    badge.dataset.state = fit.status === 'READY' ? 'running'
+      : (fit.status === 'INSUFFICIENT_MEMORY' || fit.status === 'RUNTIME_MISSING' ? 'error' : 'starting');
+    badge.textContent = fit.status === 'READY' ? 'fits' : fit.status.replace(/_/g, ' ').toLowerCase();
+    badge.title = (fit.warnings || []).join(' · ');
+    mem.appendChild(badge);
+  }
+  const memText = document.createElement('span');
+  const ram = m.estimated_ram_gb ? '~' + m.estimated_ram_gb + ' GB RAM' : 'RAM estimate unavailable';
+  const size = sizeLabel(m) || (m.size_gb ? m.size_gb + ' GB' : 'size unknown');
+  memText.textContent = ram + ' · ' + size + ' · ' + (m.engine || 'engine unknown')
+    + (fit && fit.evidence && fit.evidence.free_ram_gb != null ? ' · ' + fit.evidence.free_ram_gb.toFixed(1) + ' GB free' : '');
+  mem.appendChild(memText);
+  row.appendChild(mem);
 
   if (m.install_state === 'downloading') {
     const bar = document.createElement('div');
@@ -2934,6 +3030,112 @@ async function loadSettings(){
     document.getElementById('settingsBox').classList.remove('skeleton');
   }
   loadSecrets();
+}
+
+function showSettings(name){
+  const names = ['general','models','connections','keys','about'];
+  for (const n of names) {
+    const btn = document.getElementById('settab-'+n);
+    const section = document.getElementById('set'+n[0].toUpperCase()+n.slice(1));
+    const on = n === name;
+    if (btn) { btn.classList.toggle('active', on); btn.setAttribute('aria-selected', on ? 'true' : 'false'); }
+    if (section) section.style.display = on ? '' : 'none';
+  }
+  if (name === 'models') loadResident();
+}
+
+async function loadResident(){
+  const box = document.getElementById('residentPanel');
+  if (!box) return;
+  try {
+    const j = await (await fetch('/v1/models/resident')).json();
+    const rows = j.resident || [];
+    box.innerHTML = '';
+    if (!rows.length) {
+      box.textContent = j.note || 'No model is resident. Engines load per request and release when the child process exits.';
+      return;
+    }
+    for (const m of rows) {
+      const row = document.createElement('div');
+      row.className = 'resident-row';
+      const label = document.createElement('span');
+      label.textContent = (m.id || m.model || 'model') + (m.kind ? ' · ' + m.kind : '') + (m.size_mb ? ' · ' + sizeLabel(m) : '');
+      const btn = document.createElement('button');
+      btn.className = 'secondary';
+      btn.type = 'button';
+      btn.textContent = 'Release';
+      btn.addEventListener('click', async function(){
+        btn.disabled = true;
+        try {
+          await fetch('/v1/models/release', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({model: m.id || m.model || ''})});
+        } catch(e) {}
+        loadResident();
+      });
+      row.appendChild(label); row.appendChild(btn);
+      box.appendChild(row);
+    }
+  } catch(e) {
+    box.textContent = 'resident models unavailable: ' + e;
+  }
+}
+
+async function runCleanup(dry){
+  const out = document.getElementById('cleanupState');
+  if (out) out.textContent = dry ? 'checking…' : 'cleaning…';
+  try {
+    const r = await fetch('/v1/cleanup', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({dry_run: !!dry})});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    const mb = ((j.bytes || 0) / 1e6).toFixed(1);
+    if (out) out.textContent = dry
+      ? String(j.would_remove || 0) + ' file(s), ' + mb + ' MB could be removed'
+      : String(j.removed || 0) + ' file(s) removed, ' + mb + ' MB freed';
+  } catch(e) {
+    if (out) out.textContent = 'cleanup failed: ' + e;
+  }
+}
+
+async function addDownload(){
+  const name = (document.getElementById('dlName').value || '').trim();
+  const url = (document.getElementById('dlUrl').value || '').trim();
+  const kind = document.getElementById('dlKind').value;
+  const out = document.getElementById('dlAddState');
+  if (!name || !url) { if (out) out.textContent = 'Enter a model id and a direct URL.'; return; }
+  try {
+    const r = await fetch('/v1/models/add', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, kind, url, label: name})});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (out) out.textContent = name + ' added; starting the download…';
+    await installModel(j.id);
+    loadCatalog();
+  } catch(e) {
+    if (out) out.textContent = 'add failed: ' + e;
+  }
+}
+
+async function importModel(){
+  const name = (document.getElementById('importName').value || '').trim();
+  const kind = document.getElementById('importKind').value;
+  const input = document.getElementById('importFile');
+  const out = document.getElementById('importState');
+  const file = input && input.files ? input.files[0] : null;
+  if (!name || !file) { if (out) out.textContent = 'Enter a model id and choose a file.'; return; }
+  const fd = new FormData();
+  fd.append('name', name);
+  fd.append('kind', kind);
+  fd.append('engine', kind === 'audio' ? 'whisper.cpp' : 'custom');
+  fd.append('file', file, file.name);
+  if (out) out.textContent = 'importing ' + file.name + '…';
+  try {
+    const r = await fetch('/v1/models/import', {method:'POST', body: fd});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (out) out.textContent = name + ' imported.';
+    input.value = '';
+    loadCatalog(); refresh();
+  } catch(e) {
+    if (out) out.textContent = 'import failed: ' + e;
+  }
 }
 
 // ---------- secrets (HF token, LLM provider) ----------

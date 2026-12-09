@@ -87,6 +87,8 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
         let entry = custom.iter().find(|c| c["id"].as_str() == Some(id));
         models.push(json!({
             "id": id,
+            "object": "model",
+            "owned_by": "lenswright",
             "kind": kind,
             "kind_label": kind_labels()
                 .as_array()
@@ -98,7 +100,10 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
             "description": format!("{} file(s) on disk", group.len()),
             "size_gb": (size_gb * 100.0).round() / 100.0,
             "size_mb": (bytes / 1_000_000) as u64,
+            "size_bytes": bytes,
+            "estimated_ram_gb": need,
             "installed": true,
+            "available": true,
             "path": state.models_dir.join(id).display().to_string(),
             "installed_gb": (size_gb * 100.0).round() / 100.0,
             "install_state": "idle",
@@ -126,6 +131,8 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
         let kind = entry["kind"].as_str().unwrap_or("custom");
         models.push(json!({
             "id": id,
+            "object": "model",
+            "owned_by": "lenswright",
             "kind": kind,
             "kind_label": kind,
             "engine": entry["engine"],
@@ -133,7 +140,10 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
             "description": "custom URL",
             "size_gb": 0.0,
             "size_mb": 0,
+            "size_bytes": 0,
+            "estimated_ram_gb": 0.0,
             "installed": false,
+            "available": false,
             "path": state.models_dir.join(id).display().to_string(),
             "installed_gb": 0.0,
             "install_state": state_name,

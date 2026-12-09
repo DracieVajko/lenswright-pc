@@ -73,12 +73,12 @@ Keep our own visual language; adopt the *behavior*, not the look:
 
 ## Concrete next UI tasks
 
-- [ ] PC WebUI: model-memory line + fit chip in each model row.
-- [ ] PC WebUI: context-usage bar under the prompt.
-- [ ] PC WebUI: resident-models panel with Release.
-- [ ] PC WebUI: tabbed settings (General/Models/Voice/Connections/API/About).
-- [ ] PC WebUI: download-manager sheet backed by `/v1/models/*`.
-- [ ] Android: mirror the same sections in the existing native screens.
+- [x] PC WebUI: model-memory line + fit chip in each model row (size, estimated RAM, fit status, free RAM).
+- [ ] PC WebUI: context-usage bar under the prompt. Skipped: this WebUI has no chat/context window; an image prompt has no model context limit. Add it when a chat/LES tab exists.
+- [x] PC WebUI: resident-models panel with Release (honest empty state for process-backed engines) plus temp-file cleanup.
+- [x] PC WebUI: tabbed settings (General/Models/Connections/API keys/About).
+- [x] PC WebUI: direct-URL download form, local-file import and per-row install progress backed by `/v1/models/*`. Builtin HF snapshot downloads still run in the Python app.
+- [ ] Android: mirror the same sections in the existing native screens (pending).
 
 ## Sources
 

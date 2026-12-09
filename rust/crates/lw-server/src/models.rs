@@ -258,6 +258,32 @@ impl ModelManager {
         self.state.lock().unwrap().insert(id.to_string(), state);
     }
 
+    /// Remove an installed model group (a folder directly under the models
+    /// root) or a loose model file at the root. Path separators are refused so
+    /// this can never escape the models directory.
+    pub fn uninstall(root: &Path, id: &str) -> Result<bool, String> {
+        let clean = id.trim();
+        if clean.is_empty()
+            || clean.contains('/')
+            || clean.contains('\\')
+            || clean == "."
+            || clean == ".."
+            || sanitize_id(clean) != clean
+        {
+            return Err(format!("invalid model id: {id}"));
+        }
+        let target = root.join(clean);
+        if target.is_dir() {
+            std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+            return Ok(true);
+        }
+        if target.is_file() {
+            std::fs::remove_file(&target).map_err(|e| e.to_string())?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Import a local file without a URL. The bytes are written directly into
     /// `models/<id>/`, a `.READY` manifest is written and the entry is added to
     /// the custom registry so every model list sees it.
@@ -531,6 +557,21 @@ mod tests {
         assert_eq!(m.list_custom().len(), 1);
         assert!(m.import("imported", "image", "", "w.gguf", b"x").is_err());
         assert!(m.import("empty", "image", "", "w.gguf", b"").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn uninstall_stays_inside_the_models_root() {
+        let (_m, root) = manager();
+        std::fs::create_dir_all(root.join("keep")).unwrap();
+        std::fs::write(root.join("keep").join("a.bin"), b"x").unwrap();
+        assert!(ModelManager::uninstall(&root, "keep").unwrap());
+        assert!(!root.join("keep").exists());
+        std::fs::write(root.join("loose.gguf"), b"x").unwrap();
+        assert!(ModelManager::uninstall(&root, "loose.gguf").unwrap());
+        assert!(!root.join("loose.gguf").exists());
+        assert!(ModelManager::uninstall(&root, "../escape").is_err());
+        assert!(ModelManager::uninstall(&root, "a/b").is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
