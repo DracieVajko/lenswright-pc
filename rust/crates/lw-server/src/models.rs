@@ -112,11 +112,24 @@ impl ModelManager {
         self.load()
             .into_iter()
             .map(|mut item| {
-                let id = item["id"].as_str().unwrap_or("");
-                let status = self.status(id);
+                let id = item["id"].as_str().unwrap_or("").to_string();
+                let status = self.status(&id);
+                let progress = self.progress(&id);
+                let state = progress
+                    .as_ref()
+                    .map(|p| p.state.clone())
+                    .unwrap_or_else(|| "idle".into());
+                let percent = progress.as_ref().map(|p| p.percent).unwrap_or(0);
+                let error = progress.as_ref().map(|p| p.error.clone()).unwrap_or_default();
+                let size_mb = status["size_mb"].as_u64().unwrap_or(0);
                 if let Some(obj) = item.as_object_mut() {
+                    obj.insert("name".into(), json!(id));
                     obj.insert("installed".into(), status["installed"].clone());
                     obj.insert("size_mb".into(), status["size_mb"].clone());
+                    obj.insert("size_gb".into(), json!(size_mb as f64 / 1024.0));
+                    obj.insert("state".into(), json!(state));
+                    obj.insert("progress".into(), json!(percent));
+                    obj.insert("error".into(), json!(error));
                 }
                 item
             })
@@ -257,6 +270,66 @@ impl ModelManager {
     fn set_state(&self, id: &str, state: InstallState) {
         self.state.lock().unwrap().insert(id.to_string(), state);
     }
+
+/// Pick a single-file artifact from a HuggingFace repo's `siblings` list.
+/// Sharded repos are refused: fetching one shard would produce a model that
+/// cannot load, which is worse than a clear error.
+pub fn pick_repo_file(files: &[String]) -> Result<String, String> {
+    let valid = |name: &str| {
+        !name.is_empty()
+            && !name.contains("..")
+            && !name.starts_with('/')
+            && !name.contains('\\')
+    };
+    let ggufs: Vec<&String> = files
+        .iter()
+        .filter(|f| valid(f))
+        .filter(|f| f.to_ascii_lowercase().ends_with(".gguf"))
+        .filter(|f| !f.to_ascii_lowercase().contains("mmproj"))
+        .collect();
+    if ggufs.iter().any(|f| f.contains("-00001-of-")) {
+        return Err("this repo ships a sharded GGUF; use a single-file GGUF repo or a direct URL".into());
+    }
+    for tag in ["Q4_K_M", "Q4_K", "Q5_K_M", "Q6_K", "Q8_0", "F16"] {
+        if let Some(found) = ggufs
+            .iter()
+            .copied()
+            .find(|f| f.to_ascii_uppercase().contains(tag))
+        {
+            return Ok(found.clone());
+        }
+    }
+    if let Some(found) = ggufs.first() {
+        return Ok((*found).clone());
+    }
+    let st: Vec<&String> = files
+        .iter()
+        .filter(|f| valid(f))
+        .filter(|f| f.to_ascii_lowercase().ends_with(".safetensors"))
+        .filter(|f| !f.contains('/'))
+        .filter(|f| !f.contains("-0000"))
+        .collect();
+    match st.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err("no single-file GGUF or safetensors artifact in this repo; use a direct URL".into()),
+        _ => Err("several safetensors artifacts; pick one file and add its direct URL".into()),
+    }
+}
+
+/// Percent-encode a repo path while keeping separators and common filename
+/// characters, so `Repo/Name/file with space.gguf` becomes a valid URL.
+pub fn encode_repo_path(path: &str) -> String {
+    let mut out = String::new();
+    for byte in path.bytes() {
+        let keep = byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte);
+        if keep {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
 
     /// Remove an installed model group (a folder directly under the models
     /// root) or a loose model file at the root. Path separators are refused so
@@ -488,6 +561,16 @@ fn unix_now() -> u64 {
         .unwrap_or(0)
 }
 
+/// Module-level aliases for the repo helpers, which live on `ModelManager`
+/// because they were added next to the downloader.
+pub fn pick_repo_file(files: &[String]) -> Result<String, String> {
+    ModelManager::pick_repo_file(files)
+}
+
+pub fn encode_repo_path(path: &str) -> String {
+    ModelManager::encode_repo_path(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -558,6 +641,30 @@ mod tests {
         assert!(m.import("imported", "image", "", "w.gguf", b"x").is_err());
         assert!(m.import("empty", "image", "", "w.gguf", b"").is_err());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn repo_picker_prefers_q4_k_and_refuses_shards() {
+        let files = vec![
+            "README.md".to_string(),
+            "model-f16.gguf".to_string(),
+            "model-Q4_K_M.gguf".to_string(),
+            "mmproj-model-f16.gguf".to_string(),
+        ];
+        assert_eq!(pick_repo_file(&files).unwrap(), "model-Q4_K_M.gguf");
+        assert!(pick_repo_file(&["a-00001-of-00002.gguf".to_string()]).is_err());
+        assert!(pick_repo_file(&["a.safetensors".to_string(), "b.safetensors".to_string()]).is_err());
+        assert_eq!(
+            pick_repo_file(&["weights.safetensors".to_string()]).unwrap(),
+            "weights.safetensors"
+        );
+        assert!(pick_repo_file(&["../escape.gguf".to_string()]).is_err());
+    }
+
+    #[test]
+    fn repo_path_encoding_keeps_slashes() {
+        assert_eq!(encode_repo_path("a/b c.gguf"), "a/b%20c.gguf");
+        assert_eq!(encode_repo_path("a/b.gguf"), "a/b.gguf");
     }
 
     #[test]

@@ -74,7 +74,12 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
 
     let mut models = Vec::new();
     for (id, group) in &groups {
-        let kind = catalog_kind(group[0]);
+        let entry = custom.iter().find(|c| c["id"].as_str() == Some(id));
+        let file_kind = catalog_kind(group[0]);
+        let kind = entry
+            .and_then(|e| e["kind"].as_str())
+            .filter(|k| !k.is_empty())
+            .unwrap_or(file_kind);
         let engine = engine_for(kind);
         let bytes: u64 = group.iter().map(|f| f.size_bytes).sum();
         let size_gb = bytes as f64 / 1_000_000_000.0;
@@ -99,7 +104,6 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
             .unwrap_or("");
         let context_length = gguf.as_ref().and_then(|g| g.context_length());
         let parameter_count = gguf.as_ref().map(|g| g.parameter_count()).unwrap_or(0);
-        let entry = custom.iter().find(|c| c["id"].as_str() == Some(id));
         models.push(json!({
             "id": id,
             "object": "model",
