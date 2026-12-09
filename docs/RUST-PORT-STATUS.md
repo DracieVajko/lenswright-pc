@@ -50,7 +50,9 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/cleanup` | Done | Removes only `lw-*` temp files; dry-run by default. |
 | `/v1/realtime` WebSocket | Done | session.update/append/commit/finish; commits resample PCM16 to 16 kHz and transcribe with whisper.cpp. Bearer-token auth is not ported yet. |
 
-Engine note: `sd.cpp`, `llama.cpp-omni`, `whisper.cpp` and FFmpeg are still
+Engine note: `lw-gguf` now parses GGUF metadata and tensor directories in
+Rust for quant/context/parameter reporting. `sd.cpp`, `llama.cpp-omni`,
+`whisper.cpp` and FFmpeg are still
 native child processes. Their argument builders, lifecycle, parsing and API are
 in Rust; rewriting the kernels themselves is the open long-term engine work and
 is not claimed done.

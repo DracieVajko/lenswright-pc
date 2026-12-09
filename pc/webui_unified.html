@@ -2830,9 +2830,14 @@ function catalogRow(m){
     mem.appendChild(badge);
   }
   const memText = document.createElement('span');
-  const ram = m.estimated_ram_gb ? '~' + m.estimated_ram_gb + ' GB RAM' : 'RAM estimate unavailable';
+  const ram = m.estimated_ram_gb ? '~' + Number(m.estimated_ram_gb).toFixed(1) + ' GB RAM' : 'RAM estimate unavailable';
   const size = sizeLabel(m) || (m.size_gb ? m.size_gb + ' GB' : 'size unknown');
+  const extras = [];
+  if (m.quant && m.quant !== 'unknown') extras.push(m.quant);
+  if (m.context_length) extras.push(Math.round(m.context_length / 1024) + 'K ctx');
+  if (m.parameter_count >= 1e9) extras.push((m.parameter_count / 1e9).toFixed(1) + 'B params');
   memText.textContent = ram + ' · ' + size + ' · ' + (m.engine || 'engine unknown')
+    + (extras.length ? ' · ' + extras.join(' · ') : '')
     + (fit && fit.evidence && fit.evidence.free_ram_gb != null ? ' · ' + fit.evidence.free_ram_gb.toFixed(1) + ' GB free' : '');
   mem.appendChild(memText);
   row.appendChild(mem);

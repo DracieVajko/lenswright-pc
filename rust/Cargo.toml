@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/lw-moe",
+    "crates/lw-gguf",
     "crates/lw-engine",
     "crates/lw-server",
     "crates/lw-cli",

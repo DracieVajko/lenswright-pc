@@ -456,10 +456,31 @@ async fn preflight_model(
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     let profile = catalogue::CompatibilityProfile::local();
     let kind = lw_engine::models::classify(&path);
-    let (need, runtime) = match kind {
-        lw_engine::ModelKind::Les => (12.0, "llama.cpp-omni"),
-        lw_engine::ModelKind::Diffusion => (8.0, "stable-diffusion.cpp"),
-        lw_engine::ModelKind::Other => (1.0, ""),
+    let runtime = match kind {
+        lw_engine::ModelKind::Les => "llama.cpp-omni",
+        lw_engine::ModelKind::Diffusion => "stable-diffusion.cpp",
+        lw_engine::ModelKind::Other => "",
+    };
+    let size_gb = size as f64 / 1_000_000_000.0;
+    let need = ((size_gb * 1.2 + if runtime.is_empty() { 0.5 } else { 2.0 }).max(2.0) * 10.0).round() / 10.0;
+    let gguf = if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("gguf"))
+        .unwrap_or(false)
+    {
+        lw_gguf::Gguf::read(&path).ok().map(|g| {
+            json!({
+                "version": g.version,
+                "quant": g.quant(),
+                "architecture": g.architecture(),
+                "context_length": g.context_length(),
+                "parameter_count": g.parameter_count(),
+                "tensor_count": g.tensors.len(),
+            })
+        })
+    } else {
+        None
     };
     let fit = profile.evaluate(Some(size as f64 / 1e9), Some(need), runtime);
     let moe = body.slots.map(|slots| {
@@ -479,6 +500,7 @@ async fn preflight_model(
         "size_mb": size / 1_000_000,
         "kind": kind.as_str(),
         "engine": runtime,
+        "gguf": gguf,
         "compatibility": fit,
         "moe": moe,
     })))
