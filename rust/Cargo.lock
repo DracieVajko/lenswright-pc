@@ -578,6 +578,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lw-gguf"
+version = "0.1.0"
+
+[[package]]
 name = "lw-moe"
 version = "0.1.0"
 
@@ -590,6 +594,7 @@ dependencies = [
  "base64",
  "http-body-util",
  "lw-engine",
+ "lw-gguf",
  "lw-moe",
  "pdf-extract",
  "serde",

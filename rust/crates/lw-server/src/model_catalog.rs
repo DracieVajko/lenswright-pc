@@ -78,12 +78,27 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
         let engine = engine_for(kind);
         let bytes: u64 = group.iter().map(|f| f.size_bytes).sum();
         let size_gb = bytes as f64 / 1_000_000_000.0;
-        let need = match kind {
-            "vlm" => 12.0,
-            "image" => 8.0,
-            "audio" => 2.0,
-            _ => 1.0,
+        // Weights plus a fixed runtime overhead, not a blanket constant: a
+        // 2 GB checkpoint does not need 8 GB of RAM.
+        let overhead = match kind {
+            "vlm" | "image" => 2.0,
+            "audio" => 1.0,
+            _ => 0.5,
         };
+        let need = ((size_gb * 1.2 + overhead).max(2.0) * 10.0).round() / 10.0;
+        let gguf = group
+            .iter()
+            .filter(|f| f.id.to_ascii_lowercase().ends_with(".gguf"))
+            .filter(|f| !f.id.to_ascii_lowercase().contains("mmproj"))
+            .max_by_key(|f| f.size_bytes)
+            .and_then(|f| lw_gguf::Gguf::read(&f.path).ok());
+        let quant = gguf.as_ref().map(|g| g.quant()).unwrap_or("unknown");
+        let architecture = gguf
+            .as_ref()
+            .and_then(|g| g.architecture())
+            .unwrap_or("");
+        let context_length = gguf.as_ref().and_then(|g| g.context_length());
+        let parameter_count = gguf.as_ref().map(|g| g.parameter_count()).unwrap_or(0);
         let entry = custom.iter().find(|c| c["id"].as_str() == Some(id));
         models.push(json!({
             "id": id,
@@ -102,6 +117,10 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
             "size_mb": (bytes / 1_000_000) as u64,
             "size_bytes": bytes,
             "estimated_ram_gb": need,
+            "quant": quant,
+            "architecture": architecture,
+            "context_length": context_length,
+            "parameter_count": parameter_count,
             "installed": true,
             "available": true,
             "path": state.models_dir.join(id).display().to_string(),
