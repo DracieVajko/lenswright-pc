@@ -10,9 +10,14 @@ the Python WebUI or the agent/tool layer yet.
   mmproj pairing (chat projector preferred over the OCR 4x one), command
   builders for `sd-cli` and `llama-mtmd-cli`, process runner with timeout, and
   output parsing (assistant-only text, think-block removal, decode tok/s).
+- `lw-engine` also carries the FFmpeg presets and command builders ported from
+  `pc/unified/ffmpeg_tools.py`.
 - `lw-server`: an Axum server with `GET /healthz`, `GET /v1/models`,
-  `POST /v1/images/generations` (stable-diffusion.cpp) and
-  `POST /v1/les/generate` (llama.cpp-omni / LES).
+  `POST /v1/images/generations` (stable-diffusion.cpp),
+  `POST /v1/les/generate` (llama.cpp-omni / LES), the FFmpeg family
+  (`/v1/ffmpeg/presets`, `convert-video`, `convert-audio`, `convert-image`,
+  `extract-audio`, `trim`, `compress`, `info`, `run`) and the output store
+  (`GET/DELETE /v1/outputs[/{rel}]`, `POST /v1/outputs/open`).
 - `lw-cli`: `lw serve` and `lw models`.
 - `lw-moe`: the lossless disk-streamed MoE expert cache (same crate as the
   Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually
@@ -58,9 +63,13 @@ curl -X POST localhost:8102/v1/images/generations -H 'Content-Type: application/
 
 ## Verified
 
-- `cargo test` in WSL: 28 tests, 0 failures (16 engine, 6 server, 6 lw-moe).
-- The server tests include end-to-end runs of both routes against fake engine
-  scripts, so argument passing, base64 output and log parsing are exercised.
+- `cargo test` in WSL: 43 tests, 0 failures (24 engine, 13 server, 6 lw-moe).
+- The server tests include end-to-end runs of the image, LES and FFmpeg routes
+  against fake engine scripts, so argument passing, base64 output, multipart
+  parsing and log parsing are exercised.
+- A real FFmpeg 6.1 run through the Rust server in WSL converted a 1 s WAV tone
+  to MP3 128 (17,901 bytes); `ffprobe` confirmed the result and the output
+  store listed it.
 
 ## Not done yet
 

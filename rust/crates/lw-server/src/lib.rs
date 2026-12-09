@@ -3,11 +3,14 @@
 //! sidecar; the Python app can keep its WebUI and agents while pointing local
 //! inference here.
 
+pub mod media;
+pub mod outputs;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use axum::extract::State;
-use axum::http::StatusCode;
+use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -18,20 +21,35 @@ use lw_engine::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use outputs::OutputStore;
+
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub models_dir: PathBuf,
     pub sd_cli: Option<PathBuf>,
     pub les_cli: Option<PathBuf>,
+    pub ffmpeg: PathBuf,
+    pub ffprobe: PathBuf,
+    pub outputs: OutputStore,
     pub timeout: Duration,
 }
 
 impl AppState {
     pub fn new(models_dir: impl Into<PathBuf>) -> Self {
+        let data_dir = std::env::var_os("LW_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("data"));
         Self {
             models_dir: models_dir.into(),
             sd_cli: std::env::var_os("LW_SD_CLI").map(PathBuf::from),
             les_cli: std::env::var_os("LW_LES_CLI").map(PathBuf::from),
+            ffmpeg: std::env::var_os("LW_FFMPEG")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("ffmpeg")),
+            ffprobe: std::env::var_os("LW_FFPROBE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("ffprobe")),
+            outputs: OutputStore::new(data_dir.join("outputs")),
             timeout: Duration::from_secs(lw_engine::DEFAULT_TIMEOUT_SECS),
         }
     }
@@ -43,7 +61,113 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models", get(list_models))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/les/generate", post(generate_les))
+        .route("/v1/ffmpeg/presets", get(media::presets))
+        .route("/v1/ffmpeg/convert-video", post(media::convert_video))
+        .route("/v1/ffmpeg/convert-audio", post(media::convert_audio))
+        .route("/v1/ffmpeg/convert-image", post(media::convert_image))
+        .route("/v1/ffmpeg/extract-audio", post(media::extract_audio))
+        .route("/v1/ffmpeg/trim", post(media::trim))
+        .route("/v1/ffmpeg/compress", post(media::compress))
+        .route("/v1/ffmpeg/info", post(media::info))
+        .route("/v1/ffmpeg/run", post(media::raw))
+        .route("/v1/outputs", get(list_outputs))
+        .route("/v1/outputs/open", post(open_output))
+        .route("/v1/outputs/{*rel}", get(get_output).delete(delete_output))
         .with_state(state)
+}
+
+#[derive(Debug, Deserialize)]
+struct OutputsQuery {
+    kind: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_outputs(
+    State(state): State<AppState>,
+    Query(q): Query<OutputsQuery>,
+) -> Json<Value> {
+    let items = state
+        .outputs
+        .list(q.kind.as_deref(), q.limit.unwrap_or(200).clamp(1, 1000));
+    Json(json!({"outputs": items, "count": items.len()}))
+}
+
+fn content_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "m4a" | "aac" => "audio/mp4",
+        "opus" => "audio/opus",
+        "flac" => "audio/flac",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "json" => "application/json",
+        "md" => "text/markdown",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn get_output(
+    State(state): State<AppState>,
+    AxumPath(rel): AxumPath<String>,
+) -> Result<Response, ApiError> {
+    let path = state
+        .outputs
+        .path_for(&rel)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown output: {rel}")))?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| ApiError::Internal(format!("cannot read output: {e}")))?;
+    let mime = content_type(&path);
+    Ok(([(header::CONTENT_TYPE, mime)], bytes).into_response())
+}
+
+async fn delete_output(
+    State(state): State<AppState>,
+    AxumPath(rel): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    if state.outputs.delete(&rel) {
+        Ok(Json(json!({"path": rel, "deleted": true})))
+    } else {
+        Err(ApiError::BadRequest(format!("unknown output: {rel}")))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct OpenRequest {
+    path: String,
+}
+
+async fn open_output(
+    State(state): State<AppState>,
+    Json(req): Json<OpenRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let path = state
+        .outputs
+        .path_for(&req.path)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown output: {}", req.path)))?;
+    let parent = path.parent().unwrap_or(&path).to_path_buf();
+    let status = if cfg!(windows) {
+        std::process::Command::new("explorer.exe").arg(&path).spawn()
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open").arg("-R").arg(&path).spawn()
+    } else {
+        std::process::Command::new("xdg-open").arg(&parent).spawn()
+    };
+    match status {
+        Ok(_) => Ok(Json(json!({"opened": true, "path": req.path}))),
+        Err(e) => Err(ApiError::Unavailable(format!("no file opener: {e}"))),
+    }
 }
 
 pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Result<()> {
@@ -108,7 +232,7 @@ struct ErrorBody {
     detail: String,
 }
 
-enum ApiError {
+pub enum ApiError {
     BadRequest(String),
     Unavailable(String),
     Internal(String),
@@ -489,6 +613,131 @@ mod tests {
         let body = body_json(res).await;
         assert_eq!(body["text"], "Hello from the fake engine.");
         assert_eq!(body["decode_tps"], 55.5);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn multipart_body(
+        fields: &[(&str, &str)],
+        file_name: &str,
+        file: &[u8],
+    ) -> (String, Vec<u8>) {
+        let boundary = "----lwtest";
+        let mut body = Vec::new();
+        for (key, value) in fields {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(file);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        (boundary.to_string(), body)
+    }
+
+    #[tokio::test]
+    async fn ffmpeg_presets_route_lists_every_group() {
+        let dir = temp_models();
+        let app = router(AppState::new(&dir));
+        let res = app
+            .oneshot(Request::get("/v1/ffmpeg/presets").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_json(res).await;
+        assert!(body["audio"].as_array().unwrap().iter().any(|v| v["desc"]
+            .as_str()
+            .unwrap()
+            .contains("MP3 128")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn outputs_list_and_delete_round_trip() {
+        let dir = temp_models();
+        let store = OutputStore::new(dir.join("outputs"));
+        let meta = store.store("text", ".txt", b"hello", "rid").unwrap();
+        let rel = meta["path"].as_str().unwrap().to_string();
+        let mut state = AppState::new(&dir);
+        state.outputs = store;
+        let app = router(state);
+        let res = app
+            .clone()
+            .oneshot(Request::get("/v1/outputs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let body = body_json(res).await;
+        assert_eq!(body["count"], 1);
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/v1/outputs/{rel}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = app
+            .oneshot(
+                Request::delete(format!("/v1/outputs/{rel}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn ffmpeg_convert_audio_runs_and_stores_the_result() {
+        let dir = temp_models();
+        let fake_ffmpeg = dir.join("fake-ffmpeg.sh");
+        write_script(
+            &fake_ffmpeg,
+            "#!/bin/sh\nfor last; do :; done\nprintf 'ID3fake-mp3' > \"$last\"\n",
+        );
+        let fake_ffprobe = dir.join("fake-ffprobe.sh");
+        write_script(
+            &fake_ffprobe,
+            "#!/bin/sh\nprintf '{\"format\":{\"duration\":\"1.0\",\"size\":\"9\",\"format_name\":\"mp3\"}}'\n",
+        );
+        let mut state = AppState::new(&dir);
+        state.ffmpeg = fake_ffmpeg;
+        state.ffprobe = fake_ffprobe;
+        state.outputs = OutputStore::new(dir.join("outputs"));
+        let app = router(state);
+        let (boundary, body) = multipart_body(
+            &[("preset", "mp3-128")],
+            "tone.wav",
+            b"RIFFfake-wav",
+        );
+        let res = app
+            .oneshot(
+                Request::post("/v1/ffmpeg/convert-audio")
+                    .header(
+                        "content-type",
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_json(res).await;
+        assert!(!body["file"].as_str().unwrap().is_empty());
+        assert_eq!(body["outputs"][0]["kind"], "audio");
+        assert_eq!(body["info"]["format"], "mp3");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

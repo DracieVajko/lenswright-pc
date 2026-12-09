@@ -6,6 +6,7 @@
 //! the same rule the Android app follows: a native abort cannot take the
 //! server with it.
 
+pub mod ffmpeg;
 pub mod les;
 pub mod models;
 pub mod process;

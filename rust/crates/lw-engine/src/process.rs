@@ -1,8 +1,34 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use tokio::process::Command;
+
+/// Resolve a bare program name through PATH (and PATHEXT on Windows), or
+/// accept an explicit path as-is. `Command::new("ffmpeg")` would work on its
+/// own, but we check existence first to return a clear error.
+fn resolve_program(bin: &Path) -> Option<PathBuf> {
+    let explicit = bin.components().count() > 1 || bin.is_absolute();
+    if explicit {
+        return bin.is_file().then(|| bin.to_path_buf());
+    }
+    let candidates = |dir: &Path| {
+        let base = dir.join(bin);
+        #[allow(unused_mut)]
+        let mut out = vec![base.clone()];
+        #[cfg(windows)]
+        for ext in ["exe", "cmd", "bat"] {
+            out.push(base.with_extension(ext));
+        }
+        out
+    };
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .flat_map(|dir| candidates(&dir))
+        .find(|candidate| candidate.is_file())
+}
+
+
 
 #[derive(Clone, Debug, Default)]
 pub struct CommandOutput {
@@ -56,10 +82,9 @@ pub async fn run(
     env: &[(String, String)],
     timeout: Duration,
 ) -> Result<CommandOutput> {
-    if !bin.is_file() {
-        bail!("engine binary not found: {}", bin.display());
-    }
-    let mut command = Command::new(bin);
+    let program = resolve_program(bin)
+        .ok_or_else(|| anyhow::anyhow!("engine binary not found: {}", bin.display()))?;
+    let mut command = Command::new(&program);
     command.args(args).kill_on_drop(true);
     for (key, value) in env {
         command.env(key, value);
@@ -71,7 +96,7 @@ pub async fn run(
             timed_out: true,
             ..CommandOutput::default()
         }),
-        Ok(Err(e)) => Err(e).with_context(|| format!("could not start {}", bin.display())),
+        Ok(Err(e)) => Err(e).with_context(|| format!("could not start {}", program.display())),
         Ok(Ok(out)) => Ok(CommandOutput {
             status: out.status.code(),
             stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
