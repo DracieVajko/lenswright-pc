@@ -113,6 +113,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/transports", get(model_transports))
         .route("/v1/models/custom", get(list_custom_models))
         .route("/v1/models/add", post(add_custom_model))
+        .route("/v1/models/import", post(import_custom_model))
         .route("/v1/models/delete", post(delete_custom_model))
         .route("/v1/models/install", post(install_custom_model))
         .route("/v1/models/cancel", post(cancel_custom_model))
@@ -713,6 +714,21 @@ async fn text_process(
         "target_lang": lang,
         "elapsed": outcome.elapsed,
     })))
+}
+
+async fn import_custom_model(
+    State(state): State<AppState>,
+    mp: axum::extract::Multipart,
+) -> Result<Json<Value>, ApiError> {
+    let up = media::read_upload(mp).await?;
+    let name = up.field("name", "");
+    let kind = up.field("kind", "custom");
+    let engine = up.field("engine", "custom");
+    state
+        .model_manager
+        .import(&name, &kind, &engine, &up.filename, &up.file)
+        .map(Json)
+        .map_err(ApiError::BadRequest)
 }
 
 #[derive(Debug, Deserialize)]
