@@ -9,6 +9,7 @@ pub mod chat;
 pub mod documents;
 pub mod image_ops;
 pub mod jobs;
+pub mod management;
 pub mod media;
 pub mod outputs;
 pub mod settings;
@@ -90,6 +91,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/catalogue/resolve/{local_id}", get(resolve_catalogue))
         .route("/v1/catalogue/models/{model_id}/compatibility", post(compatibility))
         .route("/v1/device/profile", get(device_profile_route))
+        .route("/v1/studios", get(management::studios_route))
+        .route("/v1/studios/recommend", post(management::recommend_route))
+        .route("/v1/doctor", get(management::doctor_route))
+        .route("/v1/diagnostics/preview", get(management::diagnostics_route))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
         .route("/v1/images/inpaint", post(image_ops::inpaint))
