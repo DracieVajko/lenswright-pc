@@ -30,6 +30,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/images/caption`, `/v1/images/ocr`, `/v1/images/face-restore`, `/v1/images/restore-upscale` | Todo | Caption/OCR need the VLM image path; face-restore is removed upstream. |
 | `/v1/images/progress/{id}` | Partial | Returns `unknown` because generation is synchronous. |
 | `/v1/les/generate` | Done | llama.cpp-omni. |
+| `/v1/moe/cache-plan` | Done | Uses the `lw-moe` slot-bank budget to answer resident MB and whether it fits free RAM. |
 | `/v1/chat/completions` | Done | OpenAI shape; SSE single chunk. |
 | `/v1/audio/voices`, `speech`, `transcriptions`, `translations` | Done | Device voice; whisper.cpp via `LW_WHISPER_CLI`. |
 | `/v1/ffmpeg/*` (9 routes) | Done | Ported presets and commands; real WAV→MP3 verified. |
