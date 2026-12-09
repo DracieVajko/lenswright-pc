@@ -2,48 +2,48 @@
 
 This is the Rust side of Lenswright PC, described in
 `docs/RUST-ENGINE-PLAN.md`. It is the inference and API core, not a rewrite of
-the Python WebUI or the agent/tool layer yet.
+the Python agent/tool layer yet.
 
 ## What works today
 
 - `lw-engine`: model discovery (GGUF/ONNX/safetensors/NCNN/...), LES model +
   mmproj pairing (chat projector preferred over the OCR 4x one), command
-  builders for `sd-cli` and `llama-mtmd-cli`, process runner with timeout, and
+  builders for `sd-cli`, `llama-mtmd-cli` and whisper.cpp, a PATH-resolving
+  process runner with timeout and kill-on-drop, FFmpeg presets/builders, and
   output parsing (assistant-only text, think-block removal, decode tok/s).
-- `lw-engine` also carries the FFmpeg presets and command builders ported from
-  `pc/unified/ffmpeg_tools.py`.
-- `lw-server`: an Axum server with `GET /healthz`, `GET /v1/models`,
-  `POST /v1/images/generations` and the image operations
-  (`edits`, `inpaint`, `outpaint`, `harmonize`, `restore`, `upscale`, `colorize`)
-  through stable-diffusion.cpp's `-i` / `--mask` / `--strength`,
-  `POST /v1/les/generate` (llama.cpp-omni / LES), the FFmpeg family
-  (`/v1/ffmpeg/presets`, `convert-video`, `convert-audio`, `convert-image`,
-  `extract-audio`, `trim`, `compress`, `info`, `run`), the output store
-  (`GET/DELETE /v1/outputs[/{rel}]`, `POST /v1/outputs/open`),
-  `POST /v1/chat/completions` (OpenAI shape over LES, SSE single chunk when
-  `stream` is true), `/v1/jobs[/{rid}[/cancel]]`, `/v1/settings` and
-  `/v1/settings/secrets` (redacted, 0600 on Unix), and the audio family
-  (`/v1/audio/voices`, `speech` via the device voice, `transcriptions` and
-  `translations` via whisper.cpp when `LW_WHISPER_CLI` is set), and the
-  catalogue/compatibility surface (`/v1/catalogue/models`, `categories`,
-  `resolve/{local_id}`, `models/{id}/compatibility`, `/v1/device/profile`),
-  and scheduled tasks (`/v1/tasks`, `/{id}`, `/{id}/run`) with interval/daily/
-  hourly/manual schedules and folder/save/delete steps. `/` and `/webui`
-  serve the existing `pc/webui_unified.html`, so no second UI is introduced.
-  `/v1/studios`, `/v1/studios/recommend`, `/v1/doctor` and
-  `/v1/diagnostics/preview` are read-only and keep "unknown" as unknown.
-  `/v1/runtimes`, `/v1/runtimes/catalog` and `/v1/benchmarks` keep the same
-  evidence rules: manifests are validated without loading engines, and
-  benchmark records never self-declare validated. Custom models can be listed, added,
-  installed (resumable curl download with progress), cancelled, inspected and removed
-  (`/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `progress/{id}`, `delete`).
-- `lw-cli`: `lw serve` and `lw models`.
+- `lw-gguf`: a bounded GGUF header/metadata/tensor-directory reader. It never
+  reads tensor data, so it is safe on multi-gigabyte files. Used for quant,
+  architecture, context length and parameter count.
 - `lw-moe`: the lossless disk-streamed MoE expert cache (same crate as the
   Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually
   until a shared workspace exists).
+- `lw-server`: an Axum server that serves the existing
+  `pc/webui_unified.html` and the OpenAI-shaped API:
 
-The engines stay as child processes (`sd-cli`, `llama-mtmd-cli`, FFmpeg), the
-same isolation rule as on Android.
+  - health, models (`/v1/models`, `find`, `catalog`, `transports`, `custom`,
+    `add`, `import`, `install`, `cancel`, `status`, `progress`, `verify`,
+    `delete`, `uninstall`, `warm`, `preflight`, `resident`, `release`);
+  - image generation and edits, inpaint, outpaint, harmonize, restore,
+    upscale, colorize, face-restore (honest 503), restore-upscale, caption,
+    OCR, and a bounded image/upscale batch runner;
+  - LES generation, chat completions, context estimate and the MoE cache plan;
+  - audio voices, speech, transcriptions, translations and the realtime
+    transcription WebSocket (`/v1/realtime`);
+  - FFmpeg presets, convert/trim/compress/info/run, extract-audio and video
+    scale; documents (txt/md/csv/docx/text-layer PDF) and tasks;
+  - live transcription sessions (`/v1/live/sessions...`), outputs, jobs,
+    settings/secrets (redacted), catalogue/studios/doctor/diagnostics,
+    runtimes, runtime packages and benchmarks.
+
+- `lw-cli`: `lw serve`, `lw models` and `lw inspect <file.gguf>`.
+- Heavy engine calls share one semaphore (`LW_MAX_ENGINES`, default 1), so
+  concurrent requests queue instead of loading two checkpoints at once.
+  Measured with a fake `sd-cli`: two concurrent image requests returned 200/200
+  and ran 1099 ms then 1029 ms, the second starting 92 ms after the first.
+
+The engines stay as child processes (`sd-cli`, `llama-mtmd-cli`, whisper.cpp,
+FFmpeg), the same isolation rule as on Android. Tensor kernels are not ported
+yet; `lw-gguf` is the first native piece of that work.
 
 ## Build and test
 
@@ -63,38 +63,55 @@ cargo build --release
 ./target/release/lw serve --bind 127.0.0.1:8102 --models /path/to/models \
   --sd-cli /path/to/sd-cli --les-cli /path/to/llama-mtmd-cli
 
-# list models
+# list models, inspect a GGUF
 ./target/release/lw models --models /path/to/models
+./target/release/lw inspect /path/to/model.gguf
 ```
+
+Environment variables: `LW_SD_CLI`, `LW_LES_CLI`, `LW_WHISPER_CLI`,
+`LW_FFMPEG`, `LW_FFPROBE`, `LW_DATA_DIR`, `LW_TASKS_FILE`, `LW_MAX_ENGINES`.
 
 Then:
 
 ```bash
 curl localhost:8102/healthz
 curl localhost:8102/v1/models
+curl 'localhost:8102/v1/models/find?q=dreamshaper&limit=3'
+curl -X POST localhost:8102/v1/models/add \
+  -H 'Content-Type: application/json' \
+  -d '{"repo_id":"Lykon/dreamshaper-8"}'
 curl -X POST localhost:8102/v1/les/generate -H 'Content-Type: application/json' \
   -d '{"prompt":"Say hello.","max_tokens":64}'
 curl -X POST localhost:8102/v1/images/generations -H 'Content-Type: application/json' \
   -d '{"prompt":"a red cube","size":"512x512"}'
 ```
 
-`LW_SD_CLI` and `LW_LES_CLI` can replace the CLI flags.
+`/v1/models/add` accepts a direct `url` or a `repo_id`. For a repo it resolves
+one single-file GGUF/safetensors artifact; sharded or multi-file repos are
+refused with a reason instead of downloading one unusable shard.
 
 ## Verified
 
-- `cargo test` in WSL: 89 tests, 0 failures (28 engine, 55 server, 6 lw-moe).
-- The server tests include end-to-end runs of the image, LES and FFmpeg routes
-  against fake engine scripts, so argument passing, base64 output, multipart
-  parsing and log parsing are exercised.
-- A real FFmpeg 6.1 run through the Rust server in WSL converted a 1 s WAV tone
-  to MP3 128 (17,901 bytes); `ffprobe` confirmed the result and the output
-  store listed it.
+- `cargo test` in WSL: 115 tests, 0 failures (77 server, 29 engine, 6 lw-moe,
+  3 lw-gguf).
+- Server tests exercise image, LES and FFmpeg routes against fake engine
+  scripts: argument passing, base64 output, multipart parsing and log parsing.
+- Real FFmpeg 6.1 through the Rust server converted a WAV tone to MP3 128;
+  `ffprobe` confirmed it and the output store listed it.
+- HuggingFace search and a tiny single-file repo add/download/uninstall were
+  run end to end.
+- `/v1/realtime` completed session.update, append, commit and finish; with no
+  whisper CLI it sent `transcription.failed` rather than pretending to work.
 
 ## Not done yet
 
-- Native llama.cpp binding (the Rust server shells out for now).
-- The Python server/WebUI and agents are unchanged; they can call this
-  sidecar but have not been switched over.
+- Native llama.cpp / diffusion / whisper bindings (the server shells out).
+- Full multi-file HuggingFace snapshot downloads (the Python app still owns
+  those); the Rust add path handles single-file artifacts and direct URLs.
+- The Python server/WebUI and agents are unchanged; they can call this sidecar
+  but have not been switched over.
+- Android has its own small Rust bridge (`lw-moe` + JNI); the PC crates are not
+  shared with it yet.
 - Windows binary needs MSVC Build Tools (or the GNU toolchain).
 - A real LES run on this PC was skipped because another 16 GB `llama-server`
   was resident; the phone remains the first real LES target.
