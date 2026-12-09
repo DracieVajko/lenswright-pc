@@ -16,12 +16,14 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/health`, `/healthz` | Done | |
 | `/v1/models` | Done | File discovery with kinds. |
 | `/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `progress/{id}`, `delete` | Done | curl downloader with resume, progress, SHA-256 `.READY`. |
-| `/v1/models/find`, `catalog`, `transports`, `warm`, `preflight`, `verify` | Todo | Needs the HF/Civitai transport layer. |
-| `/v1/catalogue/models`, `categories`, `models/{id}` (single), `resolve/{local_id}`, `models/{id}/compatibility` | Partial | List, categories, resolve and compatibility are Done; the single-model GET is Todo. |
+| `/v1/models/find`, `catalog`, `transports` | Done | Local discovery and the catalogue snapshot. |
+| `/v1/models/warm`, `preflight`, `verify` | Todo | Needs an engine warm-up and checksum pass. |
+| `/v1/catalogue/models`, `categories`, `models/{id}`, `resolve/{local_id}`, `models/{id}/compatibility` | Done | |
 | `/v1/device/profile` | Done | |
 | `/v1/doctor`, `/v1/diagnostics/preview` | Done | Read-only, evidence kept. |
-| `/v1/studios`, `/{id}`, `/recommend` | Partial | List and recommend are Done; single studio GET is Todo. |
-| `/v1/runtimes`, `/{id}`, `/catalog`; `/v1/runtime-packages[...]` | Partial | Inventory and catalog are Done; single runtime and package install/delete are Todo. |
+| `/v1/studios`, `/{id}`, `/recommend` | Done | |
+| `/v1/runtimes`, `/{id}`, `/catalog` | Done | |
+| `/v1/runtime-packages[...]` | Todo | Package install/delete is not ported. |
 | `/v1/benchmarks` (GET/POST) | Done | Append-only, cannot self-declare validated. |
 | `/v1/images/generations` | Done | sd.cpp. |
 | `/v1/images/edits`, `inpaint`, `outpaint`, `harmonize`, `restore`, `upscale`, `colorize` | Done | sd.cpp `-i`/`--mask`/`--strength`. |
@@ -39,7 +41,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/batch`, `/{bid}`, `/{bid}/cancel` | Todo | |
 | `/v1/live/sessions[...]` | Todo | |
 | `/v1/videos/upscale`, `/v1/upscale/vendors` | Todo | Needs frame extraction + NCNN upscaler. |
-| `/v1/text/process` | Todo | Needs an external LLM provider client. |
+| `/v1/text/process` | Done | Runs the local LES engine; 503 when no engine/model is installed. |
 | `/v1/update/check`, `/v1/update/apply` | Partial | Check answers honestly; apply returns 501. |
 | `/v1/cleanup` | Todo | |
 | `/v1/realtime` WebSocket | Todo | |
