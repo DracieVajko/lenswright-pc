@@ -34,6 +34,8 @@ enum Command {
         #[arg(long, default_value = "models")]
         models: PathBuf,
     },
+    /// Print the GGUF header summary for one file.
+    Inspect { path: PathBuf },
 }
 
 #[tokio::main]
@@ -57,6 +59,22 @@ async fn main() -> anyhow::Result<()> {
         }
         Command::Models { models } => {
             println!("{}", lw_server::models_json(&models));
+            Ok(())
+        }
+        Command::Inspect { path } => {
+            let gguf = lw_gguf::Gguf::read(&path)?;
+            let value = serde_json::json!({
+                "path": path.display().to_string(),
+                "version": gguf.version,
+                "architecture": gguf.architecture(),
+                "name": gguf.name(),
+                "quant": gguf.quant(),
+                "context_length": gguf.context_length(),
+                "parameter_count": gguf.parameter_count(),
+                "tensor_count": gguf.tensors.len(),
+                "metadata_count": gguf.metadata.len(),
+            });
+            println!("{}", serde_json::to_string_pretty(&value)?);
             Ok(())
         }
     }
