@@ -667,17 +667,10 @@ async fn device_profile_route() -> Json<Value> {
 }
 
 async fn list_models(State(state): State<AppState>) -> Json<Value> {
+    let profile = catalogue::CompatibilityProfile::local();
     let data: Vec<Value> = discover(&state.models_dir)
-        .into_iter()
-        .map(|m| {
-            json!({
-                "id": m.id,
-                "object": "model",
-                "kind": m.kind.as_str(),
-                "size_mb": m.size_bytes / 1_000_000,
-                "file": m.path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-            })
-        })
+        .iter()
+        .map(|m| catalogue::model_json(m, &profile))
         .collect();
     Json(json!({"object": "list", "data": data}))
 }

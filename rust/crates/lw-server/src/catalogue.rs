@@ -223,6 +223,26 @@ pub fn installed_json(state: &AppState, profile: &CompatibilityProfile) -> Value
     json!({"object": "list", "data": data})
 }
 
+/// One `/v1/models` row with the memory/fit fields the UI shows per model.
+pub fn model_json(m: &ModelFile, profile: &CompatibilityProfile) -> Value {
+    let (need_gb, runtime) = match m.kind {
+        ModelKind::Les => (12.0, "llama.cpp-omni"),
+        ModelKind::Diffusion => (8.0, "stable-diffusion.cpp"),
+        ModelKind::Other => (1.0, ""),
+    };
+    let size_gb = m.size_bytes as f64 / 1_000_000_000.0;
+    json!({
+        "id": m.id,
+        "object": "model",
+        "kind": m.kind.as_str(),
+        "size_mb": m.size_bytes / 1_000_000,
+        "file": m.path.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+        "engine": runtime,
+        "estimated_ram_gb": need_gb,
+        "compatibility": profile.evaluate(Some(size_gb), Some(need_gb), runtime),
+    })
+}
+
 pub fn find_path(root: &Path, local_id: &str) -> Option<PathBuf> {
     let safe = local_id.trim().trim_start_matches('/').replace('\\', "/");
     if safe.split('/').any(|c| c == ".." || c.is_empty()) {
@@ -272,6 +292,22 @@ mod tests {
         let research = entries.iter().find(|e| e.id == "qwen4-35b-a3b").unwrap();
         assert!(research.local_id.is_none());
         assert_eq!(research.size_gb, Some(46.9));
+    }
+
+    #[test]
+    fn model_rows_carry_memory_and_fit() {
+        let m = ModelFile {
+            id: "minicpm.gguf".into(),
+            path: PathBuf::from("minicpm.gguf"),
+            kind: ModelKind::Les,
+            size_bytes: 15_500_000_000,
+        };
+        let row = model_json(&m, &profile());
+        assert_eq!(row["kind"], "les");
+        assert_eq!(row["engine"], "llama.cpp-omni");
+        assert_eq!(row["estimated_ram_gb"], 12.0);
+        assert_eq!(row["compatibility"]["status"], "READY");
+        assert!(row["compatibility"]["evidence"]["free_ram_gb"].as_f64().unwrap() > 0.0);
     }
 
     #[test]
