@@ -1,6 +1,7 @@
 # Rust port - running notes
 
-Updated 2026-12-09, end of session. Plan: `docs/RUST-PORT-STATUS.md`,
+Updated 2026-12-10, end of session. Morning report:
+`docs/MORNING-REPORT-2026-12-10.md`. Plan: `docs/RUST-PORT-STATUS.md`,
 engine design: `docs/RUST-ENGINE-PLAN.md`, UI study: `docs/UNSLOTH-UI-STUDY.md`.
 
 ## Done
@@ -20,25 +21,39 @@ engine design: `docs/RUST-ENGINE-PLAN.md`, UI study: `docs/UNSLOTH-UI-STUDY.md`.
     runtime registry, benchmarks, documents, tasks, text processing, MoE cache
     plan, context estimate. Serves the existing `pc/webui_unified.html`.
   - `lw-cli`: `lw serve`, `lw models`.
-- WSL `cargo test`: 92 tests, 0 failures.
+- WSL `cargo test`: 119 tests, 0 failures (2026-12-10).
 - Real evidence: FFmpeg WAV->MP3 through the Rust server (ffprobe verified);
   llama.cpp VLM read a test image in WSL; MiniCPM-V 4.7 1B read the text in WSL.
 - Android release 0.9.2: 78.5 MB, SHA-256
   `BAE0966BDF13DAE83D63DA3D358F998990ED16220E11B818DF521EB8E2CC680B`.
 - Device suite on V2415: 24 checks, 0 failed (before the LES experiments).
 
+## Done in the 2026-12-09/10 night session
+
+- All remaining PC route families: batch, live sessions, video scale, caption/
+  OCR, face-restore, restore-upscale, PDF text, runtime packages, warm/
+  preflight, cleanup, realtime WebSocket.
+- WebUI: model-memory/fit/quant line, tabbed settings, resident panel, temp
+  cleanup, direct-URL downloads and local import; browser-verified.
+- `lw-gguf`: GGUF metadata/tensor parser and F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0
+  dequantization; `lw inspect`.
+- Engine gate (`LW_MAX_ENGINES`) serializes heavy children; measured with two
+  concurrent image requests.
+- HuggingFace search and single-file repo adds, custom list/progress shapes,
+  guarded uninstall/release, Python-compatible settings.
+
 ## In progress / next (in order)
 
-1. `docs/RUST-PORT-STATUS.md` remaining Todo rows: batch, live sessions, video
-   upscale, caption/OCR, face-restore, restore-upscale, PDF/OCR documents,
-   runtime-packages, models warm/preflight, cleanup, realtime WebSocket.
-2. Point the Python app at the Rust server, then remove the duplicated Python
-   server routes only after each Rust row is Done and verified.
-3. Port the engines themselves to Rust (the long pole): diffusion, whisper,
-   MoE kernels. `lw-moe` is the first piece.
-4. Android: move more logic behind `LwNative`, then replace Kotlin server/UI.
-5. UI tasks from `docs/UNSLOTH-UI-STUDY.md`: model-memory row, context bar,
-   resident panel, tabbed settings, download sheet.
+1. Run the Rust server with the real models/engines on the PC when allowed and
+   verify one image and one transcription end to end.
+2. K-quant dequantization (Q4_K/Q6_K) with reference vectors, then a
+   matrix-vector kernel; that is the native engine path.
+3. Point the Python app at the Rust server, then remove duplicated Python
+   routes only after each Rust row is Done and verified.
+4. Android: move more logic behind `LwNative`, then replace Kotlin server/UI;
+   mirror the new model/resident/settings sections.
+5. Multi-file HuggingFace snapshots and AI frame upscaling remain Python/FFmpeg
+   gaps.
 
 ## Blocked
 
