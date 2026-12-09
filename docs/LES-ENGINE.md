@@ -144,11 +144,17 @@ answer and, when llama.cpp prints it, the decode tok/s.
 - Built the static arm64 engine and the Linux equivalent.
 - Ran the Linux `llama-completion` (same common CLI/log code) with a
   135M SmolLM2 Q4_K_M: exit 0, decode logged at **170.33 tok/s** on 4 threads.
+- Ran the Linux **multimodal** `llama-mtmd-cli` with SmolVLM2-256M Q4_K_M +
+  mmproj on an 800x400 test image. It answered:
+  `The image displays a white background with bold black text that reads
+  "LENSWRIGHT 2026 TEST IMAGE".` This validates the `-m` + `--mmproj` +
+  `--image` path and the stdout shape (`cleanOutput` returns the sentence).
 - Confirmed the real stdout shape in conversation mode is
   `user\n<prompt>\nassistant\n<answer>\n\n> EOF by user`. `cleanOutput` now
   extracts only the assistant answer, and `parseDecodeTps` takes the last
   `tokens per second` line (decode, not prompt eval). Both are unit-tested.
-- Confirmed `--log-file` receives the timing lines used for `decode_tps`.
+  `llama-mtmd-cli` did not print timing lines in this build, so `decode_tps`
+  may be null; `elapsed` is always reported.
 - The 35B/1B MiniCPM weights were downloaded and SHA-256 verified; running them
   on this PC was skipped because another 16 GB `llama-server` was already
   resident and the host had only ~5 GB free. Phone run remains the next step.
