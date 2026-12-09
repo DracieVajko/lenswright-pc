@@ -17,7 +17,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/models` | Done | File discovery with kinds. |
 | `/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `progress/{id}`, `delete` | Done | curl downloader with resume, progress, SHA-256 `.READY`. |
 | `/v1/models/find`, `catalog`, `transports` | Done | Local discovery and the catalogue snapshot. |
-| `/v1/models/warm`, `preflight`, `verify` | Todo | Needs an engine warm-up and checksum pass. |
+| `/v1/models/warm`, `preflight`, `verify` | Done | Warm is honest (process-backed); preflight checks size/fit/MoE budget; verify re-hashes the manifest. |
 | `/v1/catalogue/models`, `categories`, `models/{id}`, `resolve/{local_id}`, `models/{id}/compatibility` | Done | |
 | `/v1/device/profile` | Done | |
 | `/v1/doctor`, `/v1/diagnostics/preview` | Done | Read-only, evidence kept. |
@@ -27,7 +27,8 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/benchmarks` (GET/POST) | Done | Append-only, cannot self-declare validated. |
 | `/v1/images/generations` | Done | sd.cpp. |
 | `/v1/images/edits`, `inpaint`, `outpaint`, `harmonize`, `restore`, `upscale`, `colorize` | Done | sd.cpp `-i`/`--mask`/`--strength`. |
-| `/v1/images/caption`, `/v1/images/ocr`, `/v1/images/face-restore`, `/v1/images/restore-upscale` | Todo | Caption/OCR need the VLM image path; face-restore is removed upstream. |
+| `/v1/images/caption`, `/v1/images/ocr` | Done | Base64 image ? LES (`-sys` instruction); 503 without the engine. |
+| `/v1/images/face-restore`, `/v1/images/restore-upscale` | Todo | face-restore is removed upstream; restore-upscale needs the upscaler chain. |
 | `/v1/images/progress/{id}` | Partial | Returns `unknown` because generation is synchronous. |
 | `/v1/les/generate` | Done | llama.cpp-omni. |
 | `/v1/moe/cache-plan` | Done | Uses the `lw-moe` slot-bank budget to answer resident MB and whether it fits free RAM. |
@@ -44,7 +45,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/videos/upscale`, `/v1/upscale/vendors` | Todo | Needs frame extraction + NCNN upscaler. |
 | `/v1/text/process` | Done | Runs the local LES engine; 503 when no engine/model is installed. |
 | `/v1/update/check`, `/v1/update/apply` | Partial | Check answers honestly; apply returns 501. |
-| `/v1/cleanup` | Todo | |
+| `/v1/cleanup` | Done | Removes only `lw-*` temp files; dry-run by default. |
 | `/v1/realtime` WebSocket | Todo | |
 
 The Python app (WebUI, agents, provider plumbing) is unchanged and can point at
