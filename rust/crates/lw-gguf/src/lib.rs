@@ -341,6 +341,139 @@ fn min_value_bytes(kind: u32) -> u64 {
     }
 }
 
+/// Convert IEEE half bits to `f32`. Kept here instead of `f16` (unstable on
+/// the toolchains this project uses) and tested against known bit patterns.
+pub fn f16_to_f32(bits: u16) -> f32 {
+    let sign = (bits >> 15) & 1;
+    let exp = (bits >> 10) & 0x1f;
+    let frac = bits & 0x03ff;
+    let value = if exp == 0 {
+        if frac == 0 {
+            0.0
+        } else {
+            frac as f32 / 1024.0 * 2f32.powi(-14)
+        }
+    } else if exp == 0x1f {
+        if frac == 0 {
+            f32::INFINITY
+        } else {
+            f32::NAN
+        }
+    } else {
+        (1.0 + frac as f32 / 1024.0) * 2f32.powi(exp as i32 - 15)
+    };
+    if sign == 1 {
+        -value
+    } else {
+        value
+    }
+}
+
+fn block_size(kind: u32) -> Option<usize> {
+    match kind {
+        2 => Some(18),  // Q4_0
+        3 => Some(20),  // Q4_1
+        6 => Some(22),  // Q5_0
+        7 => Some(24),  // Q5_1
+        8 => Some(34),  // Q8_0
+        _ => None,
+    }
+}
+
+fn half_at(data: &[u8], offset: usize) -> f32 {
+    f16_to_f32(u16::from_le_bytes([data[offset], data[offset + 1]]))
+}
+
+/// Dequantize a row of `count` values from a ggml block format.
+///
+/// Supported today: F32, F16, Q4_0, Q4_1, Q5_0, Q5_1 and Q8_0. K-quants
+/// (Q4_K, Q6_K, ...) have larger super-blocks and are not implemented yet;
+/// they return `BadType` rather than wrong numbers.
+pub fn dequantize(kind: u32, data: &[u8], count: usize) -> Result<Vec<f32>, GgufError> {
+    match kind {
+        0 => {
+            if data.len() < count * 4 {
+                return Err(GgufError::UnexpectedEof);
+            }
+            Ok(data[..count * 4]
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect())
+        }
+        1 => {
+            if data.len() < count * 2 {
+                return Err(GgufError::UnexpectedEof);
+            }
+            Ok(data[..count * 2]
+                .chunks_exact(2)
+                .map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]])))
+                .collect())
+        }
+        kind => {
+            let Some(block) = block_size(kind) else {
+                return Err(GgufError::BadType(kind));
+            };
+            if !count.is_multiple_of(32) {
+                return Err(GgufError::TooLarge("dequantize count must be a multiple of 32"));
+            }
+            let blocks = count / 32;
+            if data.len() < blocks * block {
+                return Err(GgufError::UnexpectedEof);
+            }
+            let mut out = Vec::with_capacity(count);
+            for b in 0..blocks {
+                let base = b * block;
+                let d = half_at(data, base);
+                let qs = &data[base + 2..];
+                match kind {
+                    2 => {
+                        for i in 0..16 {
+                            out.push(d * ((qs[i] & 0x0f) as f32 - 8.0));
+                        }
+                        for i in 0..16 {
+                            out.push(d * ((qs[i] >> 4) as f32 - 8.0));
+                        }
+                    }
+                    3 => {
+                        let m = half_at(data, base + 2);
+                        let qs = &data[base + 4..];
+                        for i in 0..16 {
+                            out.push(d * (qs[i] & 0x0f) as f32 + m);
+                        }
+                        for i in 0..16 {
+                            out.push(d * (qs[i] >> 4) as f32 + m);
+                        }
+                    }
+                    6 | 7 => {
+                        let m = if kind == 7 { half_at(data, base + 2) } else { 0.0 };
+                        let qh_off = if kind == 7 { base + 4 } else { base + 2 };
+                        let qs_off = if kind == 7 { base + 8 } else { base + 6 };
+                        let qh = u32::from_le_bytes([
+                            data[qh_off], data[qh_off + 1], data[qh_off + 2], data[qh_off + 3],
+                        ]);
+                        let qs = &data[qs_off..qs_off + 16];
+                        for i in 0..16 {
+                            let q0 = (qs[i] & 0x0f) as u32 | (((qh >> i) & 1) << 4);
+                            out.push(d * q0 as f32 + m);
+                        }
+                        for i in 0..16 {
+                            let q1 = (qs[i] >> 4) as u32 | (((qh >> (i + 16)) & 1) << 4);
+                            out.push(d * q1 as f32 + m);
+                        }
+                    }
+                    8 => {
+                        for i in 0..32 {
+                            out.push(d * qs[i] as i8 as f32);
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,6 +532,45 @@ mod tests {
         assert_eq!(gguf.tensors[0].dims, vec![4096, 8]);
         assert_eq!(gguf.parameter_count(), 65_536);
         assert_eq!(gguf.quant(), "Q4_K");
+    }
+
+    #[test]
+    fn half_conversion_matches_known_values() {
+        assert_eq!(f16_to_f32(0x3c00), 1.0);
+        assert_eq!(f16_to_f32(0xc000), -2.0);
+        assert_eq!(f16_to_f32(0x0000), 0.0);
+        assert!(f16_to_f32(0x7c00).is_infinite());
+        assert!(f16_to_f32(0x7e00).is_nan());
+    }
+
+    #[test]
+    fn dequantizes_q8_0_and_q4_0() {
+        // Q8_0: d = 1.0, quants 1..=32.
+        let mut q8 = Vec::new();
+        q8.extend_from_slice(&0x3c00u16.to_le_bytes());
+        for q in 1..=32i8 {
+            q8.push(q as u8);
+        }
+        let values = dequantize(8, &q8, 32).unwrap();
+        assert_eq!(values[0], 1.0);
+        assert_eq!(values[31], 32.0);
+
+        // Q4_0: d = 1.0, low nibbles 0..15, high nibbles 15..0.
+        let mut q4 = vec![0x00, 0x3c];
+        for i in 0..16u8 {
+            q4.push(i | ((15 - i) << 4));
+        }
+        let values = dequantize(2, &q4, 32).unwrap();
+        assert_eq!(values[0], -8.0);
+        assert_eq!(values[15], 7.0);
+        assert_eq!(values[16], 7.0);
+        assert_eq!(values[31], -8.0);
+    }
+
+    #[test]
+    fn k_quant_is_refused_instead_of_guessed() {
+        assert!(matches!(dequantize(12, &[0u8; 64], 32), Err(GgufError::BadType(12))));
+        assert!(matches!(dequantize(8, &[0u8; 4], 32), Err(GgufError::UnexpectedEof)));
     }
 
     #[test]

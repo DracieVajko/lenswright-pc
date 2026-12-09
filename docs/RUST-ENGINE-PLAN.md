@@ -59,7 +59,9 @@ streaming. That is exactly what a Rust core can own.
 - A zero-dependency Rust `lw-gguf` crate parses the header, metadata and
   tensor directory without reading tensor data. `cargo test`: **3/3 passed**;
   `/v1/models`, `/v1/models/preflight` and `lw inspect <file>` use it for
-  quantization, architecture, context length and parameter count.
+  quantization, architecture, context length and parameter count. It also
+  dequantizes F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0 rows to f32 (6/6 tests);
+  K-quants are parsed but refused by the dequantizer until implemented.
 - A zero-dependency Rust `lw-moe` crate now implements the LES cache policy
   (expert index, per-layer slot bank, LRU, prefetch that never evicts demand
   slots). `cargo test` under WSL: **6/6 passed**; `cargo check` for
