@@ -47,10 +47,31 @@ streaming. That is exactly what a Rust core can own.
   `libc.so`. So Rust-on-Android is not blocked by the Windows host linker gap.
 - `sd-cli` (stable-diffusion.cpp) was built for arm64 here with NDK 27; the
   stripped binary is 49.1 MB and depends only on `libm`, `libdl`, `libc`.
+- `llama.cpp-omni` (OpenBMB LES) was built here as a static arm64
+  `llama-mtmd-cli`: **7.01 MB stripped**, NEEDED only `libm`, `libdl`, `libc`,
+  packaged as `libllamomni.so`. The Linux build runs and exposes
+  `--moe-slot-bank` / `--moe-experts`; the Android on-device run is pending.
+- A zero-dependency Rust `lw-moe` crate now implements the LES cache policy
+  (expert index, per-layer slot bank, LRU, prefetch that never evicts demand
+  slots). `cargo test` under WSL: **6/6 passed**; `cargo check` for
+  `aarch64-linux-android` succeeds.
 
 ## Target models
 
-### Qwen4-35B-A3B (MoE, the disk-streaming target)
+### MiniCPM-V 4.7 35B-A3B (the first 35B path to try)
+
+OpenBMB's MiniCPM-V 4.7 35B-A3B is the same class of model as Qwen4-35B-A3B
+(Qwen3.5-MoE, 40 layers, 256 experts, 8+1 active) but it ships the on-device
+runtime: `llama.cpp-omni` with Lookahead Expert Scheduling (LES), an Android
+demo, and a 16.6 GB LCO GGUF Q3_K expert repack. OpenBMB measures 20.51 tok/s
+on an iPhone 18 Pro Max (12 GB) and 17.39 tok/s on an iPad Pro M4 (16 GB).
+The demo recommends ≥12 GB RAM; an 8 GB phone falls back to a smaller cache.
+
+This is now the **primary** experiment: use the proven C++ engine, not a new
+MoE runtime. The Rust work is the scheduler/cache reference and the future
+replacement, not a blocker. See `docs/LES-ENGINE.md`.
+
+### Qwen4-35B-A3B (the reference model)
 
 Facts from the model card and the TensorFold iPhone implementation:
 
@@ -180,8 +201,12 @@ three kernel sets before the scheduler works.
       the PC.
 - [ ] Build a minimal Rust `cdylib` for `aarch64-linux-android` with the NDK
       linker and load it from the app.
+- [ ] Push the LCO MiniCPM-V 4.7 GGUF + mmproj to `models/minicpm-les/`, call
+      `/v1/les/generate` with slots 8/16/32 and record tok/s + peak RSS.
 - [ ] Add Qwen4-35B-A3B and Qwythos-9B to the model catalogue as **research**
       entries (not installable by default; 47 GB / 5.5 GB).
+- [ ] Port the `lw-moe` tests to an Android instrumentation run and compare its
+      slot policy with `llama.cpp-omni` on the same trace.
 - [ ] Measure phone flash read throughput (sequential and random 4K/64K) before
       promising a tok/s number.
 - [ ] Keep the TensorFold iPhone table in the benchmark lab as the external
@@ -191,6 +216,11 @@ three kernel sets before the scheduler works.
 
 - TensorFold iPhone: https://github.com/ThinkOffApp/tensorfold-iphone
 - TensorFold engine: https://github.com/ashhart/TensorFold
+- MiniCPM-V 4.7 35B-A3B: https://huggingface.co/openbmb/MiniCPM-V-4.7-35B-A3B
+- LCO on-device GGUF: https://huggingface.co/LComni/LCO-MiniCPM-V-4.7-35B-A3B-gguf
+- MiniCPM-V Apps (Android demo): https://github.com/OpenBMB/MiniCPM-V-Apps
+- llama.cpp-omni (LES): https://github.com/OpenBMB/llama.cpp-omni
+- LES design: https://github.com/OpenBMB/llama.cpp-omni/blob/master/docs/les/lookahead-expert-scheduling.md
 - Qwen4-35B-A3B NVFP4: https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4
 - Qwythos-9B: https://huggingface.co/empero-ai/Qwythos-9B-Claude-Mythos-5-1M
 - mLLM: https://github.com/UbiquitousLearning/mLLM

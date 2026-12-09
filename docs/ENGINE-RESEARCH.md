@@ -232,6 +232,30 @@ This is the first public evidence that the 4–8 GB budget the user asked for is
 not fantasy. The trick is not a smaller model; it is streaming only the routed
 experts and keeping the dense/shared weights quantized.
 
+### 8.2.1 MiniCPM-V 4.7 35B-A3B — the shipping on-device MoE
+
+OpenBMB released the first open-source 35B-A3B MoE designed for phones:
+**MiniCPM-V 4.7 35B-A3B** (Qwen3.5-MoE backbone, 40 layers, 256 experts, 8+1
+active, SigLIP vision, 262k context, Apache-2.0). The important part is not the
+model card; it is the runtime:
+
+- `llama.cpp-omni` (MIT) implements **Lookahead Expert Scheduling (LES)**:
+  apply the next layer's router to the current hidden state, prefetch the
+  predicted experts while the current layer computes. Computation still uses
+  the real router output, so the method is lossless.
+- The LCO GGUF is an expert-major repack with an `les.moe.descriptor`; standard
+  llama.cpp cannot read it.
+- On-device package: 14.4 GB Q3_K LCO GGUF + 1.1 GB mmproj = ~16.6 GB, ≥12 GB
+  RAM recommended. OpenBMB measured 20.51 tok/s on an iPhone 18 Pro Max 12 GB
+  and 17.39 tok/s on an iPad Pro M4 16 GB with full LES + DSpark. The "3 GB"
+  headline is the working set, not the device requirement.
+- Android app and source: https://github.com/OpenBMB/MiniCPM-V-Apps
+
+This is now the primary 35B experiment for Lenswright. The engine was built here
+for arm64: static `llama-mtmd-cli`, **7.01 MB stripped**, NEEDED `libm/libdl/libc`,
+packaged as `libllamomni.so`; `/v1/les/models` and `/v1/les/generate` expose it
+for an on-device test. See `docs/LES-ENGINE.md`.
+
 ### 8.3 The two model experiments
 
 - **Qwen4-35B-A3B** — MoE, 35B total, ~3B active, 1M context, NVFP4 build
@@ -275,6 +299,10 @@ language or engine limitation.
 
 ### 8.6 Additional sources
 
+- MiniCPM-V 4.7 35B-A3B: https://huggingface.co/openbmb/MiniCPM-V-4.7-35B-A3B
+- MiniCPM-V Apps: https://github.com/OpenBMB/MiniCPM-V-Apps
+- llama.cpp-omni LES: https://github.com/OpenBMB/llama.cpp-omni
+- LCO GGUF: https://huggingface.co/LComni/LCO-MiniCPM-V-4.7-35B-A3B-gguf
 - Qwen4-35B-A3B: https://huggingface.co/Qwen/Qwen4-35B-A3B
 - Qwen4-35B-A3B NVFP4: https://huggingface.co/RadixArk/Qwen4-35B-A3B-NVFP4
 - Qwythos-9B: https://huggingface.co/empero-ai/Qwythos-9B-Claude-Mythos-5-1M
