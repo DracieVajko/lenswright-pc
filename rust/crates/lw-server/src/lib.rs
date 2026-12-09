@@ -92,7 +92,11 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(webui))
         .route("/webui", get(webui))
+        .route("/health", get(healthz))
         .route("/healthz", get(healthz))
+        .route("/v1/images/progress/{id}", get(image_progress))
+        .route("/v1/update/check", get(update_check))
+        .route("/v1/update/apply", post(update_apply))
         .route("/v1/models", get(list_models))
         .route("/v1/models/custom", get(list_custom_models))
         .route("/v1/models/add", post(add_custom_model))
@@ -279,6 +283,29 @@ async fn webui() -> Response {
 
 async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok", "engine": "lw-server"}))
+}
+
+async fn image_progress(AxumPath(id): AxumPath<String>) -> Json<Value> {
+    // Generation is synchronous in this server, so there is no live step
+    // counter to report. Unknown is honest; the final response carries timing.
+    Json(json!({"id": id, "status": "unknown", "step": 0, "total": 0, "percent": 0}))
+}
+
+async fn update_check() -> Json<Value> {
+    Json(json!({
+        "update_available": false,
+        "reason": "the Rust sidecar has no update channel; it is built from this repository",
+    }))
+}
+
+async fn update_apply() -> (StatusCode, Json<Value>) {
+    (
+        StatusCode::NOT_IMPLEMENTED,
+        Json(json!({
+            "error": "update apply is not implemented in the Rust sidecar",
+            "detail": "pull the repository and rebuild with cargo",
+        })),
+    )
 }
 
 #[derive(Debug, Deserialize)]
