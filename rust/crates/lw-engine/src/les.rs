@@ -10,6 +10,8 @@ pub struct LesRequest {
     pub model: PathBuf,
     pub mmproj: PathBuf,
     pub image: Option<PathBuf>,
+    /// Chat system instruction (`-sys`), when the caller has one.
+    pub system: Option<String>,
     pub prompt: String,
     pub max_tokens: u32,
     pub context: u32,
@@ -31,6 +33,10 @@ impl LesRequest {
         if let Some(image) = &self.image {
             args.push("--image".into());
             args.push(image.display().to_string());
+        }
+        if let Some(system) = self.system.as_ref().filter(|s| !s.trim().is_empty()) {
+            args.push("-sys".into());
+            args.push(system.clone());
         }
         args.extend([
             "-p".into(),
@@ -141,10 +147,12 @@ fn strip_think(text: &str) -> String {
 /// Turn CLI stdout into the answer only.
 pub fn clean_output(raw: &str, prompt: &str) -> String {
     let mut text = strip_ansi(raw);
+    let mut had_assistant_marker = false;
     if let Some(pos) = text.rfind("assistant") {
         let after = &text[pos + "assistant".len()..];
         if after.starts_with('\n') || after.starts_with('\r') {
             text = after.trim_start().to_string();
+            had_assistant_marker = true;
         }
     }
     text = text
@@ -153,8 +161,17 @@ pub fn clean_output(raw: &str, prompt: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n");
     text = strip_think(&text);
-    let trimmed = text.trim();
-    let trimmed = trimmed.strip_prefix(prompt.trim()).unwrap_or(trimmed);
+    let mut trimmed = text.trim();
+    // Completion mode echoes the prompt; strip it only when the rest is a
+    // real answer. Never do this after an assistant marker: an answer that
+    // happens to start with the prompt words would lose them.
+    if !had_assistant_marker && !prompt.trim().is_empty() {
+        if let Some(rest) = trimmed.strip_prefix(prompt.trim()) {
+            if !rest.trim().is_empty() {
+                trimmed = rest.trim();
+            }
+        }
+    }
     trimmed.trim().to_string()
 }
 
@@ -167,6 +184,7 @@ mod tests {
             model: PathBuf::from("LCO-model.gguf"),
             mmproj: PathBuf::from("mmproj-f16.gguf"),
             image: None,
+            system: None,
             prompt: "hello".into(),
             max_tokens: 64,
             context: 4096,
@@ -194,6 +212,16 @@ mod tests {
         assert!(!args.iter().any(|a| a == "--moe-slot-bank"));
         assert!(!args.iter().any(|a| a == "--no-mmap"));
         assert!(!args.iter().any(|a| a == "--no-repack"));
+    }
+
+    #[test]
+    fn system_prompt_is_forwarded_when_set() {
+        let mut req = request();
+        req.system = Some("Answer briefly.".into());
+        let args = req.args();
+        assert_eq!(args[args.iter().position(|a| a == "-sys").unwrap() + 1], "Answer briefly.");
+        req.system = Some("   ".into());
+        assert!(!req.args().iter().any(|a| a == "-sys"));
     }
 
     #[test]
@@ -234,6 +262,12 @@ mod tests {
         );
         let unfinished = format!("{THINK_OPEN}unfinished");
         assert_eq!(clean_output(&unfinished, ""), "");
+    }
+
+    #[test]
+    fn clean_output_does_not_eat_an_answer_that_starts_with_the_prompt() {
+        let raw = "assistant\nHello from chat.\n";
+        assert_eq!(clean_output(raw, "Hello"), "Hello from chat.");
     }
 
     #[test]

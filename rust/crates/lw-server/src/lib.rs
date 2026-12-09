@@ -3,8 +3,11 @@
 //! sidecar; the Python app can keep its WebUI and agents while pointing local
 //! inference here.
 
+pub mod chat;
+pub mod jobs;
 pub mod media;
 pub mod outputs;
+pub mod settings;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -21,16 +24,22 @@ use lw_engine::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use jobs::JobRegistry;
 use outputs::OutputStore;
+use settings::SecretsStore;
 
 #[derive(Clone, Debug)]
 pub struct AppState {
     pub models_dir: PathBuf,
+    pub data_dir: PathBuf,
     pub sd_cli: Option<PathBuf>,
     pub les_cli: Option<PathBuf>,
+    pub whisper_cli: Option<PathBuf>,
     pub ffmpeg: PathBuf,
     pub ffprobe: PathBuf,
     pub outputs: OutputStore,
+    pub jobs: JobRegistry,
+    pub secrets: SecretsStore,
     pub timeout: Duration,
 }
 
@@ -43,6 +52,7 @@ impl AppState {
             models_dir: models_dir.into(),
             sd_cli: std::env::var_os("LW_SD_CLI").map(PathBuf::from),
             les_cli: std::env::var_os("LW_LES_CLI").map(PathBuf::from),
+            whisper_cli: std::env::var_os("LW_WHISPER_CLI").map(PathBuf::from),
             ffmpeg: std::env::var_os("LW_FFMPEG")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("ffmpeg")),
@@ -50,6 +60,9 @@ impl AppState {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| PathBuf::from("ffprobe")),
             outputs: OutputStore::new(data_dir.join("outputs")),
+            jobs: JobRegistry::with_file(data_dir.join("jobs.jsonl")),
+            secrets: SecretsStore::new(data_dir.join("secrets.json")),
+            data_dir,
             timeout: Duration::from_secs(lw_engine::DEFAULT_TIMEOUT_SECS),
         }
     }
@@ -61,6 +74,15 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models", get(list_models))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/les/generate", post(generate_les))
+        .route("/v1/chat/completions", post(chat_completions))
+        .route("/v1/jobs", get(list_jobs))
+        .route("/v1/jobs/{rid}", get(get_job))
+        .route("/v1/jobs/{rid}/cancel", post(cancel_job))
+        .route("/v1/settings", get(get_settings))
+        .route(
+            "/v1/settings/secrets",
+            get(get_secrets).put(put_secrets),
+        )
         .route("/v1/ffmpeg/presets", get(media::presets))
         .route("/v1/ffmpeg/convert-video", post(media::convert_video))
         .route("/v1/ffmpeg/convert-audio", post(media::convert_audio))
@@ -232,6 +254,7 @@ struct ErrorBody {
     detail: String,
 }
 
+#[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
     Unavailable(String),
@@ -401,20 +424,32 @@ fn resolve_les_pair(state: &AppState, requested: &str) -> Option<(PathBuf, PathB
     None
 }
 
-async fn generate_les(
-    State(state): State<AppState>,
-    Json(req): Json<LesApiRequest>,
-) -> Result<Json<Value>, ApiError> {
-    if req.prompt.trim().is_empty() {
-        return Err(ApiError::BadRequest("prompt is required".into()));
-    }
-    let cli = state
-        .les_cli
-        .clone()
-        .ok_or_else(|| ApiError::Unavailable(
+struct LesOutcome {
+    text: String,
+    decode_tps: Option<f64>,
+    elapsed: f64,
+    model_name: String,
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_les(
+    state: &AppState,
+    model_id: &str,
+    prompt: &str,
+    system: Option<String>,
+    max_tokens: u32,
+    context: u32,
+    threads: u32,
+    temperature: f32,
+    slots: Option<u32>,
+    depth: u32,
+) -> Result<LesOutcome, ApiError> {
+    let cli = state.les_cli.clone().ok_or_else(|| {
+        ApiError::Unavailable(
             "llama.cpp-omni is not configured (set LW_LES_CLI to llama-mtmd-cli)".into(),
-        ))?;
-    let (model, mmproj) = resolve_les_pair(&state, &req.model)
+        )
+    })?;
+    let (model, mmproj) = resolve_les_pair(state, model_id)
         .ok_or_else(|| ApiError::Unavailable("no GGUF + mmproj pair under the models root".into()))?;
     let log = std::env::temp_dir().join(format!(
         "lw-les-{}.log",
@@ -424,19 +459,20 @@ async fn generate_les(
             .unwrap_or(0)
     ));
     let les_req = LesRequest {
-        model,
+        model: model.clone(),
         mmproj,
         image: None,
-        prompt: req.prompt.clone(),
-        max_tokens: req.max_tokens,
-        context: req.context,
-        threads: req.threads,
-        temperature: req.temperature,
-        slots: req.slots,
+        system,
+        prompt: prompt.to_string(),
+        max_tokens,
+        context,
+        threads,
+        temperature,
+        slots,
         log_file: Some(log.clone()),
     };
     let started = Instant::now();
-    let result = run(&cli, &les_req.args(), &LesRequest::env(req.depth), state.timeout)
+    let result = run(&cli, &les_req.args(), &LesRequest::env(depth), state.timeout)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     let log_text = tokio::fs::read_to_string(&log).await.unwrap_or_default();
@@ -444,16 +480,195 @@ async fn generate_les(
     if !result.success() {
         return Err(ApiError::Unavailable(result.error_detail()));
     }
-    let text = les::clean_output(&result.stdout, &req.prompt);
+    let text = les::clean_output(&result.stdout, prompt);
     if text.is_empty() {
         return Err(ApiError::Unavailable("engine returned no text".into()));
     }
+    Ok(LesOutcome {
+        text,
+        decode_tps: les::parse_decode_tps(&log_text),
+        elapsed: started.elapsed().as_secs_f64(),
+        model_name: model
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("model")
+            .to_string(),
+    })
+}
+
+fn finish_job<T>(state: &AppState, job: &str, result: &Result<T, ApiError>) {
+    match result {
+        Ok(_) => state.jobs.finish(job, "done", ""),
+        Err(e) => state.jobs.finish(job, "error", &format!("{e:?}")),
+    }
+}
+
+async fn generate_les(
+    State(state): State<AppState>,
+    Json(req): Json<LesApiRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if req.prompt.trim().is_empty() {
+        return Err(ApiError::BadRequest("prompt is required".into()));
+    }
+    let job = state.jobs.start("les");
+    let result = run_les(
+        &state, &req.model, &req.prompt, None, req.max_tokens, req.context,
+        req.threads, req.temperature, req.slots, req.depth,
+    )
+    .await;
+    finish_job(&state, &job, &result);
+    let outcome = result?;
     Ok(Json(json!({
-        "text": text,
-        "decode_tps": les::parse_decode_tps(&log_text),
-        "elapsed": started.elapsed().as_secs_f64(),
+        "text": outcome.text,
+        "decode_tps": outcome.decode_tps,
+        "elapsed": outcome.elapsed,
         "engine": "llama.cpp-omni-les",
     })))
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+async fn chat_completions(
+    State(state): State<AppState>,
+    Json(req): Json<chat::ChatRequest>,
+) -> Result<Response, ApiError> {
+    let prompt = chat::last_user_prompt(&req.messages);
+    if prompt.trim().is_empty() {
+        return Err(ApiError::BadRequest(
+            "messages must contain text content".into(),
+        ));
+    }
+    let system = chat::system_prompt(&req.messages);
+    let id = format!("chatcmpl-{:x}", now_secs() * 1000 + (std::process::id() as u64 % 1000));
+    let job = state.jobs.start("chat");
+    let result = run_les(
+        &state,
+        &req.model,
+        &prompt,
+        system,
+        req.max_tokens.unwrap_or(256),
+        req.context.unwrap_or(les::DEFAULT_CONTEXT),
+        req.threads.unwrap_or(les::DEFAULT_THREADS),
+        req.temperature.unwrap_or(0.7),
+        req.moe_slots,
+        1,
+    )
+    .await;
+    finish_job(&state, &job, &result);
+    let outcome = result?;
+    let model_name = if req.model.trim().is_empty() {
+        outcome.model_name.clone()
+    } else {
+        req.model.clone()
+    };
+    let created = now_secs();
+    if req.stream {
+        let chunk = json!({
+            "id": id, "object": "chat.completion.chunk", "created": created,
+            "model": model_name,
+            "choices": [{
+                "index": 0,
+                "delta": {"role": "assistant", "content": outcome.text},
+                "finish_reason": "stop",
+            }],
+        });
+        let body = format!("data: {chunk}\n\ndata: [DONE]\n\n");
+        return Ok(([(header::CONTENT_TYPE, "text/event-stream")], body).into_response());
+    }
+    Ok(Json(json!({
+        "id": id,
+        "object": "chat.completion",
+        "created": created,
+        "model": model_name,
+        "choices": [{
+            "index": 0,
+            "message": {"role": "assistant", "content": outcome.text},
+            "finish_reason": "stop",
+        }],
+        "usage": Value::Null,
+        "decode_tps": outcome.decode_tps,
+        "elapsed": outcome.elapsed,
+    }))
+    .into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct JobsQuery {
+    limit: Option<usize>,
+}
+
+async fn list_jobs(
+    State(state): State<AppState>,
+    Query(q): Query<JobsQuery>,
+) -> Json<Value> {
+    let jobs: Vec<Value> = state
+        .jobs
+        .list(q.limit.unwrap_or(50).clamp(1, 500))
+        .iter()
+        .map(|j| j.to_json())
+        .collect();
+    Json(json!({"jobs": jobs, "count": jobs.len()}))
+}
+
+async fn get_job(
+    State(state): State<AppState>,
+    AxumPath(rid): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .jobs
+        .get(&rid)
+        .map(|job| Json(job.to_json()))
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown job: {rid}")))
+}
+
+async fn cancel_job(
+    State(state): State<AppState>,
+    AxumPath(rid): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let cancelled = state.jobs.cancel(&rid);
+    Ok(Json(json!({"id": rid, "cancelled": cancelled})))
+}
+
+async fn get_settings(State(state): State<AppState>) -> Json<Value> {
+    let path = |p: &Option<PathBuf>| {
+        p.as_ref()
+            .map(|p| Value::String(p.display().to_string()))
+            .unwrap_or(Value::Null)
+    };
+    Json(json!({
+        "engine": "lw-server (Rust)",
+        "version": env!("CARGO_PKG_VERSION"),
+        "models_dir": state.models_dir.display().to_string(),
+        "data_dir": state.data_dir.display().to_string(),
+        "outputs_dir": state.outputs.root().display().to_string(),
+        "engines": {
+            "sd": {"available": state.sd_cli.is_some(), "cli": path(&state.sd_cli)},
+            "les": {"available": state.les_cli.is_some(), "cli": path(&state.les_cli)},
+            "whisper": {"available": state.whisper_cli.is_some(), "cli": path(&state.whisper_cli)},
+            "ffmpeg": state.ffmpeg.display().to_string(),
+            "ffprobe": state.ffprobe.display().to_string(),
+        },
+    }))
+}
+
+async fn get_secrets(State(state): State<AppState>) -> Json<Value> {
+    Json(state.secrets.public_view())
+}
+
+async fn put_secrets(
+    State(state): State<AppState>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .secrets
+        .save(&payload)
+        .map(Json)
+        .map_err(ApiError::BadRequest)
 }
 
 /// Small helper for the CLI: print the models root as JSON.
@@ -490,6 +705,14 @@ mod tests {
         dir
     }
 
+    fn test_state(dir: &Path) -> AppState {
+        let mut state = AppState::new(dir);
+        state.jobs = JobRegistry::in_memory();
+        state.outputs = OutputStore::new(dir.join("outputs"));
+        state.secrets = SecretsStore::new(dir.join("secrets.json"));
+        state
+    }
+
     async fn body_json(response: Response) -> Value {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         serde_json::from_slice(&bytes).unwrap()
@@ -498,7 +721,7 @@ mod tests {
     #[tokio::test]
     async fn healthz_and_models() {
         let dir = temp_models();
-        let app = router(AppState::new(&dir));
+        let app = router(test_state(&dir));
         let res = app
             .clone()
             .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
@@ -517,7 +740,7 @@ mod tests {
     #[tokio::test]
     async fn image_without_engine_is_503() {
         let dir = temp_models();
-        let app = router(AppState::new(&dir));
+        let app = router(test_state(&dir));
         let body = json!({"prompt": "a cube"}).to_string();
         let res = app
             .oneshot(
@@ -535,7 +758,7 @@ mod tests {
     #[tokio::test]
     async fn bad_size_is_400() {
         let dir = temp_models();
-        let mut state = AppState::new(&dir);
+        let mut state = test_state(&dir);
         state.sd_cli = Some(dir.join("sd-cli"));
         let app = router(state);
         let body = json!({"prompt": "a cube", "size": "big"}).to_string();
@@ -555,7 +778,7 @@ mod tests {
     #[tokio::test]
     async fn les_without_engine_is_503() {
         let dir = temp_models();
-        let app = router(AppState::new(&dir));
+        let app = router(test_state(&dir));
         let body = json!({"prompt": "hello"}).to_string();
         let res = app
             .oneshot(
@@ -596,7 +819,7 @@ mod tests {
              printf 'assistant\\nHello from the fake engine.\\n'\n\
              printf 'eval time = 10 ms / 1 run ( 10.0 ms per token, 55.5 tokens per second)\\n' > \"$log\"\n",
         );
-        let mut state = AppState::new(&dir);
+        let mut state = test_state(&dir);
         state.les_cli = Some(fake);
         let app = router(state);
         let body = json!({"prompt": "hi"}).to_string();
@@ -645,7 +868,7 @@ mod tests {
     #[tokio::test]
     async fn ffmpeg_presets_route_lists_every_group() {
         let dir = temp_models();
-        let app = router(AppState::new(&dir));
+        let app = router(test_state(&dir));
         let res = app
             .oneshot(Request::get("/v1/ffmpeg/presets").body(Body::empty()).unwrap())
             .await
@@ -665,7 +888,7 @@ mod tests {
         let store = OutputStore::new(dir.join("outputs"));
         let meta = store.store("text", ".txt", b"hello", "rid").unwrap();
         let rel = meta["path"].as_str().unwrap().to_string();
-        let mut state = AppState::new(&dir);
+        let mut state = test_state(&dir);
         state.outputs = store;
         let app = router(state);
         let res = app
@@ -711,7 +934,7 @@ mod tests {
             &fake_ffprobe,
             "#!/bin/sh\nprintf '{\"format\":{\"duration\":\"1.0\",\"size\":\"9\",\"format_name\":\"mp3\"}}'\n",
         );
-        let mut state = AppState::new(&dir);
+        let mut state = test_state(&dir);
         state.ffmpeg = fake_ffmpeg;
         state.ffprobe = fake_ffprobe;
         state.outputs = OutputStore::new(dir.join("outputs"));
@@ -741,6 +964,124 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[tokio::test]
+    async fn settings_and_secrets_routes() {
+        let dir = temp_models();
+        let app = router(test_state(&dir));
+        let res = app
+            .clone()
+            .oneshot(Request::get("/v1/settings").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_json(res).await;
+        assert!(body["engines"]["ffmpeg"].as_str().is_some());
+
+        let payload = json!({"hf_token": "hf_secret1234"}).to_string();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::put("/v1/settings/secrets")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_json(res).await;
+        assert_eq!(body["hf_token"]["hint"], "…1234");
+        let res = app
+            .oneshot(
+                Request::get("/v1/settings/secrets")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = body_json(res).await;
+        assert!(body["hf_token"].get("value").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn jobs_routes_expose_and_cancel_a_job() {
+        let dir = temp_models();
+        let state = test_state(&dir);
+        let id = state.jobs.start("test");
+        let app = router(state);
+        let res = app
+            .clone()
+            .oneshot(Request::get("/v1/jobs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let body = body_json(res).await;
+        assert_eq!(body["count"], 1);
+        let res = app
+            .clone()
+            .oneshot(Request::get(format!("/v1/jobs/{id}")).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(body_json(res).await["state"], "running");
+        let res = app
+            .oneshot(
+                Request::post(format!("/v1/jobs/{id}/cancel"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(body_json(res).await["cancelled"], true);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn chat_completions_uses_the_les_engine() {
+        let dir = temp_models();
+        std::fs::write(dir.join("model.gguf"), b"x").unwrap();
+        std::fs::write(dir.join("mmproj-model-f16.gguf"), b"x").unwrap();
+        let fake = dir.join("fake-les-chat.sh");
+        write_script(
+            &fake,
+            "#!/bin/sh\nprintf 'assistant\\nHello from chat.\\n'\n",
+        );
+        let mut state = test_state(&dir);
+        state.les_cli = Some(fake);
+        let app = router(state);
+        let body = json!({
+            "messages": [
+                {"role": "system", "content": "Be brief."},
+                {"role": "user", "content": "Hello"}
+            ],
+            "max_tokens": 16
+        })
+        .to_string();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/chat/completions")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_json(res).await;
+        assert_eq!(body["choices"][0]["message"]["content"], "Hello from chat.");
+        assert_eq!(body["object"], "chat.completion");
+        // The run is recorded in the job history.
+        let res = app
+            .oneshot(Request::get("/v1/jobs").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let jobs = body_json(res).await;
+        assert_eq!(jobs["jobs"][0]["kind"], "chat");
+        assert_eq!(jobs["jobs"][0]["state"], "done");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(unix)]
     #[tokio::test]
     async fn image_route_runs_the_engine_and_returns_base64() {
@@ -756,7 +1097,7 @@ mod tests {
              done\n\
              printf '\\211PNG\\r\\n\\032\\n' > \"$out\"\n",
         );
-        let mut state = AppState::new(&dir);
+        let mut state = test_state(&dir);
         state.sd_cli = Some(fake);
         let app = router(state);
         let body = json!({"prompt": "a cube"}).to_string();
