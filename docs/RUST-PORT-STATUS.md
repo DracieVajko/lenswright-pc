@@ -81,6 +81,8 @@ work; nothing is claimed done that is not.
 
 ## Measured checks
 
+- 2026-12-10: preflight accepts an installed model folder and `/v1/models`
+  reports its default image model and installed state (covered by a test).
 - 2026-12-10: two concurrent `POST /v1/images/generations` against the Rust
   server with a fake `sd-cli` returned 200/200 and ran 1099 ms then 1029 ms;
   the second start was 92 ms after the first end. The engine gate serializes

@@ -440,7 +440,17 @@ async fn preflight_model(
     } else {
         body.model.clone()
     };
-    let path = catalogue::find_path(&state.models_dir, &requested);
+    let path = catalogue::find_path(&state.models_dir, &requested).or_else(|| {
+        let dir = state.models_dir.join(&requested);
+        if dir.is_dir() {
+            discover(&dir)
+                .into_iter()
+                .max_by_key(|m| m.size_bytes)
+                .map(|m| m.path)
+        } else {
+            None
+        }
+    });
     let Some(path) = path else {
         let custom = state
             .model_manager
@@ -2006,6 +2016,36 @@ mod tests {
         assert!(estimate_tokens(&long) > estimate_tokens("word"));
         // Never claims 0 tokens for non-empty text.
         assert_eq!(estimate_tokens("a"), 1);
+    }
+
+    #[tokio::test]
+    async fn preflight_accepts_an_installed_model_folder() {
+        let dir = temp_models();
+        std::fs::create_dir_all(dir.join("DreamShaper_8")).unwrap();
+        std::fs::write(dir.join("DreamShaper_8").join("model.safetensors"), b"weights").unwrap();
+        let app = router(test_state(&dir));
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/models/preflight")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"model": "DreamShaper_8"}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let body = body_json(res).await;
+        assert_eq!(body["ok"], true);
+        assert_eq!(body["kind"], "image");
+        assert!(body["compatibility"]["status"].as_str().is_some());
+        let res = app
+            .oneshot(Request::get("/v1/models").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let body = body_json(res).await;
+        assert_eq!(body["default_image_model"], "DreamShaper_8");
+        assert_eq!(body["data"][0]["installed"], true);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
