@@ -674,7 +674,15 @@ async fn curl_json(args: &[&str]) -> Result<Value, String> {
         .await
         .map_err(|e| format!("cannot start curl: {e}"))?;
     if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!(
+                "HuggingFace request failed (curl exit {:?}); the repo may be missing or gated",
+                output.status.code()
+            )
+        } else {
+            stderr
+        });
     }
     serde_json::from_slice(&output.stdout).map_err(|e| format!("bad JSON from HuggingFace: {e}"))
 }
