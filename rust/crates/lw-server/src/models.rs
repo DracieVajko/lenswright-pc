@@ -208,6 +208,38 @@ impl ModelManager {
         })
     }
 
+    /// Re-hash every file in the `.READY` manifest and compare with the
+    /// recorded SHA-256. A truncated or replaced file fails.
+    pub fn verify(&self, id: &str) -> Value {
+        let safe = sanitize_id(id);
+        let dir = self.root.join(&safe);
+        let manifest = self.manifest_path(&safe);
+        let Ok(text) = std::fs::read_to_string(&manifest) else {
+            return json!({"id": safe, "ok": false, "error": "no .READY manifest"});
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            return json!({"id": safe, "ok": false, "error": "bad manifest"});
+        };
+        let mut checked = Vec::new();
+        let mut ok = true;
+        for file in value["files"].as_array().cloned().unwrap_or_default() {
+            let name = file["path"].as_str().unwrap_or("");
+            let expected = file["sha256"].as_str().unwrap_or("");
+            let path = dir.join(name);
+            let actual = sha256_file(&path).ok();
+            let matches = !expected.is_empty() && actual.as_deref() == Some(expected);
+            ok &= matches;
+            checked.push(json!({
+                "path": name, "ok": matches,
+                "expected": expected, "actual": actual,
+            }));
+        }
+        if checked.is_empty() {
+            ok = false;
+        }
+        json!({"id": safe, "ok": ok, "files": checked})
+    }
+
     pub fn progress(&self, id: &str) -> Option<InstallState> {
         self.state.lock().unwrap().get(&sanitize_id(id)).cloned()
     }
@@ -425,6 +457,25 @@ mod tests {
         assert_eq!(status["files"], 1);
         std::fs::remove_file(dir.join("w.gguf")).unwrap();
         assert_eq!(m.status("x")["installed"], false);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn verify_detects_a_changed_file() {
+        let (m, root) = manager();
+        let dir = root.join("v");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("w.bin"), b"abc").unwrap();
+        let sha = sha256_file(&dir.join("w.bin")).unwrap();
+        std::fs::write(
+            dir.join(READY_FILE),
+            json!({"id": "v", "files": [{"path": "w.bin", "sha256": sha}]}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(m.verify("v")["ok"], true);
+        std::fs::write(dir.join("w.bin"), b"abcd").unwrap();
+        assert_eq!(m.verify("v")["ok"], false);
+        assert_eq!(m.verify("missing")["ok"], false);
         std::fs::remove_dir_all(root).unwrap();
     }
 
