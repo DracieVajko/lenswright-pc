@@ -12,6 +12,7 @@ pub mod image_ops;
 pub mod jobs;
 pub mod live;
 pub mod management;
+pub mod model_catalog;
 pub mod realtime;
 pub mod registry;
 pub mod runtime_packages;
@@ -613,17 +614,10 @@ async fn find_models(
 }
 
 async fn models_catalog(State(state): State<AppState>) -> Json<Value> {
-    let profile = catalogue::CompatibilityProfile::local();
-    let local = discover(&state.models_dir);
-    let entries: Vec<Value> = catalogue::builtin(&local)
-        .iter()
-        .map(|e| e.to_json(&profile))
-        .collect();
-    Json(json!({
-        "data": entries,
-        "custom": state.model_manager.list_custom(),
-        "snapshot_date": "2026-12-09",
-    }))
+    Json(model_catalog::catalog_json(
+        &state,
+        &catalogue::CompatibilityProfile::local(),
+    ))
 }
 
 async fn model_transports() -> Json<Value> {

@@ -16,7 +16,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/health`, `/healthz` | Done | |
 | `/v1/models` | Done | File discovery with kinds. |
 | `/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `progress/{id}`, `delete` | Done | curl downloader with resume, progress, SHA-256 `.READY`. |
-| `/v1/models/find`, `catalog`, `transports` | Done | Local discovery and the catalogue snapshot. |
+| `/v1/models/find`, `catalog`, `transports` | Done | Local discovery and the `/v1/models/catalog` shape the WebUI expects (installed groups + custom URLs). Builtin HF snapshot downloads remain Python-only. |
 | `/v1/models/import` | Done | Multipart local import with a `.READY` manifest and registry entry. |
 | `/v1/models/warm`, `preflight`, `verify` | Done | Warm is honest (process-backed); preflight checks size/fit/MoE budget; verify re-hashes the manifest. |
 | `/v1/catalogue/models`, `categories`, `models/{id}`, `resolve/{local_id}`, `models/{id}/compatibility` | Done | |
