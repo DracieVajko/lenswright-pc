@@ -513,6 +513,7 @@ dependencies = [
  "base64",
  "http-body-util",
  "lw-engine",
+ "lw-moe",
  "serde",
  "serde_json",
  "sha2",

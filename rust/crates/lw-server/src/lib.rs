@@ -123,6 +123,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/runtimes/{id}", get(runtime_one))
         .route("/v1/runtimes/catalog", get(runtime_catalog))
         .route("/v1/text/process", post(text_process))
+        .route("/v1/moe/cache-plan", get(moe_cache_plan))
         .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
@@ -523,6 +524,34 @@ async fn custom_model_progress(
             .map(|p| p.to_json())
             .unwrap_or_else(|| json!({"state": "idle", "percent": 0})),
     )
+}
+
+#[derive(Debug, Deserialize)]
+struct MoePlanQuery {
+    layers: Option<u16>,
+    slots: Option<usize>,
+    expert_mb: Option<usize>,
+}
+
+async fn moe_cache_plan(Query(q): Query<MoePlanQuery>) -> Json<Value> {
+    let config = lw_moe::CacheConfig {
+        layers: q.layers.unwrap_or(40),
+        slots_per_layer: q.slots.unwrap_or(16),
+        expert_bytes: q.expert_mb.unwrap_or(2) * 1024 * 1024,
+    };
+    let resident = config.resident_bytes();
+    let valid = config.validate(8);
+    let available = catalogue::CompatibilityProfile::local().free_ram_gb;
+    Json(json!({
+        "layers": config.layers,
+        "slots_per_layer": config.slots_per_layer,
+        "expert_mb": config.expert_bytes / (1024 * 1024),
+        "resident_mb": resident / (1024 * 1024),
+        "available_ram_gb": available,
+        "fits_available_ram": available <= 0.0 || resident as f64 / (1024.0 * 1024.0 * 1024.0) <= available,
+        "valid": valid.is_ok(),
+        "error": valid.err(),
+    }))
 }
 
 async fn runtimes(State(state): State<AppState>) -> Json<Value> {
