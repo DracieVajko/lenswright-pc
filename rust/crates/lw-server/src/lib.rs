@@ -3,6 +3,7 @@
 //! sidecar; the Python app can keep its WebUI and agents while pointing local
 //! inference here.
 
+pub mod audio;
 pub mod chat;
 pub mod jobs;
 pub mod media;
@@ -75,6 +76,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/les/generate", post(generate_les))
         .route("/v1/chat/completions", post(chat_completions))
+        .route("/v1/audio/voices", get(audio::voices))
+        .route("/v1/audio/speech", post(audio::speech))
+        .route("/v1/audio/transcriptions", post(audio::transcribe))
+        .route("/v1/audio/translations", post(audio::translate))
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/{rid}", get(get_job))
         .route("/v1/jobs/{rid}/cancel", post(cancel_job))
