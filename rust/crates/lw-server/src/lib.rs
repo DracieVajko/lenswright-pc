@@ -122,6 +122,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/install", post(install_custom_model))
         .route("/v1/models/cancel", post(cancel_custom_model))
         .route("/v1/models/status/{id}", get(custom_model_status))
+        .route("/v1/models/add/status/{id}", get(custom_model_status))
         .route("/v1/models/verify/{id}", post(verify_custom_model))
         .route("/v1/models/progress/{id}", get(custom_model_progress))
         .route("/v1/catalogue/models", get(get_catalogue))
@@ -645,20 +646,60 @@ async fn resident_models() -> Json<Value> {
     }))
 }
 
+async fn curl_json(args: &[&str]) -> Result<Value, String> {
+    let output = tokio::process::Command::new("curl")
+        .args(["-sL", "--fail", "--max-time", "30"])
+        .args(args)
+        .output()
+        .await
+        .map_err(|e| format!("cannot start curl: {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
+    }
+    serde_json::from_slice(&output.stdout).map_err(|e| format!("bad JSON from HuggingFace: {e}"))
+}
+
 async fn find_models(
     State(state): State<AppState>,
     Query(q): Query<FindQuery>,
-) -> Json<Value> {
-    let needle = q.q.to_lowercase();
-    let items: Vec<Value> = discover(&state.models_dir)
-        .into_iter()
-        .filter(|m| needle.is_empty() || m.id.to_lowercase().contains(&needle))
-        .take(q.limit.unwrap_or(15).clamp(1, 100))
+) -> Result<Json<Value>, ApiError> {
+    let needle = q.q.trim().to_string();
+    let limit = q.limit.unwrap_or(15).clamp(1, 50).to_string();
+    if needle.is_empty() {
+        let items: Vec<Value> = discover(&state.models_dir)
+            .into_iter()
+            .take(limit.parse().unwrap_or(15))
+            .map(|m| json!({
+                "id": m.id, "kind": m.kind.as_str(), "size_mb": m.size_bytes / 1_000_000,
+            }))
+            .collect();
+        return Ok(Json(json!({"models": items, "count": items.len(), "source": "local"})));
+    }
+    let value = curl_json(&[
+        "--get",
+        "https://huggingface.co/api/models",
+        "--data-urlencode",
+        &format!("search={needle}"),
+        "--data-urlencode",
+        &format!("limit={limit}"),
+    ])
+    .await
+    .map_err(ApiError::Unavailable)?;
+    let rows = value
+        .as_array()
+        .ok_or_else(|| ApiError::Unavailable("HuggingFace returned an unexpected response".into()))?;
+    let models: Vec<Value> = rows
+        .iter()
         .map(|m| json!({
-            "id": m.id, "kind": m.kind.as_str(), "size_mb": m.size_bytes / 1_000_000,
+            "id": m["id"],
+            "pipeline_tag": m["pipeline_tag"],
+            "library": m["library_name"],
+            "downloads": m["downloads"],
+            "likes": m["likes"],
+            "gated": m["gated"],
         }))
         .collect();
-    Json(json!({"data": items, "count": items.len()}))
+    Ok(Json(json!({"models": models, "count": models.len(), "source": "huggingface"})))
 }
 
 async fn models_catalog(State(state): State<AppState>) -> Json<Value> {
@@ -670,6 +711,10 @@ async fn models_catalog(State(state): State<AppState>) -> Json<Value> {
 
 async fn model_transports() -> Json<Value> {
     Json(json!({
+        "http": {"available": true, "detail": "curl with resume and retries"},
+        "xet": {"available": false, "reason": "Xet needs the HuggingFace client; direct URLs use HTTP"},
+        "auto_resolves_to": "https",
+        "partials_resumable": true,
         "transports": [
             {"id": "https", "label": "Direct URL (https)"},
             {"id": "local_import", "label": "Import a file from this PC"},
@@ -808,11 +853,13 @@ struct AddModelBody {
     url: String,
     #[serde(default)]
     label: String,
+    #[serde(default)]
+    repo_id: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct IdBody {
-    #[serde(default)]
+    #[serde(default, alias = "name")]
     id: String,
 }
 
@@ -821,15 +868,92 @@ async fn list_custom_models(State(state): State<AppState>) -> Json<Value> {
     Json(json!({"models": items, "count": items.len()}))
 }
 
+fn valid_repo_id(repo: &str) -> bool {
+    let parts: Vec<&str> = repo.split('/').collect();
+    parts.len() == 2
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && !p.contains("..")
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+        })
+}
+
 async fn add_custom_model(
     State(state): State<AppState>,
     Json(body): Json<AddModelBody>,
 ) -> Result<Json<Value>, ApiError> {
-    state
+    if !body.url.trim().is_empty() {
+        return state
+            .model_manager
+            .add(&body.name, &body.kind, &body.url, &body.label)
+            .map(Json)
+            .map_err(ApiError::BadRequest);
+    }
+    let repo = body.repo_id.trim();
+    if repo.is_empty() {
+        return Err(ApiError::BadRequest("url or repo_id is required".into()));
+    }
+    if !valid_repo_id(repo) {
+        return Err(ApiError::BadRequest(format!("invalid repo_id: {repo}")));
+    }
+    let info = curl_json(&[&format!(
+        "https://huggingface.co/api/models/{}",
+        models::encode_repo_path(repo)
+    )])
+    .await
+    .map_err(ApiError::Unavailable)?;
+    let files: Vec<String> = info["siblings"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row["rfilename"].as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    if files.is_empty() {
+        return Err(ApiError::BadRequest(format!(
+            "HuggingFace returned no files for {repo} (gated or missing)"
+        )));
+    }
+    let file = models::pick_repo_file(&files).map_err(ApiError::BadRequest)?;
+    let url = format!(
+        "https://huggingface.co/{}/resolve/main/{}",
+        models::encode_repo_path(repo),
+        models::encode_repo_path(&file)
+    );
+    let name = if body.name.trim().is_empty() {
+        repo.rsplit('/').next().unwrap_or(repo).to_string()
+    } else {
+        body.name.trim().to_string()
+    };
+    let kind = if !body.kind.trim().is_empty() {
+        body.kind.trim()
+    } else {
+        match info["pipeline_tag"].as_str().unwrap_or("") {
+            "text-to-image" | "image-to-image" | "unconditional-image-generation" => "image",
+            "automatic-speech-recognition" | "audio-classification" => "audio",
+            "image-text-to-text" => "vlm",
+            _ => "custom",
+        }
+    };
+    let entry = state
         .model_manager
-        .add(&body.name, &body.kind, &body.url, &body.label)
-        .map(Json)
-        .map_err(ApiError::BadRequest)
+        .add(&name, kind, &url, &body.label)
+        .map_err(ApiError::BadRequest)?;
+    let id = entry["id"].as_str().unwrap_or("").to_string();
+    let state_value = state
+        .model_manager
+        .start_download(&id)
+        .map_err(ApiError::BadRequest)?;
+    Ok(Json(json!({
+        "id": id,
+        "name": name,
+        "repo_id": repo,
+        "file": file,
+        "url": url,
+        "state": state_value["state"],
+    })))
 }
 
 async fn delete_custom_model(

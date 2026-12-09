@@ -15,8 +15,8 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/`, `/webui` | Done | Serves the existing `pc/webui_unified.html`. |
 | `/health`, `/healthz` | Done | |
 | `/v1/models` | Done | File discovery with kinds. |
-| `/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `progress/{id}`, `delete` | Done | curl downloader with resume, progress, SHA-256 `.READY`. |
-| `/v1/models`, `find`, `catalog`, `transports` | Done | One row per installed group or custom URL, with kind, size, fit and install state; `/v1/models/catalog` returns `{models, kinds}`. Builtin HF snapshot downloads remain Python-only. |
+| `/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `add/status/{id}`, `progress/{id}`, `delete`, `uninstall` | Done | Direct-URL downloads and single-file HF repo resolution (sharded/multi-file repos are refused with a reason); curl resume, progress, SHA-256 `.READY`, guarded uninstall. |
+| `/v1/models`, `find`, `catalog`, `transports` | Done | One row per installed group or custom URL with kind, size, GGUF quant/context, fit and install state; `/find` searches HuggingFace; `/catalog` returns `{models, kinds}`; `/transports` reports HTTP/Xet honestly. Builtin multi-file HF snapshots remain Python-only. |
 | `/v1/models/import` | Done | Multipart local import with a `.READY` manifest and registry entry. |
 | `/v1/models/warm`, `preflight`, `verify` | Done | Warm is honest (process-backed); preflight checks size/fit/MoE budget; verify re-hashes the manifest. |
 | `/v1/catalogue/models`, `categories`, `models/{id}`, `resolve/{local_id}`, `models/{id}/compatibility` | Done | |
