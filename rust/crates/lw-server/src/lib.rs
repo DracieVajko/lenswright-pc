@@ -11,6 +11,7 @@ pub mod jobs;
 pub mod media;
 pub mod outputs;
 pub mod settings;
+pub mod tasks;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -42,6 +43,7 @@ pub struct AppState {
     pub ffprobe: PathBuf,
     pub outputs: OutputStore,
     pub jobs: JobRegistry,
+    pub task_registry: tasks::TaskRegistry,
     pub secrets: SecretsStore,
     pub timeout: Duration,
 }
@@ -64,6 +66,11 @@ impl AppState {
                 .unwrap_or_else(|| PathBuf::from("ffprobe")),
             outputs: OutputStore::new(data_dir.join("outputs")),
             jobs: JobRegistry::with_file(data_dir.join("jobs.jsonl")),
+            task_registry: tasks::TaskRegistry::new(
+                std::env::var_os("LW_TASKS_FILE")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("tasks.json")),
+            ),
             secrets: SecretsStore::new(data_dir.join("secrets.json")),
             data_dir,
             timeout: Duration::from_secs(lw_engine::DEFAULT_TIMEOUT_SECS),
@@ -111,6 +118,12 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/ffmpeg/compress", post(media::compress))
         .route("/v1/ffmpeg/info", post(media::info))
         .route("/v1/ffmpeg/run", post(media::raw))
+        .route("/v1/tasks", get(tasks::list).post(tasks::create))
+        .route(
+            "/v1/tasks/{task_id}",
+            axum::routing::put(tasks::update).delete(tasks::delete),
+        )
+        .route("/v1/tasks/{task_id}/run", post(tasks::run_now))
         .route("/v1/outputs", get(list_outputs))
         .route("/v1/outputs/open", post(open_output))
         .route("/v1/outputs/{*rel}", get(get_output).delete(delete_output))
