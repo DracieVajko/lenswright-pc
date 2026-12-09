@@ -11,6 +11,7 @@ pub mod image_ops;
 pub mod jobs;
 pub mod management;
 pub mod registry;
+pub mod runtime_packages;
 pub mod media;
 pub mod models;
 pub mod outputs;
@@ -126,6 +127,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/runtimes", get(runtimes))
         .route("/v1/runtimes/{id}", get(runtime_one))
         .route("/v1/runtimes/catalog", get(runtime_catalog))
+        .route("/v1/runtime-packages", get(runtime_packages_list))
+        .route("/v1/runtime-packages/{runtime_id}/install", post(runtime_package_install))
+        .route("/v1/runtime-packages/{runtime_id}", axum::routing::delete(runtime_package_delete))
         .route("/v1/text/process", post(text_process))
         .route("/v1/moe/cache-plan", get(moe_cache_plan))
         .route("/v1/context/estimate", get(context_estimate))
@@ -733,6 +737,36 @@ async fn runtimes(State(state): State<AppState>) -> Json<Value> {
     }
     paths.sort();
     Json(registry::inventory(&paths))
+}
+
+fn packages_dir(state: &AppState) -> PathBuf {
+    state.data_dir.join("runtime-packages")
+}
+
+async fn runtime_packages_list(State(state): State<AppState>) -> Json<Value> {
+    let items = runtime_packages::installed(&packages_dir(&state));
+    Json(json!({"packages": items, "count": items.len()}))
+}
+
+async fn runtime_package_install(
+    State(state): State<AppState>,
+    AxumPath(runtime_id): AxumPath<String>,
+    Json(artifact): Json<runtime_packages::Artifact>,
+) -> Result<Json<Value>, ApiError> {
+    runtime_packages::install(&packages_dir(&state), &runtime_id, &artifact)
+        .await
+        .map(Json)
+        .map_err(ApiError::BadRequest)
+}
+
+async fn runtime_package_delete(
+    State(state): State<AppState>,
+    AxumPath(runtime_id): AxumPath<String>,
+) -> Json<Value> {
+    Json(json!({
+        "runtime_id": runtime_id,
+        "removed": runtime_packages::delete(&packages_dir(&state), &runtime_id),
+    }))
 }
 
 async fn runtime_catalog() -> Json<Value> {
