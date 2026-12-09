@@ -40,7 +40,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/jobs`, `/{rid}`, `/{rid}/cancel` | Done | |
 | `/v1/outputs`, `/{rel}`, `/open` | Done | Traversal-safe. |
 | `/v1/settings`, `/v1/settings/secrets` | Done | Redacted, 0600 on Unix. |
-| `/v1/batch`, `/{bid}`, `/{bid}/cancel` | Todo | |
+| `/v1/batch`, `/{bid}`, `/{bid}/cancel` | Partial | Image and upscale jobs run; other job types return an explicit per-job error. |
 | `/v1/live/sessions[...]` | Todo | |
 | `/v1/videos/upscale`, `/v1/upscale/vendors` | Todo | Needs frame extraction + NCNN upscaler. |
 | `/v1/text/process` | Done | Runs the local LES engine; 503 when no engine/model is installed. |
