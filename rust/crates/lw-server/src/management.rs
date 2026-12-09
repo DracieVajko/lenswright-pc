@@ -226,6 +226,35 @@ pub fn diagnostics() -> Value {
     json!({"diagnostics": evidence, "sensitive": false})
 }
 
+pub fn upscale_vendors() -> Value {
+    let has = |name: &str| {
+        std::process::Command::new(name)
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    let mut vendors = Vec::new();
+    if has("nvidia-smi") {
+        vendors.push(json!({"id": "nvidia", "label": "NVIDIA RTX VSR", "available": true}));
+    }
+    if has("rocm-smi") {
+        vendors.push(json!({"id": "amd", "label": "AMD FSR", "available": true}));
+    }
+    vendors.push(json!({"id": "realesrgan", "label": "Real-ESRGAN (portable)", "available": true}));
+    json!({
+        "vendors": vendors,
+        "best": "realesrgan",
+        "note": "vendor upscalers are optional; Real-ESRGAN is the portable path",
+    })
+}
+
+pub async fn upscale_vendors_route() -> Json<Value> {
+    Json(upscale_vendors())
+}
+
 pub async fn studios_route() -> Json<Value> {
     Json(studios())
 }
@@ -260,6 +289,17 @@ mod tests {
             thermal: 0,
             runtimes: Default::default(),
         }
+    }
+
+    #[test]
+    fn vendors_always_include_the_portable_path() {
+        let value = upscale_vendors();
+        assert!(value["vendors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["id"] == "realesrgan"));
+        assert_eq!(value["best"], "realesrgan");
     }
 
     #[test]

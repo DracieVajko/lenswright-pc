@@ -302,6 +302,23 @@ pub fn extract_audio_args(input: &Path, output: &Path, format: &str) -> Vec<Stri
     args
 }
 
+/// Portable, non-AI video scale (Lanczos). The AI frame upscalers remain a
+/// separate engine; this keeps the endpoint useful without one.
+pub fn video_scale_args(input: &Path, output: &Path, scale: u32) -> Vec<String> {
+    let scale = scale.clamp(1, 4);
+    let mut args = base();
+    args.extend([
+        "-i".into(), input.display().to_string(),
+        "-vf".into(), format!("scale=iw*{scale}:ih*{scale}:flags=lanczos"),
+        "-c:v".into(), "libx264".into(),
+        "-crf".into(), "20".into(),
+        "-preset".into(), "medium".into(),
+        "-c:a".into(), "copy".into(),
+        output.display().to_string(),
+    ]);
+    args
+}
+
 pub fn trim_args(input: &Path, output: &Path, start: f64, end: f64) -> Vec<String> {
     let mut args = base();
     args.extend([
@@ -420,6 +437,16 @@ mod tests {
         let mp3 = extract_audio_args(Path::new("v.mp4"), Path::new("a.mp3"), "mp3");
         assert!(mp3.windows(2).any(|w| w[0] == "-c:a" && w[1] == "libmp3lame"));
         assert!(mp3.iter().any(|a| a == "-vn"));
+    }
+
+    #[test]
+    fn video_scale_is_bounded_and_uses_lanczos() {
+        let args = video_scale_args(Path::new("in.mp4"), Path::new("out.mp4"), 2);
+        assert!(args.windows(2).any(|w| w[0] == "-vf"
+            && w[1] == "scale=iw*2:ih*2:flags=lanczos"));
+        let clamped = video_scale_args(Path::new("in.mp4"), Path::new("out.mp4"), 99);
+        assert!(clamped.windows(2).any(|w| w[0] == "-vf"
+            && w[1] == "scale=iw*4:ih*4:flags=lanczos"));
     }
 
     #[test]

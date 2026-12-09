@@ -36,18 +36,24 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/chat/completions` | Done | OpenAI shape; SSE single chunk. |
 | `/v1/audio/voices`, `speech`, `transcriptions`, `translations` | Done | Device voice; whisper.cpp via `LW_WHISPER_CLI`. |
 | `/v1/ffmpeg/*` (9 routes) | Done | Ported presets and commands; real WAV→MP3 verified. |
-| `/v1/documents/extract` | Partial | txt/md/csv/docx Done; PDF/image need OCR. |
+| `/v1/documents/extract` | Partial | txt/md/csv/docx and text-layer PDF Done; scanned PDF/image need OCR. |
 | `/v1/tasks` (CRUD + run) | Done | Interval/daily/hourly/manual, JSONL. |
 | `/v1/jobs`, `/{rid}`, `/{rid}/cancel` | Done | |
 | `/v1/outputs`, `/{rel}`, `/open` | Done | Traversal-safe. |
 | `/v1/settings`, `/v1/settings/secrets` | Done | Redacted, 0600 on Unix. |
 | `/v1/batch`, `/{bid}`, `/{bid}/cancel` | Partial | Image and upscale jobs run; other job types return an explicit per-job error. |
 | `/v1/live/sessions[...]` | Done | Create/append/close/status with per-source text files, timestamped lines and duplicate `item_id` suppression. |
-| `/v1/videos/upscale`, `/v1/upscale/vendors` | Todo | Needs frame extraction + NCNN upscaler. |
+| `/v1/videos/upscale` | Partial | ffmpeg Lanczos scale works; AI frame upscalers (Real-ESRGAN) are not ported. |
+| `/v1/upscale/vendors` | Done | Detects NVIDIA/AMD tooling and always lists the portable Real-ESRGAN path. |
 | `/v1/text/process` | Done | Runs the local LES engine; 503 when no engine/model is installed. |
 | `/v1/update/check`, `/v1/update/apply` | Partial | Check answers honestly; apply returns 501. |
 | `/v1/cleanup` | Done | Removes only `lw-*` temp files; dry-run by default. |
-| `/v1/realtime` WebSocket | Todo | |
+| `/v1/realtime` WebSocket | Todo | Needs the streaming audio protocol and a VAD/whisper loop. |
+
+Engine note: `sd.cpp`, `llama.cpp-omni`, `whisper.cpp` and FFmpeg are still
+native child processes. Their argument builders, lifecycle, parsing and API are
+in Rust; rewriting the kernels themselves is the open long-term engine work and
+is not claimed done.
 
 The Python app (WebUI, agents, provider plumbing) is unchanged and can point at
 the Rust server for the routes above. Replacing it entirely is the remaining

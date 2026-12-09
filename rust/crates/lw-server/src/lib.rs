@@ -127,6 +127,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/catalogue/models/{model_id}/compatibility", post(compatibility))
         .route("/v1/device/profile", get(device_profile_route))
         .route("/v1/studios", get(management::studios_route))
+        .route("/v1/upscale/vendors", get(management::upscale_vendors_route))
         .route("/v1/studios/{id}", get(studio_one))
         .route("/v1/studios/recommend", post(management::recommend_route))
         .route("/v1/doctor", get(management::doctor_route))
@@ -184,6 +185,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/ffmpeg/compress", post(media::compress))
         .route("/v1/ffmpeg/info", post(media::info))
         .route("/v1/ffmpeg/run", post(media::raw))
+        .route("/v1/videos/upscale", post(media::video_upscale))
         .route("/v1/documents/extract", post(documents::document_extract))
         .route("/v1/tasks", get(tasks::list).post(tasks::create))
         .route(

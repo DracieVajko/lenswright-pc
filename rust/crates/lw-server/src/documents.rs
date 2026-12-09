@@ -102,6 +102,10 @@ fn unescape_xml(raw: &str) -> String {
         .replace("&apos;", "'")
 }
 
+pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
+    pdf_extract::extract_text_from_mem(bytes).map_err(|e| format!("pdf: {e}"))
+}
+
 pub fn extract_text_or_docx(bytes: &[u8], filename: &str) -> (String, &'static str) {
     let suffix = PathBuf::from(filename)
         .extension()
@@ -119,17 +123,28 @@ pub async fn document_extract(
     mp: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
-    let (text, method) = extract_text_or_docx(&up.file, &up.filename);
-    // PDFs and images need a PDF parser / OCR engine; report honestly rather
-    // than returning binary garbage as if it were extracted text.
     let suffix = PathBuf::from(&up.filename)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if ["pdf", "jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"].contains(&suffix.as_str()) {
+    let (text, method) = if suffix == "pdf" {
+        match extract_pdf(&up.file) {
+            Ok(text) => (text, "pdf-text"),
+            Err(error) => {
+                return Err(ApiError::BadRequest(format!(
+                    "no text extracted: {error}; a scanned PDF needs an OCR engine"
+                )))
+            }
+        }
+    } else {
+        extract_text_or_docx(&up.file, &up.filename)
+    };
+    // Images need the OCR engine; report honestly rather than returning
+    // binary garbage as if it were extracted text.
+    if ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"].contains(&suffix.as_str()) {
         return Err(ApiError::Unavailable(format!(
-            "{suffix} extraction needs an OCR engine; use /v1/les/generate with an image-capable model"
+            "{suffix} extraction needs an OCR engine; use /v1/images/ocr"
         )));
     }
     if text.trim().is_empty() {
@@ -190,6 +205,12 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(extract_docx(&bytes), "Zip works");
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn invalid_pdf_is_an_error_not_garbage() {
+        let error = extract_pdf(b"not a pdf").unwrap_err();
+        assert!(error.starts_with("pdf:"));
     }
 
     #[test]

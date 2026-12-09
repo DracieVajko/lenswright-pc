@@ -254,6 +254,31 @@ pub async fn extract_audio(
     Ok(Json(out))
 }
 
+pub async fn video_upscale(
+    State(state): State<AppState>,
+    mp: Multipart,
+) -> Result<Json<Value>, ApiError> {
+    let up = read_upload(mp).await?;
+    let scale = up
+        .field("scale", "2")
+        .parse::<u32>()
+        .map_err(|_| ApiError::BadRequest("bad scale".into()))?
+        .clamp(1, 4);
+    let mut out = run_transform(&state, &up, ".mp4", |input, output| {
+        Ok(ffmpeg::video_scale_args(input, output, scale))
+    })
+    .await?;
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("engine".into(), json!("ffmpeg-lanczos"));
+        obj.insert("scale".into(), json!(scale));
+        obj.insert(
+            "note".into(),
+            json!("non-AI Lanczos scale; AI frame upscalers are a separate engine"),
+        );
+    }
+    Ok(Json(out))
+}
+
 pub async fn trim(
     State(state): State<AppState>,
     mp: Multipart,
