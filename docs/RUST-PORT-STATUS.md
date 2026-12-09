@@ -23,7 +23,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/doctor`, `/v1/diagnostics/preview` | Done | Read-only, evidence kept. |
 | `/v1/studios`, `/{id}`, `/recommend` | Done | |
 | `/v1/runtimes`, `/{id}`, `/catalog` | Done | |
-| `/v1/runtime-packages[...]` | Todo | Package install/delete is not ported. |
+| `/v1/runtime-packages[...]` | Done | Staged install with HTTPS/SHA-256/size verification and atomic move; list and delete. |
 | `/v1/benchmarks` (GET/POST) | Done | Append-only, cannot self-declare validated. |
 | `/v1/images/generations` | Done | sd.cpp. |
 | `/v1/images/edits`, `inpaint`, `outpaint`, `harmonize`, `restore`, `upscale`, `colorize` | Done | sd.cpp `-i`/`--mask`/`--strength`. |
