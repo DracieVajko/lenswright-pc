@@ -92,7 +92,7 @@ refused with a reason instead of downloading one unusable shard.
 
 ## Verified
 
-- `cargo test` in WSL: 115 tests, 0 failures (77 server, 29 engine, 6 lw-moe,
+- `cargo test` in WSL: 116 tests, 0 failures (78 server, 29 engine, 6 lw-moe,
   3 lw-gguf).
 - Server tests exercise image, LES and FFmpeg routes against fake engine
   scripts: argument passing, base64 output, multipart parsing and log parsing.
