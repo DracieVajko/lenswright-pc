@@ -98,6 +98,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/update/check", get(update_check))
         .route("/v1/update/apply", post(update_apply))
         .route("/v1/models", get(list_models))
+        .route("/v1/models/resident", get(resident_models))
         .route("/v1/models/find", get(find_models))
         .route("/v1/models/catalog", get(models_catalog))
         .route("/v1/models/transports", get(model_transports))
@@ -351,6 +352,16 @@ struct FindQuery {
     #[serde(default)]
     q: String,
     limit: Option<usize>,
+}
+
+async fn resident_models() -> Json<Value> {
+    // Every engine on PC runs as a short-lived child process, so nothing stays
+    // loaded between requests. The Android app does keep engines resident and
+    // has its own release path.
+    Json(json!({
+        "resident": [],
+        "note": "engines run as short-lived child processes; nothing stays loaded between requests",
+    }))
 }
 
 async fn find_models(
