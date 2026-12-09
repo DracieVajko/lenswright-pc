@@ -28,7 +28,8 @@ the Python WebUI or the agent/tool layer yet.
   catalogue/compatibility surface (`/v1/catalogue/models`, `categories`,
   `resolve/{local_id}`, `models/{id}/compatibility`, `/v1/device/profile`),
   and scheduled tasks (`/v1/tasks`, `/{id}`, `/{id}/run`) with interval/daily/
-  hourly/manual schedules and folder/save/delete steps.
+  hourly/manual schedules and folder/save/delete steps. `/` and `/webui`
+  serve the existing `pc/webui_unified.html`, so no second UI is introduced.
 - `lw-cli`: `lw serve` and `lw models`.
 - `lw-moe`: the lossless disk-streamed MoE expert cache (same crate as the
   Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually
@@ -74,7 +75,7 @@ curl -X POST localhost:8102/v1/images/generations -H 'Content-Type: application/
 
 ## Verified
 
-- `cargo test` in WSL: 73 tests, 0 failures (28 engine, 39 server, 6 lw-moe).
+- `cargo test` in WSL: 77 tests, 0 failures (28 engine, 43 server, 6 lw-moe).
 - The server tests include end-to-end runs of the image, LES and FFmpeg routes
   against fake engine scripts, so argument passing, base64 output, multipart
   parsing and log parsing are exercised.

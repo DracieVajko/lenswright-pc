@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod catalogue;
 pub mod chat;
+pub mod documents;
 pub mod image_ops;
 pub mod jobs;
 pub mod media;
@@ -80,6 +81,8 @@ impl AppState {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
+        .route("/", get(webui))
+        .route("/webui", get(webui))
         .route("/healthz", get(healthz))
         .route("/v1/models", get(list_models))
         .route("/v1/catalogue/models", get(get_catalogue))
@@ -118,6 +121,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/ffmpeg/compress", post(media::compress))
         .route("/v1/ffmpeg/info", post(media::info))
         .route("/v1/ffmpeg/run", post(media::raw))
+        .route("/v1/documents/extract", post(documents::document_extract))
         .route("/v1/tasks", get(tasks::list).post(tasks::create))
         .route(
             "/v1/tasks/{task_id}",
@@ -236,6 +240,18 @@ pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Resul
         })
         .await?;
     Ok(())
+}
+
+async fn webui() -> Response {
+    let html = include_str!("../../../../pc/webui_unified.html");
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        html,
+    )
+        .into_response()
 }
 
 async fn healthz() -> Json<Value> {
