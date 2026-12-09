@@ -12,6 +12,7 @@ pub mod jobs;
 pub mod management;
 pub mod registry;
 pub mod media;
+pub mod models;
 pub mod outputs;
 pub mod settings;
 pub mod tasks;
@@ -46,6 +47,7 @@ pub struct AppState {
     pub ffprobe: PathBuf,
     pub outputs: OutputStore,
     pub jobs: JobRegistry,
+    pub model_manager: std::sync::Arc<models::ModelManager>,
     pub task_registry: tasks::TaskRegistry,
     pub secrets: SecretsStore,
     pub timeout: Duration,
@@ -53,11 +55,12 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(models_dir: impl Into<PathBuf>) -> Self {
+        let models_root: PathBuf = models_dir.into();
         let data_dir = std::env::var_os("LW_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("data"));
         Self {
-            models_dir: models_dir.into(),
+            models_dir: models_root.clone(),
             sd_cli: std::env::var_os("LW_SD_CLI").map(PathBuf::from),
             les_cli: std::env::var_os("LW_LES_CLI").map(PathBuf::from),
             whisper_cli: std::env::var_os("LW_WHISPER_CLI").map(PathBuf::from),
@@ -69,6 +72,10 @@ impl AppState {
                 .unwrap_or_else(|| PathBuf::from("ffprobe")),
             outputs: OutputStore::new(data_dir.join("outputs")),
             jobs: JobRegistry::with_file(data_dir.join("jobs.jsonl")),
+            model_manager: std::sync::Arc::new(models::ModelManager::new(
+                models_root.clone(),
+                data_dir.join("custom_models.json"),
+            )),
             task_registry: tasks::TaskRegistry::new(
                 std::env::var_os("LW_TASKS_FILE")
                     .map(PathBuf::from)
@@ -87,6 +94,13 @@ pub fn router(state: AppState) -> Router {
         .route("/webui", get(webui))
         .route("/healthz", get(healthz))
         .route("/v1/models", get(list_models))
+        .route("/v1/models/custom", get(list_custom_models))
+        .route("/v1/models/add", post(add_custom_model))
+        .route("/v1/models/delete", post(delete_custom_model))
+        .route("/v1/models/install", post(install_custom_model))
+        .route("/v1/models/cancel", post(cancel_custom_model))
+        .route("/v1/models/status/{id}", get(custom_model_status))
+        .route("/v1/models/progress/{id}", get(custom_model_progress))
         .route("/v1/catalogue/models", get(get_catalogue))
         .route("/v1/catalogue/categories", get(get_categories))
         .route("/v1/catalogue/resolve/{local_id}", get(resolve_catalogue))
@@ -265,6 +279,86 @@ async fn webui() -> Response {
 
 async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok", "engine": "lw-server"}))
+}
+
+#[derive(Debug, Deserialize)]
+struct AddModelBody {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    label: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct IdBody {
+    #[serde(default)]
+    id: String,
+}
+
+async fn list_custom_models(State(state): State<AppState>) -> Json<Value> {
+    let items = state.model_manager.list_custom();
+    Json(json!({"models": items, "count": items.len()}))
+}
+
+async fn add_custom_model(
+    State(state): State<AppState>,
+    Json(body): Json<AddModelBody>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .model_manager
+        .add(&body.name, &body.kind, &body.url, &body.label)
+        .map(Json)
+        .map_err(ApiError::BadRequest)
+}
+
+async fn delete_custom_model(
+    State(state): State<AppState>,
+    Json(body): Json<IdBody>,
+) -> Json<Value> {
+    let removed = state.model_manager.remove(&body.id);
+    Json(json!({"id": body.id, "removed": removed}))
+}
+
+async fn install_custom_model(
+    State(state): State<AppState>,
+    Json(body): Json<IdBody>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .model_manager
+        .start_download(&body.id)
+        .map(Json)
+        .map_err(ApiError::BadRequest)
+}
+
+async fn cancel_custom_model(
+    State(state): State<AppState>,
+    Json(body): Json<IdBody>,
+) -> Json<Value> {
+    Json(json!({"id": body.id, "cancelled": state.model_manager.cancel(&body.id)}))
+}
+
+async fn custom_model_status(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Json<Value> {
+    Json(state.model_manager.status(&id))
+}
+
+async fn custom_model_progress(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Json<Value> {
+    Json(
+        state
+            .model_manager
+            .progress(&id)
+            .map(|p| p.to_json())
+            .unwrap_or_else(|| json!({"state": "idle", "percent": 0})),
+    )
 }
 
 async fn runtimes(State(state): State<AppState>) -> Json<Value> {

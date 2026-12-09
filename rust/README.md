@@ -34,7 +34,9 @@ the Python WebUI or the agent/tool layer yet.
   `/v1/diagnostics/preview` are read-only and keep "unknown" as unknown.
   `/v1/runtimes`, `/v1/runtimes/catalog` and `/v1/benchmarks` keep the same
   evidence rules: manifests are validated without loading engines, and
-  benchmark records never self-declare validated.
+  benchmark records never self-declare validated. Custom models can be listed, added,
+  installed (resumable curl download with progress), cancelled, inspected and removed
+  (`/v1/models/custom`, `add`, `install`, `cancel`, `status/{id}`, `progress/{id}`, `delete`).
 - `lw-cli`: `lw serve` and `lw models`.
 - `lw-moe`: the lossless disk-streamed MoE expert cache (same crate as the
   Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually
@@ -80,7 +82,7 @@ curl -X POST localhost:8102/v1/images/generations -H 'Content-Type: application/
 
 ## Verified
 
-- `cargo test` in WSL: 85 tests, 0 failures (28 engine, 51 server, 6 lw-moe).
+- `cargo test` in WSL: 89 tests, 0 failures (28 engine, 55 server, 6 lw-moe).
 - The server tests include end-to-end runs of the image, LES and FFmpeg routes
   against fake engine scripts, so argument passing, base64 output, multipart
   parsing and log parsing are exercised.
