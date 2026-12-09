@@ -1,0 +1,72 @@
+# Lenswright PC Rust core
+
+This is the Rust side of Lenswright PC, described in
+`docs/RUST-ENGINE-PLAN.md`. It is the inference and API core, not a rewrite of
+the Python WebUI or the agent/tool layer yet.
+
+## What works today
+
+- `lw-engine`: model discovery (GGUF/ONNX/safetensors/NCNN/...), LES model +
+  mmproj pairing (chat projector preferred over the OCR 4x one), command
+  builders for `sd-cli` and `llama-mtmd-cli`, process runner with timeout, and
+  output parsing (assistant-only text, think-block removal, decode tok/s).
+- `lw-server`: an Axum server with `GET /healthz`, `GET /v1/models`,
+  `POST /v1/images/generations` (stable-diffusion.cpp) and
+  `POST /v1/les/generate` (llama.cpp-omni / LES).
+- `lw-cli`: `lw serve` and `lw models`.
+- `lw-moe`: the lossless disk-streamed MoE expert cache (same crate as the
+  Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually
+  until a shared workspace exists).
+
+The engines stay as child processes (`sd-cli`, `llama-mtmd-cli`, FFmpeg), the
+same isolation rule as on Android.
+
+## Build and test
+
+Rust is installed on the PC, but linking a Windows binary needs MSVC Build
+Tools. In WSL (Ubuntu) it builds with gcc:
+
+```bash
+cd rust
+cargo test
+cargo build --release
+```
+
+## Run
+
+```bash
+# Linux/macOS (or WSL)
+./target/release/lw serve --bind 127.0.0.1:8102 --models /path/to/models \
+  --sd-cli /path/to/sd-cli --les-cli /path/to/llama-mtmd-cli
+
+# list models
+./target/release/lw models --models /path/to/models
+```
+
+Then:
+
+```bash
+curl localhost:8102/healthz
+curl localhost:8102/v1/models
+curl -X POST localhost:8102/v1/les/generate -H 'Content-Type: application/json' \
+  -d '{"prompt":"Say hello.","max_tokens":64}'
+curl -X POST localhost:8102/v1/images/generations -H 'Content-Type: application/json' \
+  -d '{"prompt":"a red cube","size":"512x512"}'
+```
+
+`LW_SD_CLI` and `LW_LES_CLI` can replace the CLI flags.
+
+## Verified
+
+- `cargo test` in WSL: 28 tests, 0 failures (16 engine, 6 server, 6 lw-moe).
+- The server tests include end-to-end runs of both routes against fake engine
+  scripts, so argument passing, base64 output and log parsing are exercised.
+
+## Not done yet
+
+- Native llama.cpp binding (the Rust server shells out for now).
+- The Python server/WebUI and agents are unchanged; they can call this
+  sidecar but have not been switched over.
+- Windows binary needs MSVC Build Tools (or the GNU toolchain).
+- A real LES run on this PC was skipped because another 16 GB `llama-server`
+  was resident; the phone remains the first real LES target.

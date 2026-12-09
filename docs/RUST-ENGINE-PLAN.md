@@ -168,6 +168,21 @@ policy in Rust without copying its Zig code.
 Start with CPU + Vulkan. CUDA/Metal can come from candle on PC; do not write
 three kernel sets before the scheduler works.
 
+## Phase 1 status (2026-12-09)
+
+The first Rust slice now exists in `rust/`:
+
+| Crate | State |
+|---|---|
+| `lw-moe` | Expert index, per-layer slot bank, LRU, prefetch (6 tests) |
+| `lw-engine` | Model discovery, LES model/mmproj pairing, sd/les argument builders, timed process runner, output parsing (16 tests) |
+| `lw-server` | Axum `lw-server`: `/healthz`, `/v1/models`, `/v1/images/generations`, `/v1/les/generate` (6 tests, incl. fake-engine end-to-end) |
+| `lw-cli` | `lw serve`, `lw models` |
+
+`cargo test` in WSL: **28 tests, 0 failures**. `cargo build --release` works in
+WSL; a Windows binary still needs MSVC Build Tools. The Python app is untouched
+and can call the sidecar.
+
 ## Migration order (small, reversible steps)
 
 1. **PC sidecar, no UI change.** `lw-cli` loads a GGUF Qwen3.5/Qwythos model,

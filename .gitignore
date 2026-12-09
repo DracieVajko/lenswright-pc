@@ -33,3 +33,6 @@ settings.local.json
 .mypy_cache/
 .ruff_cache/
 __pycache__/
+
+# Rust build outputs
+rust/target/
