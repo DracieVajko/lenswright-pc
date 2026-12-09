@@ -1,0 +1,15 @@
+[package]
+name = "lw-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lw"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+lw-server = { path = "../lw-server" }
+tokio.workspace = true

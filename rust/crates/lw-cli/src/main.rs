@@ -1,0 +1,63 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use clap::{Parser, Subcommand};
+use lw_server::AppState;
+
+/// Lenswright PC Rust engine.
+#[derive(Parser, Debug)]
+#[command(version, about = "Lenswright inference sidecar (Rust)")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Serve the OpenAI-compatible API.
+    Serve {
+        /// Address to bind, e.g. 127.0.0.1:8102.
+        #[arg(long, default_value = "127.0.0.1:8102")]
+        bind: SocketAddr,
+        /// Models root (GGUF/ONNX checkpoints).
+        #[arg(long, default_value = "models")]
+        models: PathBuf,
+        /// stable-diffusion.cpp binary (sd-cli).
+        #[arg(long)]
+        sd_cli: Option<PathBuf>,
+        /// llama.cpp-omni binary (llama-mtmd-cli).
+        #[arg(long)]
+        les_cli: Option<PathBuf>,
+    },
+    /// List the models under a root.
+    Models {
+        #[arg(long, default_value = "models")]
+        models: PathBuf,
+    },
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    match cli.command {
+        Command::Serve {
+            bind,
+            models,
+            sd_cli,
+            les_cli,
+        } => {
+            let mut state = AppState::new(models);
+            if sd_cli.is_some() {
+                state.sd_cli = sd_cli;
+            }
+            if les_cli.is_some() {
+                state.les_cli = les_cli;
+            }
+            lw_server::serve(state, bind).await
+        }
+        Command::Models { models } => {
+            println!("{}", lw_server::models_json(&models));
+            Ok(())
+        }
+    }
+}

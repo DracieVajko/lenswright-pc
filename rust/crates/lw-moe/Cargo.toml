@@ -1,0 +1,10 @@
+[package]
+name = "lw-moe"
+version = "0.1.0"
+edition = "2021"
+description = "Lossless disk-streamed MoE expert cache for Lenswright (LES prototype)"
+license = "MIT"
+
+[lib]
+name = "lw_moe"
+path = "src/lib.rs"
