@@ -48,7 +48,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/text/process` | Done | Runs the local LES engine; 503 when no engine/model is installed. |
 | `/v1/update/check`, `/v1/update/apply` | Partial | Check answers honestly; apply returns 501. |
 | `/v1/cleanup` | Done | Removes only `lw-*` temp files; dry-run by default. |
-| `/v1/realtime` WebSocket | Todo | Needs the streaming audio protocol and a VAD/whisper loop. |
+| `/v1/realtime` WebSocket | Done | session.update/append/commit/finish; commits resample PCM16 to 16 kHz and transcribe with whisper.cpp. Bearer-token auth is not ported yet. |
 
 Engine note: `sd.cpp`, `llama.cpp-omni`, `whisper.cpp` and FFmpeg are still
 native child processes. Their argument builders, lifecycle, parsing and API are
