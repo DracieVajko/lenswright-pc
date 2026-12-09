@@ -99,6 +99,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/update/apply", post(update_apply))
         .route("/v1/models", get(list_models))
         .route("/v1/models/resident", get(resident_models))
+        .route("/v1/models/warm", get(warm_model_get).post(warm_model))
+        .route("/v1/models/preflight", post(preflight_model))
         .route("/v1/models/find", get(find_models))
         .route("/v1/models/catalog", get(models_catalog))
         .route("/v1/models/transports", get(model_transports))
@@ -127,6 +129,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/text/process", post(text_process))
         .route("/v1/moe/cache-plan", get(moe_cache_plan))
         .route("/v1/context/estimate", get(context_estimate))
+        .route("/v1/cleanup", post(cleanup_temp))
         .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
@@ -136,6 +139,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/images/restore", post(image_ops::restore))
         .route("/v1/images/upscale", post(image_ops::upscale))
         .route("/v1/images/colorize", post(image_ops::colorize))
+        .route("/v1/images/caption", post(vision_caption))
+        .route("/v1/images/ocr", post(vision_ocr))
         .route("/v1/les/generate", post(generate_les))
         .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/audio/voices", get(audio::voices))
@@ -355,6 +360,118 @@ struct FindQuery {
     limit: Option<usize>,
 }
 
+#[derive(Debug, Deserialize)]
+struct WarmBody {
+    #[serde(default)]
+    model: String,
+}
+
+async fn warm_model(Json(body): Json<WarmBody>) -> Json<Value> {
+    Json(json!({
+        "model": body.model,
+        "warmed": false,
+        "reason": "engines are process-backed and load per request; there is no resident model to warm",
+    }))
+}
+
+async fn warm_model_get() -> Json<Value> {
+    Json(json!({
+        "warmed": false,
+        "reason": "engines are process-backed and load per request; there is no resident model to warm",
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct PreflightBody {
+    #[serde(default)]
+    model: String,
+    #[serde(default)]
+    slots: Option<usize>,
+    #[serde(default)]
+    expert_mb: Option<usize>,
+}
+
+async fn preflight_model(
+    State(state): State<AppState>,
+    Json(body): Json<PreflightBody>,
+) -> Result<Json<Value>, ApiError> {
+    let path = catalogue::find_path(&state.models_dir, &body.model);
+    let Some(path) = path else {
+        return Ok(Json(json!({
+            "ok": false,
+            "error": format!("model not found: {}", body.model),
+        })));
+    };
+    let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let profile = catalogue::CompatibilityProfile::local();
+    let kind = lw_engine::models::classify(&path);
+    let (need, runtime) = match kind {
+        lw_engine::ModelKind::Les => (12.0, "llama.cpp-omni"),
+        lw_engine::ModelKind::Diffusion => (8.0, "stable-diffusion.cpp"),
+        lw_engine::ModelKind::Other => (1.0, ""),
+    };
+    let fit = profile.evaluate(Some(size as f64 / 1e9), Some(need), runtime);
+    let moe = body.slots.map(|slots| {
+        let config = lw_moe::CacheConfig {
+            layers: 40,
+            slots_per_layer: slots,
+            expert_bytes: body.expert_mb.unwrap_or(2) * 1024 * 1024,
+        };
+        json!({
+            "resident_mb": config.resident_bytes() / (1024 * 1024),
+            "valid": config.validate(8).is_ok(),
+        })
+    });
+    Ok(Json(json!({
+        "ok": fit["status"] == "READY",
+        "model": body.model,
+        "size_mb": size / 1_000_000,
+        "kind": kind.as_str(),
+        "engine": runtime,
+        "compatibility": fit,
+        "moe": moe,
+    })))
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct CleanupBody {
+    #[serde(default)]
+    dry_run: bool,
+}
+
+async fn cleanup_temp(Json(body): Json<CleanupBody>) -> Json<Value> {
+    let mut removed = 0u64;
+    let mut bytes = 0u64;
+    let mut skipped = 0u64;
+    let temp = std::env::temp_dir();
+    if let Ok(entries) = std::fs::read_dir(&temp) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !path.is_file() || !name.starts_with("lw-") {
+                continue;
+            }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if body.dry_run {
+                skipped += 1;
+                bytes += size;
+                continue;
+            }
+            if std::fs::remove_file(&path).is_ok() {
+                removed += 1;
+                bytes += size;
+            }
+        }
+    }
+    Json(json!({
+        "dry_run": body.dry_run,
+        "removed": removed,
+        "would_remove": skipped,
+        "bytes": bytes,
+        "scope": "lw-* temporary files only; outputs and models are untouched",
+    }))
+}
+
 async fn resident_models() -> Json<Value> {
     // Every engine on PC runs as a short-lived child process, so nothing stays
     // loaded between requests. The Android app does keep engines resident and
@@ -478,6 +595,7 @@ async fn text_process(
         0.3,
         None,
         1,
+        None,
     )
     .await?;
     Ok(Json(json!({
@@ -944,6 +1062,7 @@ async fn run_les(
     temperature: f32,
     slots: Option<u32>,
     depth: u32,
+    image: Option<PathBuf>,
 ) -> Result<LesOutcome, ApiError> {
     let cli = state.les_cli.clone().ok_or_else(|| {
         ApiError::Unavailable(
@@ -962,7 +1081,7 @@ async fn run_les(
     let les_req = LesRequest {
         model: model.clone(),
         mmproj,
-        image: None,
+        image,
         system,
         prompt: prompt.to_string(),
         max_tokens,
@@ -997,6 +1116,94 @@ async fn run_les(
     })
 }
 
+#[derive(Debug, Deserialize)]
+struct VisionRequest {
+    image: String,
+    #[serde(default)]
+    prompt: String,
+    #[serde(default)]
+    language: String,
+    #[serde(default)]
+    model: String,
+}
+
+fn decode_image_to_temp(image: &str) -> Result<PathBuf, ApiError> {
+    if image.trim().is_empty() {
+        return Err(ApiError::BadRequest("image is required (base64)".into()));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(image.trim())
+        .map_err(|e| ApiError::BadRequest(format!("bad image base64: {e}")))?;
+    if bytes.is_empty() {
+        return Err(ApiError::BadRequest("image is empty".into()));
+    }
+    let path = std::env::temp_dir().join(format!(
+        "lw-vision-{}.png",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::write(&path, bytes)
+        .map_err(|e| ApiError::Internal(format!("cannot stage image: {e}")))?;
+    Ok(path)
+}
+
+async fn vision_generate(
+    state: &AppState,
+    req: VisionRequest,
+    kind: &str,
+    default_prompt: &str,
+) -> Result<Json<Value>, ApiError> {
+    let image = decode_image_to_temp(&req.image)?;
+    let mut prompt = if req.prompt.trim().is_empty() {
+        default_prompt.to_string()
+    } else {
+        req.prompt
+    };
+    if !req.language.trim().is_empty() {
+        prompt.push_str(&format!(" Language hint: {}.", req.language.trim()));
+    }
+    let job = state.jobs.start(kind);
+    let result = run_les(
+        state,
+        &req.model,
+        &prompt,
+        Some("Answer from the image. Return only the requested text.".into()),
+        512,
+        4096,
+        4,
+        0.2,
+        None,
+        1,
+        Some(image.clone()),
+    )
+    .await;
+    let _ = tokio::fs::remove_file(&image).await;
+    finish_job(state, &job, &result);
+    let outcome = result?;
+    Ok(Json(json!({
+        "text": outcome.text,
+        "engine": "llama.cpp-omni-les",
+        "kind": kind,
+        "elapsed": outcome.elapsed,
+    })))
+}
+
+async fn vision_caption(
+    State(state): State<AppState>,
+    Json(req): Json<VisionRequest>,
+) -> Result<Json<Value>, ApiError> {
+    vision_generate(&state, req, "caption", "Describe the image in detail.").await
+}
+
+async fn vision_ocr(
+    State(state): State<AppState>,
+    Json(req): Json<VisionRequest>,
+) -> Result<Json<Value>, ApiError> {
+    vision_generate(&state, req, "ocr", "Extract all text from the image exactly.").await
+}
+
 fn finish_job<T>(state: &AppState, job: &str, result: &Result<T, ApiError>) {
     match result {
         Ok(_) => state.jobs.finish(job, "done", ""),
@@ -1014,7 +1221,7 @@ async fn generate_les(
     let job = state.jobs.start("les");
     let result = run_les(
         &state, &req.model, &req.prompt, None, req.max_tokens, req.context,
-        req.threads, req.temperature, req.slots, req.depth,
+        req.threads, req.temperature, req.slots, req.depth, None,
     )
     .await;
     finish_job(&state, &job, &result);
@@ -1058,6 +1265,7 @@ async fn chat_completions(
         req.temperature.unwrap_or(0.7),
         req.moe_slots,
         1,
+        None,
     )
     .await;
     finish_job(&state, &job, &result);
