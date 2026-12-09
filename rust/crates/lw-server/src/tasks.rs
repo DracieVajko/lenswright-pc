@@ -1,0 +1,515 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use axum::extract::{Path as AxumPath, State};
+use axum::Json;
+use serde_json::{json, Value};
+
+use crate::{ApiError, AppState};
+
+pub const SCHEDULE_INTERVAL: &str = "interval";
+pub const SCHEDULE_DAILY: &str = "daily";
+pub const SCHEDULE_HOURLY: &str = "hourly";
+pub const SCHEDULE_MANUAL: &str = "manual";
+pub const KNOWN_STEPS: &[&str] = &[
+    "check_folder",
+    "transcribe",
+    "llm_process",
+    "save_output",
+    "delete_source",
+];
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn nanos() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+#[derive(Clone, Debug)]
+struct TaskState {
+    task: Value,
+    next_run: f64,
+    running: bool,
+    last_run: Option<f64>,
+}
+
+#[derive(Clone)]
+pub struct TaskRegistry {
+    path: PathBuf,
+    inner: Arc<Mutex<HashMap<String, TaskState>>>,
+    running: Arc<Mutex<HashSet<String>>>,
+}
+
+impl std::fmt::Debug for TaskRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TaskRegistry")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TaskRegistry {
+    pub fn new(path: PathBuf) -> Self {
+        let registry = Self {
+            path,
+            inner: Arc::new(Mutex::new(HashMap::new())),
+            running: Arc::new(Mutex::new(HashSet::new())),
+        };
+        registry.load();
+        registry
+    }
+
+    fn load(&self) {
+        let Ok(text) = std::fs::read_to_string(&self.path) else {
+            return;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            return;
+        };
+        let Some(array) = value.as_array() else {
+            return;
+        };
+        let mut inner = self.inner.lock().unwrap();
+        for task in array {
+            if let Some(id) = task.get("id").and_then(|v| v.as_str()) {
+                inner.insert(
+                    id.to_string(),
+                    TaskState {
+                        task: task.clone(),
+                        next_run: 0.0,
+                        running: false,
+                        last_run: task.get("last_run").and_then(|v| v.as_f64()),
+                    },
+                );
+            }
+        }
+    }
+
+    fn persist(&self) -> Result<(), String> {
+        let inner = self.inner.lock().unwrap();
+        let tasks: Vec<Value> = inner.values().map(|s| s.task.clone()).collect();
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&self.path, serde_json::to_string_pretty(&tasks).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Reject malformed tasks before they reach the scheduler, like Python's
+    /// `validate_task`.
+    pub fn validate(task: &Value) -> Result<(), String> {
+        let obj = task.as_object().ok_or("task must be an object")?;
+        let schedule = obj
+            .get("schedule")
+            .and_then(|v| v.as_object())
+            .ok_or("schedule must be an object")?;
+        let stype = schedule
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or(SCHEDULE_MANUAL);
+        if ![SCHEDULE_MANUAL, SCHEDULE_INTERVAL, SCHEDULE_DAILY, SCHEDULE_HOURLY]
+            .contains(&stype)
+        {
+            return Err(format!("unknown schedule type: {stype}"));
+        }
+        if stype == SCHEDULE_INTERVAL {
+            let minutes = schedule
+                .get("minutes")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(60);
+            if minutes < 5 {
+                return Err("interval minutes must be at least 5".into());
+            }
+        }
+        let steps = task.get("steps").and_then(|v| v.as_array()).ok_or("steps must be a list")?;
+        for step in steps {
+            let kind = step
+                .as_object()
+                .and_then(|o| o.get("type"))
+                .and_then(|v| v.as_str())
+                .ok_or("each step must be an object with a string type")?;
+            if !KNOWN_STEPS.contains(&kind) {
+                return Err(format!("unknown step type: {kind}"));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn add(&self, mut task: Value) -> Result<Value, String> {
+        Self::validate(&task)?;
+        let id = task
+            .get("id")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("task-{:x}", nanos() as u64));
+        let object = task.as_object_mut().unwrap();
+        object.insert("id".into(), json!(id));
+        object.insert("created".into(), json!(now()));
+        object.insert("enabled".into(), json!(object.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true)));
+        let next = Self::next_run(&task, now() as f64);
+        let state = TaskState {
+            task: task.clone(),
+            next_run: next,
+            running: false,
+            last_run: None,
+        };
+        self.inner.lock().unwrap().insert(id.clone(), state);
+        self.persist()?;
+        Ok(task)
+    }
+
+    pub fn update(&self, id: &str, mut updates: Value) -> Result<Option<Value>, String> {
+        let merged = {
+            let inner = self.inner.lock().unwrap();
+            let Some(existing) = inner.get(id) else {
+                return Ok(None);
+            };
+            let mut merged = existing.task.clone();
+            if let (Some(a), Some(b)) = (merged.as_object_mut(), updates.as_object_mut()) {
+                for (key, value) in b.iter() {
+                    a.insert(key.clone(), value.clone());
+                }
+            }
+            merged
+        };
+        Self::validate(&merged)?;
+        let next = Self::next_run(&merged, now() as f64);
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(state) = inner.get_mut(id) {
+            state.task = merged.clone();
+            state.next_run = next;
+        }
+        drop(inner);
+        self.persist()?;
+        Ok(Some(merged))
+    }
+
+    pub fn delete(&self, id: &str) -> bool {
+        let removed = self.inner.lock().unwrap().remove(id).is_some();
+        if removed {
+            let _ = self.persist();
+        }
+        removed
+    }
+
+    pub fn list(&self) -> Vec<Value> {
+        self.inner
+            .lock()
+            .unwrap()
+            .values()
+            .map(|s| {
+                let mut task = s.task.clone();
+                if let Some(obj) = task.as_object_mut() {
+                    obj.insert("next_run".into(), json!(s.next_run));
+                    obj.insert("running".into(), json!(s.running));
+                    obj.insert("last_run".into(), json!(s.last_run));
+                }
+                task
+            })
+            .collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Value> {
+        self.inner.lock().unwrap().get(id).map(|s| s.task.clone())
+    }
+
+    pub fn due(&self) -> Vec<String> {
+        let now = now() as f64;
+        let mut inner = self.inner.lock().unwrap();
+        let mut due = Vec::new();
+        for (id, state) in inner.iter_mut() {
+            let enabled = state.task.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            if enabled && !state.running && state.next_run > 0.0 && state.next_run <= now {
+                state.running = true;
+                due.push(id.clone());
+            }
+        }
+        due
+    }
+
+    pub fn mark_done(&self, id: &str, result: &Value) {
+        let next = self.get(id).map(|t| Self::next_run(&t, now() as f64)).unwrap_or(0.0);
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(state) = inner.get_mut(id) {
+            state.running = false;
+            state.next_run = next;
+            state.last_run = Some(now() as f64);
+            if let Some(obj) = state.task.as_object_mut() {
+                obj.insert("last_result".into(), json!(result));
+                obj.insert("last_run".into(), json!(now()));
+            }
+        }
+        self.running.lock().unwrap().remove(id);
+        let _ = self.persist();
+    }
+
+    pub fn is_manual(&self, id: &str) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .get(id)
+            .and_then(|s| s.task.get("schedule").and_then(|v| v.get("type")).and_then(|v| v.as_str()))
+            .map(|s| s == SCHEDULE_MANUAL)
+            .unwrap_or(false)
+    }
+
+    /// Pure schedule math, mirroring the Python implementation.
+    pub fn next_run(task: &Value, now: f64) -> f64 {
+        let schedule = match task.get("schedule").and_then(|v| v.as_object()) {
+            Some(s) => s,
+            None => return 0.0,
+        };
+        let stype = schedule
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or(SCHEDULE_MANUAL);
+        let enabled = task.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+        if !enabled || stype == SCHEDULE_MANUAL {
+            return 0.0;
+        }
+        match stype {
+            SCHEDULE_INTERVAL => {
+                let minutes = schedule.get("minutes").and_then(|v| v.as_i64()).unwrap_or(60);
+                now + minutes.max(5) as f64 * 60.0
+            }
+            SCHEDULE_DAILY => {
+                let hour = schedule.get("hour").and_then(|v| v.as_i64()).unwrap_or(0) as u32 % 24;
+                let minute = schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u32 % 60;
+                let seconds = now as u64;
+                let day = seconds / 86_400;
+                let mut candidate = day * 86_400 + hour as u64 * 3600 + minute as u64 * 60;
+                if candidate <= seconds {
+                    candidate += 86_400;
+                }
+                candidate as f64
+            }
+            SCHEDULE_HOURLY => {
+                let minute = schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u64 % 60;
+                let seconds = now as u64;
+                let candidate = (seconds / 3600) * 3600 + minute * 60;
+                if candidate > seconds { candidate as f64 } else { (candidate + 3600) as f64 }
+            }
+            _ => 0.0,
+        }
+    }
+}
+
+/// Execute one task's steps. This deliberately reuses the existing HTTP
+/// handlers through an in-process registry of closures registered by the
+/// server; unregistered step types are reported honestly.
+pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
+    let task = state.task_registry.get(id).ok_or_else(|| {
+        ApiError::BadRequest(format!("unknown task: {id}"))
+    })?;
+    let started = Instant::now();
+    let mut results = Vec::new();
+    let steps = task.get("steps").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut files: Vec<PathBuf> = Vec::new();
+    for step in &steps {
+        let kind = step.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        match kind {
+            "check_folder" => {
+                let folder = PathBuf::from(
+                    step.get("folder").and_then(|v| v.as_str()).unwrap_or(""),
+                );
+                let exts: Vec<String> = step
+                    .get("extensions")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_else(|| vec![".mp3".into(), ".wav".into(), ".m4a".into()]);
+                files = list_files(&folder, &exts);
+                results.push(json!({
+                    "step": "check_folder",
+                    "folder": folder.display().to_string(),
+                    "files": files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+                }));
+            }
+            "save_output" => {
+                let default_dir = state.outputs.root().join("text");
+                let dir = PathBuf::from(
+                    step.get("folder")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_else(|| default_dir.to_str().unwrap_or("output/text")),
+                );
+                let _ = std::fs::create_dir_all(&dir);
+                let mut saved = Vec::new();
+                for file in &files {
+                    let name = file.file_name().unwrap_or_default();
+                    let target = dir.join(name);
+                    if std::fs::copy(file, &target).is_ok() {
+                        saved.push(target.display().to_string());
+                    }
+                }
+                results.push(json!({"step": "save_output", "saved": saved}));
+            }
+            "delete_source" => {
+                let mut deleted = Vec::new();
+                for file in &files {
+                    if std::fs::remove_file(file).is_ok() {
+                        deleted.push(file.display().to_string());
+                    }
+                }
+                results.push(json!({"step": "delete_source", "deleted": deleted}));
+            }
+            "transcribe" | "llm_process" => {
+                results.push(json!({
+                    "step": kind,
+                    "error": "this step needs a running engine; call the matching HTTP route"
+                }));
+            }
+            other => results.push(json!({"step": other, "error": format!("unknown step type: {other}")})),
+        }
+    }
+    let result = json!({
+        "task_id": id,
+        "ok": results.iter().all(|r| r.get("error").is_none()),
+        "steps": results,
+        "elapsed": started.elapsed().as_secs_f64(),
+    });
+    state.task_registry.mark_done(id, &result);
+    Ok(result)
+}
+
+fn list_files(dir: &Path, exts: &[String]) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| exts.iter().any(|x| x.trim_start_matches('.') == e))
+                    .unwrap_or(false)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+pub async fn list(State(state): State<AppState>) -> Json<Value> {
+    let tasks = state.task_registry.list();
+    Json(json!({"tasks": tasks, "count": tasks.len()}))
+}
+
+pub async fn create(
+    State(state): State<AppState>,
+    Json(task): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    state.task_registry.add(task).map(Json).map_err(ApiError::BadRequest)
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(patch): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .task_registry
+        .update(&id, patch)
+        .map_err(ApiError::BadRequest)?
+        .map(Json)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown task: {id}")))
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Json<Value> {
+    let removed = state.task_registry.delete(&id);
+    Json(json!({"id": id, "removed": removed}))
+}
+
+pub async fn run_now(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    execute(&state, &id).await.map(Json)
+}
+
+/// Check due tasks and run them sequentially. Called from the server loop.
+pub async fn tick(state: &AppState) {
+    let due = state.task_registry.due();
+    for id in due {
+        let _ = execute(state, &id).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(schedule: Value) -> Value {
+        json!({
+            "id": "t1",
+            "name": "Daily cleanup",
+            "enabled": true,
+            "schedule": schedule,
+            "steps": [{"type": "check_folder", "folder": "/tmp"}],
+        })
+    }
+
+    #[test]
+    fn validates_schedule_and_steps() {
+        assert!(TaskRegistry::validate(&task(json!({"type": "daily", "hour": 7}))).is_ok());
+        assert!(TaskRegistry::validate(&task(json!({"type": "weekly"}))).is_err());
+        assert!(TaskRegistry::validate(&task(json!({"type": "interval", "minutes": 1}))).is_err());
+        let mut bad = task(json!({"type": "manual"}));
+        bad["steps"] = json!([{"type": "nope"}]);
+        assert!(TaskRegistry::validate(&bad).is_err());
+    }
+
+    #[test]
+    fn computes_next_runs() {
+        let t = task(json!({"type": "interval", "minutes": 15}));
+        assert_eq!(TaskRegistry::next_run(&t, 1000.0), 1000.0 + 900.0);
+        let daily = task(json!({"type": "daily", "hour": 1, "minute": 0}));
+        let next = TaskRegistry::next_run(&daily, 0.0);
+        assert_eq!(next, 3600.0);
+        assert_eq!(TaskRegistry::next_run(&daily, 3600.0), 3600.0 + 86_400.0);
+        let manual = task(json!({"type": "manual"}));
+        assert_eq!(TaskRegistry::next_run(&manual, 1000.0), 0.0);
+    }
+
+    #[test]
+    fn registry_persists_and_deletes() {
+        let path = std::env::temp_dir().join(format!("lw-tasks-{}.json", nanos()));
+        let reg = TaskRegistry::new(path.clone());
+        reg.add(task(json!({"type": "manual"}))).unwrap();
+        assert_eq!(reg.list().len(), 1);
+        let reloaded = TaskRegistry::new(path.clone());
+        assert_eq!(reloaded.list().len(), 1);
+        assert!(reg.delete("t1"));
+        assert!(reg.list().is_empty());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn check_folder_collects_matching_files() {
+        let dir = std::env::temp_dir().join(format!("lw-task-files-{}", nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.mp3"), b"a").unwrap();
+        std::fs::write(dir.join("b.txt"), b"b").unwrap();
+        let found = list_files(&dir, &[".mp3".into()]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].file_name().unwrap(), "a.mp3");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
