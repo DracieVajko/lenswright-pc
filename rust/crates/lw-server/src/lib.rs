@@ -12,6 +12,7 @@ pub mod image_ops;
 pub mod jobs;
 pub mod live;
 pub mod management;
+pub mod realtime;
 pub mod registry;
 pub mod runtime_packages;
 pub mod media;
@@ -149,6 +150,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/live/sessions/{sid}", get(live_status))
         .route("/v1/live/sessions/{sid}/append", post(live_append))
         .route("/v1/live/sessions/{sid}/close", post(live_close))
+        .route("/v1/realtime", get(realtime::socket).post(realtime::not_a_socket))
         .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
