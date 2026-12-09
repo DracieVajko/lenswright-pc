@@ -258,6 +258,66 @@ impl ModelManager {
         self.state.lock().unwrap().insert(id.to_string(), state);
     }
 
+    /// Import a local file without a URL. The bytes are written directly into
+    /// `models/<id>/`, a `.READY` manifest is written and the entry is added to
+    /// the custom registry so every model list sees it.
+    pub fn import(
+        &self,
+        name: &str,
+        kind: &str,
+        engine: &str,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> Result<Value, String> {
+        if bytes.is_empty() {
+            return Err("empty file".into());
+        }
+        let id = sanitize_id(name);
+        if id.is_empty() {
+            return Err("invalid model name".into());
+        }
+        let mut items = self.load();
+        if items.iter().any(|i| i["id"].as_str() == Some(&id)) {
+            return Err(format!("model '{id}' already exists"));
+        }
+        let safe_name: String = file_name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
+            .take(128)
+            .collect();
+        let safe_name = if safe_name.is_empty() { "model.bin".to_string() } else { safe_name };
+        let dir = self.root.join(&id);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let target = dir.join(&safe_name);
+        std::fs::write(&target, bytes).map_err(|e| e.to_string())?;
+        let sha = sha256_file(&target).map_err(|e| e.to_string())?;
+        let manifest = json!({
+            "id": id, "kind": if kind.is_empty() { "custom" } else { kind },
+            "engine": if engine.is_empty() { "custom" } else { engine },
+            "installed_at": unix_now(),
+            "imported": true,
+            "files": [{"path": safe_name, "size": bytes.len(), "sha256": sha}],
+        });
+        std::fs::write(
+            self.manifest_path(&id),
+            serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+        let entry = json!({
+            "id": id,
+            "kind": manifest["kind"],
+            "engine": manifest["engine"],
+            "label": if name.is_empty() { &id } else { name },
+            "url": format!("local://{safe_name}"),
+            "file": safe_name,
+            "added": unix_now(),
+            "imported": true,
+        });
+        items.push(entry.clone());
+        self.save(&items)?;
+        Ok(entry)
+    }
+
     /// Start a background download. Returns immediately; poll `progress`.
     pub fn start_download(self: &Arc<Self>, id: &str) -> Result<Value, String> {
         let safe = sanitize_id(id);
@@ -457,6 +517,20 @@ mod tests {
         assert_eq!(status["files"], 1);
         std::fs::remove_file(dir.join("w.gguf")).unwrap();
         assert_eq!(m.status("x")["installed"], false);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn import_writes_a_ready_manifest() {
+        let (m, root) = manager();
+        let entry = m
+            .import("imported", "image", "stable-diffusion.cpp", "w.gguf", b"weights")
+            .unwrap();
+        assert_eq!(entry["id"], "imported");
+        assert_eq!(m.status("imported")["installed"], true);
+        assert_eq!(m.list_custom().len(), 1);
+        assert!(m.import("imported", "image", "", "w.gguf", b"x").is_err());
+        assert!(m.import("empty", "image", "", "w.gguf", b"").is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
