@@ -98,6 +98,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/update/check", get(update_check))
         .route("/v1/update/apply", post(update_apply))
         .route("/v1/models", get(list_models))
+        .route("/v1/models/find", get(find_models))
+        .route("/v1/models/catalog", get(models_catalog))
+        .route("/v1/models/transports", get(model_transports))
         .route("/v1/models/custom", get(list_custom_models))
         .route("/v1/models/add", post(add_custom_model))
         .route("/v1/models/delete", post(delete_custom_model))
@@ -106,16 +109,20 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/status/{id}", get(custom_model_status))
         .route("/v1/models/progress/{id}", get(custom_model_progress))
         .route("/v1/catalogue/models", get(get_catalogue))
+        .route("/v1/catalogue/models/{model_id}", get(get_catalogue_model))
         .route("/v1/catalogue/categories", get(get_categories))
         .route("/v1/catalogue/resolve/{local_id}", get(resolve_catalogue))
         .route("/v1/catalogue/models/{model_id}/compatibility", post(compatibility))
         .route("/v1/device/profile", get(device_profile_route))
         .route("/v1/studios", get(management::studios_route))
+        .route("/v1/studios/{id}", get(studio_one))
         .route("/v1/studios/recommend", post(management::recommend_route))
         .route("/v1/doctor", get(management::doctor_route))
         .route("/v1/diagnostics/preview", get(management::diagnostics_route))
         .route("/v1/runtimes", get(runtimes))
+        .route("/v1/runtimes/{id}", get(runtime_one))
         .route("/v1/runtimes/catalog", get(runtime_catalog))
+        .route("/v1/text/process", post(text_process))
         .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
@@ -306,6 +313,136 @@ async fn update_apply() -> (StatusCode, Json<Value>) {
             "detail": "pull the repository and rebuild with cargo",
         })),
     )
+}
+
+#[derive(Debug, Deserialize)]
+struct FindQuery {
+    #[serde(default)]
+    q: String,
+    limit: Option<usize>,
+}
+
+async fn find_models(
+    State(state): State<AppState>,
+    Query(q): Query<FindQuery>,
+) -> Json<Value> {
+    let needle = q.q.to_lowercase();
+    let items: Vec<Value> = discover(&state.models_dir)
+        .into_iter()
+        .filter(|m| needle.is_empty() || m.id.to_lowercase().contains(&needle))
+        .take(q.limit.unwrap_or(15).clamp(1, 100))
+        .map(|m| json!({
+            "id": m.id, "kind": m.kind.as_str(), "size_mb": m.size_bytes / 1_000_000,
+        }))
+        .collect();
+    Json(json!({"data": items, "count": items.len()}))
+}
+
+async fn models_catalog(State(state): State<AppState>) -> Json<Value> {
+    let profile = catalogue::CompatibilityProfile::local();
+    let local = discover(&state.models_dir);
+    let entries: Vec<Value> = catalogue::builtin(&local)
+        .iter()
+        .map(|e| e.to_json(&profile))
+        .collect();
+    Json(json!({
+        "data": entries,
+        "custom": state.model_manager.list_custom(),
+        "snapshot_date": "2026-12-09",
+    }))
+}
+
+async fn model_transports() -> Json<Value> {
+    Json(json!({
+        "transports": [
+            {"id": "https", "label": "Direct URL (https)"},
+            {"id": "local_import", "label": "Import a file from this PC"},
+        ],
+        "downloader": "curl",
+    }))
+}
+
+async fn get_catalogue_model(
+    AxumPath(model_id): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let profile = catalogue::CompatibilityProfile::local();
+    catalogue::builtin(&[])
+        .into_iter()
+        .find(|e| e.id == model_id)
+        .map(|e| Json(e.to_json(&profile)))
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown catalogue model: {model_id}")))
+}
+
+async fn studio_one(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, ApiError> {
+    management::studios()["studios"]
+        .as_array()
+        .and_then(|items| items.iter().find(|s| s["id"] == id.as_str()).cloned())
+        .map(Json)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown studio: {id}")))
+}
+
+async fn runtime_one(AxumPath(id): AxumPath<String>) -> Json<Value> {
+    let catalog = registry::manifest_catalog();
+    let entry = catalog["manifests"]
+        .as_array()
+        .and_then(|items| items.iter().find(|m| m["runtime_id"] == id.as_str()).cloned());
+    match entry {
+        Some(manifest) => Json(json!({
+            "manifest": manifest,
+            "detected": false,
+            "support_level": "NOT_DETECTED",
+            "evidence": ["listed in the catalog; no manifest file was probed"],
+        })),
+        None => Json(json!({"runtime_id": id, "known": false})),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct TextProcessBody {
+    text: String,
+    #[serde(default)]
+    instruction: Option<String>,
+    #[serde(default)]
+    target_lang: Option<String>,
+    #[serde(default)]
+    operation: Option<String>,
+}
+
+async fn text_process(
+    State(state): State<AppState>,
+    Json(body): Json<TextProcessBody>,
+) -> Result<Json<Value>, ApiError> {
+    if body.text.trim().is_empty() {
+        return Err(ApiError::BadRequest("text is required".into()));
+    }
+    let operation = body
+        .operation
+        .or(body.instruction)
+        .unwrap_or_else(|| "cleanup".into());
+    let lang = body.target_lang.unwrap_or_else(|| "sk".into());
+    let prompt = format!(
+        "Task: {operation}. Target language: {lang}.\n\nText:\n{}",
+        body.text
+    );
+    let outcome = run_les(
+        &state,
+        "",
+        &prompt,
+        Some("You edit text. Return only the resulting text, no explanation.".into()),
+        512,
+        4096,
+        4,
+        0.3,
+        None,
+        1,
+    )
+    .await?;
+    Ok(Json(json!({
+        "text": outcome.text,
+        "operation": operation,
+        "target_lang": lang,
+        "elapsed": outcome.elapsed,
+    })))
 }
 
 #[derive(Debug, Deserialize)]
