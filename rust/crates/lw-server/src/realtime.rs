@@ -86,6 +86,11 @@ pub async fn transcribe_pcm(
     requested: &str,
     language: &str,
 ) -> Result<String, String> {
+    let _permit = state
+        .engine_gate
+        .acquire()
+        .await
+        .map_err(|_| "engine gate closed".to_string())?;
     let cli = state
         .whisper_cli
         .clone()

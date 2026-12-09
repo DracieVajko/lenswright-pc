@@ -30,6 +30,11 @@ rewriting.
 | LLM chat | llama.cpp + LiteRT-LM | llama.cpp / Diffusers | **Rust core is the main win** |
 | Media | FFmpeg + MediaCodec | FFmpeg | Keep FFmpeg |
 
+The server now serializes heavy engine child processes with a semaphore
+(`LW_MAX_ENGINES`, default 1) so peak RAM is one checkpoint, not one per
+concurrent request. This is the Rust scheduler part of the plan, already in
+use; kernel rewrites are still ahead.
+
 Rewriting kernels is the expensive, low-value part. The valuable part is the
 scheduler, model loader, quantized weight layout, KV cache and MoE expert
 streaming. That is exactly what a Rust core can own.

@@ -165,6 +165,11 @@ pub(crate) async fn run_image_op(
     op: Op,
     req: ImageOpRequest,
 ) -> Result<Value, ApiError> {
+    let _permit = state
+        .engine_gate
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
     let image = decode_b64(&req.image, "image")?;
     if op.needs_mask() && req.mask.trim().is_empty() && op != Op::Outpaint {
         return Err(ApiError::BadRequest("mask is required (base64)".into()));
