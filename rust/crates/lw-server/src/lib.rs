@@ -108,6 +108,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/install", post(install_custom_model))
         .route("/v1/models/cancel", post(cancel_custom_model))
         .route("/v1/models/status/{id}", get(custom_model_status))
+        .route("/v1/models/verify/{id}", post(verify_custom_model))
         .route("/v1/models/progress/{id}", get(custom_model_progress))
         .route("/v1/catalogue/models", get(get_catalogue))
         .route("/v1/catalogue/models/{model_id}", get(get_catalogue_model))
@@ -552,6 +553,13 @@ async fn custom_model_status(
     AxumPath(id): AxumPath<String>,
 ) -> Json<Value> {
     Json(state.model_manager.status(&id))
+}
+
+async fn verify_custom_model(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Json<Value> {
+    Json(state.model_manager.verify(&id))
 }
 
 async fn custom_model_progress(
