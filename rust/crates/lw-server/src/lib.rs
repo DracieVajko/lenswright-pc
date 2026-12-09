@@ -124,6 +124,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/runtimes/catalog", get(runtime_catalog))
         .route("/v1/text/process", post(text_process))
         .route("/v1/moe/cache-plan", get(moe_cache_plan))
+        .route("/v1/context/estimate", get(context_estimate))
         .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
@@ -314,6 +315,35 @@ async fn update_apply() -> (StatusCode, Json<Value>) {
             "detail": "pull the repository and rebuild with cargo",
         })),
     )
+}
+
+/// Cheap upper-ish estimate for the context bar: the larger of a word count
+/// and a 4-chars-per-token heuristic. It is an estimate, not a tokenizer.
+pub fn estimate_tokens(text: &str) -> u32 {
+    if text.trim().is_empty() {
+        return 0;
+    }
+    let words = text.split_whitespace().count() as u32;
+    let by_chars = ((text.chars().count() as f64) / 4.0).ceil() as u32;
+    words.max(by_chars).max(1)
+}
+
+#[derive(Debug, Deserialize)]
+struct ContextQuery {
+    #[serde(default)]
+    text: String,
+    context: Option<u32>,
+}
+
+async fn context_estimate(Query(q): Query<ContextQuery>) -> Json<Value> {
+    let tokens = estimate_tokens(&q.text);
+    let context = q.context.unwrap_or(4096).clamp(128, 1_000_000);
+    Json(json!({
+        "tokens": tokens,
+        "context": context,
+        "percent": (tokens.min(context) * 100 / context),
+        "fits": tokens <= context,
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1315,6 +1345,17 @@ mod tests {
         body.extend_from_slice(file);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         (boundary.to_string(), body)
+    }
+
+    #[test]
+    fn token_estimate_is_bounded_and_monotonic() {
+        assert_eq!(estimate_tokens(""), 0);
+        assert_eq!(estimate_tokens("   "), 0);
+        assert!(estimate_tokens("hello world") >= 2);
+        let long = "word ".repeat(1000);
+        assert!(estimate_tokens(&long) > estimate_tokens("word"));
+        // Never claims 0 tokens for non-empty text.
+        assert_eq!(estimate_tokens("a"), 1);
     }
 
     #[tokio::test]
