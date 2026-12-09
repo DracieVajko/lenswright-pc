@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod chat;
+pub mod image_ops;
 pub mod jobs;
 pub mod media;
 pub mod outputs;
@@ -74,6 +75,13 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/v1/models", get(list_models))
         .route("/v1/images/generations", post(generate_image))
+        .route("/v1/images/edits", post(image_ops::edits))
+        .route("/v1/images/inpaint", post(image_ops::inpaint))
+        .route("/v1/images/outpaint", post(image_ops::outpaint))
+        .route("/v1/images/harmonize", post(image_ops::harmonize))
+        .route("/v1/images/restore", post(image_ops::restore))
+        .route("/v1/images/upscale", post(image_ops::upscale))
+        .route("/v1/images/colorize", post(image_ops::colorize))
         .route("/v1/les/generate", post(generate_les))
         .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/audio/voices", get(audio::voices))
@@ -340,6 +348,9 @@ async fn generate_image(
         steps: req.steps.unwrap_or(20).clamp(1, 50),
         cfg: req.cfg_scale.unwrap_or(7.0).clamp(1.0, 20.0),
         seed: req.seed.unwrap_or(42).max(0),
+        init_image: None,
+        mask: None,
+        strength: 0.75,
     };
     let started = Instant::now();
     let result = run(&cli, &sd.args(), &[], state.timeout)

@@ -12,6 +12,11 @@ pub struct SdRequest {
     pub steps: u32,
     pub cfg: f32,
     pub seed: i64,
+    /// img2img / inpaint source.
+    pub init_image: Option<PathBuf>,
+    /// Inpainting mask (white = repaint); only used with init_image.
+    pub mask: Option<PathBuf>,
+    pub strength: f32,
 }
 
 impl SdRequest {
@@ -25,6 +30,16 @@ impl SdRequest {
         if !self.negative.trim().is_empty() {
             args.push("-n".into());
             args.push(self.negative.clone());
+        }
+        if let Some(init) = &self.init_image {
+            args.push("-i".into());
+            args.push(init.display().to_string());
+            if let Some(mask) = &self.mask {
+                args.push("--mask".into());
+                args.push(mask.display().to_string());
+            }
+            args.push("--strength".into());
+            args.push(self.strength.clamp(0.05, 1.0).to_string());
         }
         args.extend([
             "-o".into(),
@@ -59,6 +74,9 @@ mod tests {
             steps: 6,
             cfg: 7.0,
             seed: 42,
+            init_image: None,
+            mask: None,
+            strength: 0.75,
         }
     }
 
@@ -76,6 +94,26 @@ mod tests {
             assert!(args.iter().any(|a| a == flag), "missing {flag}");
         }
         assert_eq!(args[args.iter().position(|a| a == "-n").unwrap() + 1], "blurry");
+    }
+
+    #[test]
+    fn init_image_and_mask_are_forwarded() {
+        let mut req = request();
+        req.init_image = Some(PathBuf::from("start.png"));
+        req.mask = Some(PathBuf::from("mask.png"));
+        req.strength = 0.6;
+        let args = req.args();
+        assert_eq!(args[args.iter().position(|a| a == "-i").unwrap() + 1], "start.png");
+        assert_eq!(args[args.iter().position(|a| a == "--mask").unwrap() + 1], "mask.png");
+        assert_eq!(args[args.iter().position(|a| a == "--strength").unwrap() + 1], "0.6");
+    }
+
+    #[test]
+    fn text_to_image_has_no_init_flags() {
+        let args = request().args();
+        for flag in ["-i", "--mask", "--strength"] {
+            assert!(!args.iter().any(|a| a == flag), "{flag}");
+        }
     }
 
     #[test]
