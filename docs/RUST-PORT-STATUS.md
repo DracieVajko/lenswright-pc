@@ -78,3 +78,16 @@ work; nothing is claimed done that is not.
 - Never mark a row Done because the code "looks right": run it.
 - Missing engines return 503 with a reason; missing input support returns 400.
 - The Python implementation stays until its Rust row is Done and verified.
+
+## Measured checks
+
+- 2026-12-10: two concurrent `POST /v1/images/generations` against the Rust
+  server with a fake `sd-cli` returned 200/200 and ran 1099 ms then 1029 ms;
+  the second start was 92 ms after the first end. The engine gate serializes
+  heavy child processes as intended.
+- 2026-12-10: HuggingFace search (`/v1/models/find?q=dreamshaper`) returned
+  live results; a tiny single-file repo add downloaded, verified and
+  uninstalled through `/v1/models/*`.
+- 2026-12-10: `/v1/realtime` completed session.update, append, commit and
+  finish; with no whisper CLI it reported a transcription.failed event instead
+  of pretending to transcribe.
