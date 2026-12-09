@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -108,7 +109,8 @@ impl JobRegistry {
     }
 
     pub fn start(&self, kind: &str) -> String {
-        let id = format!("job-{:x}", now() as u128 * 1_000 + (nanos() % 1000));
+        static IDS: AtomicU64 = AtomicU64::new(0);
+        let id = format!("job-{}-{}", now(), IDS.fetch_add(1, Ordering::Relaxed));
         let stamp = now();
         let job = Job {
             id: id.clone(),
@@ -173,16 +175,16 @@ impl JobRegistry {
     }
 }
 
-fn nanos() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn nanos() -> u128 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    }
 
     #[test]
     fn lifecycle_and_cancel() {

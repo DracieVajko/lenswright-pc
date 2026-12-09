@@ -11,15 +11,15 @@ use serde_json::{json, Value};
 use crate::{ApiError, AppState};
 
 #[derive(Default)]
-struct Upload {
-    file: Vec<u8>,
-    filename: String,
-    fields: HashMap<String, String>,
-    args: Vec<String>,
+pub(crate) struct Upload {
+    pub(crate) file: Vec<u8>,
+    pub(crate) filename: String,
+    pub(crate) fields: HashMap<String, String>,
+    pub(crate) args: Vec<String>,
 }
 
 impl Upload {
-    fn field(&self, key: &str, default: &str) -> String {
+    pub(crate) fn field(&self, key: &str, default: &str) -> String {
         self.fields
             .get(key)
             .map(|s| s.trim().to_string())
@@ -27,7 +27,7 @@ impl Upload {
             .unwrap_or_else(|| default.to_string())
     }
 
-    fn opt_f64(&self, key: &str) -> Result<Option<f64>, ApiError> {
+    pub(crate) fn opt_f64(&self, key: &str) -> Result<Option<f64>, ApiError> {
         match self.fields.get(key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
             Some(raw) => raw
                 .parse::<f64>()
@@ -37,7 +37,7 @@ impl Upload {
         }
     }
 
-    fn rid(&self) -> String {
+    pub(crate) fn rid(&self) -> String {
         let rid = self.fields.get("request_id").cloned().unwrap_or_default();
         if rid.is_empty() {
             format!("req-{:08x}", nanos() & 0xffff_ffff)
@@ -46,7 +46,7 @@ impl Upload {
         }
     }
 
-    fn suffix(&self) -> String {
+    pub(crate) fn suffix(&self) -> String {
         Path::new(&self.filename)
             .extension()
             .map(|e| format!(".{}", e.to_string_lossy()))
@@ -54,7 +54,7 @@ impl Upload {
     }
 }
 
-async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
+pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
     let mut up = Upload::default();
     while let Some(field) = mp
         .next_field()
