@@ -4,6 +4,7 @@
 //! inference here.
 
 pub mod audio;
+pub mod batch;
 pub mod catalogue;
 pub mod chat;
 pub mod documents;
@@ -49,6 +50,7 @@ pub struct AppState {
     pub outputs: OutputStore,
     pub jobs: JobRegistry,
     pub model_manager: std::sync::Arc<models::ModelManager>,
+    pub batch: batch::BatchRegistry,
     pub task_registry: tasks::TaskRegistry,
     pub secrets: SecretsStore,
     pub timeout: Duration,
@@ -73,6 +75,7 @@ impl AppState {
                 .unwrap_or_else(|| PathBuf::from("ffprobe")),
             outputs: OutputStore::new(data_dir.join("outputs")),
             jobs: JobRegistry::with_file(data_dir.join("jobs.jsonl")),
+            batch: batch::BatchRegistry::default(),
             model_manager: std::sync::Arc::new(models::ModelManager::new(
                 models_root.clone(),
                 data_dir.join("custom_models.json"),
@@ -134,6 +137,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/moe/cache-plan", get(moe_cache_plan))
         .route("/v1/context/estimate", get(context_estimate))
         .route("/v1/cleanup", post(cleanup_temp))
+        .route("/v1/batch", post(create_batch))
+        .route("/v1/batch/{bid}", get(get_batch))
+        .route("/v1/batch/{bid}/cancel", post(cancel_batch))
         .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
@@ -367,7 +373,7 @@ struct FindQuery {
 #[derive(Debug, Deserialize)]
 struct WarmBody {
     #[serde(default)]
-    model: String,
+    pub(crate) model: String,
 }
 
 async fn warm_model(Json(body): Json<WarmBody>) -> Json<Value> {
@@ -435,6 +441,55 @@ async fn preflight_model(
         "compatibility": fit,
         "moe": moe,
     })))
+}
+
+#[derive(Debug, Deserialize)]
+struct BatchBody {
+    jobs: Vec<Value>,
+    #[serde(default = "default_stop_on_error")]
+    stop_on_error: bool,
+    #[serde(default)]
+    request_id: String,
+}
+
+fn default_stop_on_error() -> bool {
+    true
+}
+
+async fn create_batch(
+    State(state): State<AppState>,
+    Json(body): Json<BatchBody>,
+) -> Result<Json<Value>, ApiError> {
+    if body.jobs.is_empty() {
+        return Err(ApiError::BadRequest("no jobs".into()));
+    }
+    if body.jobs.len() > 256 {
+        return Err(ApiError::BadRequest("too many jobs (max 256)".into()));
+    }
+    Ok(Json(state.batch.start(
+        state.clone(),
+        body.jobs,
+        body.stop_on_error,
+        body.request_id,
+    )))
+}
+
+async fn get_batch(
+    State(state): State<AppState>,
+    AxumPath(bid): AxumPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    state
+        .batch
+        .get(&bid)
+        .map(Json)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown batch: {bid}")))
+}
+
+async fn cancel_batch(
+    State(state): State<AppState>,
+    AxumPath(bid): AxumPath<String>,
+) -> Json<Value> {
+    Json(json!({"id": bid, "cancelled": state.batch.cancel(&bid)}))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -877,18 +932,18 @@ async fn list_models(State(state): State<AppState>) -> Json<Value> {
 }
 
 #[derive(Debug, Deserialize)]
-struct ImageRequest {
-    prompt: String,
+pub(crate) struct ImageRequest {
+    pub(crate) prompt: String,
     #[serde(default)]
-    negative_prompt: String,
+    pub(crate) negative_prompt: String,
     #[serde(default = "default_size")]
-    size: String,
+    pub(crate) size: String,
     #[serde(default)]
-    steps: Option<u32>,
+    pub(crate) steps: Option<u32>,
     #[serde(default)]
-    cfg_scale: Option<f32>,
+    pub(crate) cfg_scale: Option<f32>,
     #[serde(default)]
-    seed: Option<i64>,
+    pub(crate) seed: Option<i64>,
     /// Model id (relative path) or a directory under the models root.
     #[serde(default)]
     model: String,
@@ -958,6 +1013,13 @@ async fn generate_image(
     State(state): State<AppState>,
     Json(req): Json<ImageRequest>,
 ) -> Result<Json<Value>, ApiError> {
+    generate_image_value(&state, req).await.map(Json)
+}
+
+pub(crate) async fn generate_image_value(
+    state: &AppState,
+    req: ImageRequest,
+) -> Result<Value, ApiError> {
     if req.prompt.trim().is_empty() {
         return Err(ApiError::BadRequest("prompt is required".into()));
     }
@@ -967,7 +1029,7 @@ async fn generate_image(
         .ok_or_else(|| ApiError::Unavailable(
             "sd-cli is not configured (set LW_SD_CLI to the stable-diffusion.cpp binary)".into(),
         ))?;
-    let model = resolve_sd_model(&state, &req.model)
+    let model = resolve_sd_model(state, &req.model)
         .ok_or_else(|| ApiError::Unavailable("no diffusion checkpoint under the models root".into()))?;
     let (width, height) = parse_size(&req.size)?;
     let stamp = std::time::SystemTime::now()
@@ -1002,7 +1064,7 @@ async fn generate_image(
         .map_err(|e| ApiError::Internal(format!("sd-cli wrote no image: {e}")))?;
     let _ = tokio::fs::remove_file(&out).await;
     let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-    Ok(Json(json!({
+    Ok(json!({
         "created": std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         "data": [{"b64_json": b64}],
@@ -1012,7 +1074,7 @@ async fn generate_image(
         "steps": sd.steps,
         "seed": sd.seed,
         "elapsed": started.elapsed().as_secs_f64(),
-    })))
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1617,6 +1679,39 @@ mod tests {
         assert!(estimate_tokens(&long) > estimate_tokens("word"));
         // Never claims 0 tokens for non-empty text.
         assert_eq!(estimate_tokens("a"), 1);
+    }
+
+    #[tokio::test]
+    async fn batch_routes_validate_and_report_unknown() {
+        let dir = temp_models();
+        let app = router(test_state(&dir));
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/batch")
+                    .header("content-type", "application/json")
+                    .body(Body::from(json!({"jobs": []}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let res = app
+            .clone()
+            .oneshot(Request::get("/v1/batch/nope").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let res = app
+            .oneshot(
+                Request::post("/v1/batch/nope/cancel")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(body_json(res).await["cancelled"], false);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

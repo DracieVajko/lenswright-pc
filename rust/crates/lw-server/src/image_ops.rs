@@ -160,7 +160,7 @@ async fn stage_inputs(
     Ok(Some(mask_file))
 }
 
-async fn run_image_op(
+pub(crate) async fn run_image_op(
     state: &AppState,
     op: Op,
     req: ImageOpRequest,
