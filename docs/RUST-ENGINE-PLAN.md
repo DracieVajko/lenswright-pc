@@ -179,7 +179,7 @@ The first Rust slice now exists in `rust/`:
 | `lw-server` | Axum `lw-server`: health, models, image generation, LES, chat completions (SSE chunk), audio voices/speech/transcriptions/translations, the FFmpeg family, outputs, jobs, settings and redacted secrets (29 tests, incl. fake-engine and real-FFmpeg end-to-end) |
 | `lw-cli` | `lw serve` (bind, models, sd/les CLI overrides), `lw models` |
 
-`cargo test` in WSL: **81 tests, 0 failures**. A real FFmpeg WAV→MP3 run through
+`cargo test` in WSL: **85 tests, 0 failures**. A real FFmpeg WAV→MP3 run through
 the Rust server was verified with ffprobe. `cargo build --release` works in WSL;
 a Windows binary still needs MSVC Build Tools. The Python app is untouched and
 can call the sidecar.
