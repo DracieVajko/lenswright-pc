@@ -70,6 +70,20 @@ Android/data/eu.odysseus.diffusion/files/models/minicpm-les/
 The standard quants (`Q4_0` 19.7 GB, `Q4_K_M` 21.2 GB) are for desktop/server,
 not the phone runtime.
 
+### Smaller fallback: MiniCPM-V 4.7 1B
+
+The same engine handles the dense 1B sibling:
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `MiniCPM-V-4_7-1B-Q4_K_M.gguf` | 672 MB | `f18f5947…` |
+| `mmproj-model-f16.gguf` | 1.11 GB | `fb9cc047…` |
+
+Total ~1.8 GB, recommended ≥4 GB RAM. It is the practical choice for an 8 GB
+phone and a good smoke test for the engine before downloading 16.6 GB. The
+catalogue exposes it as **MiniCPM-V 4.7 1B**; the Tools screen has a **Run LES**
+box that uses whichever MiniCPM model is installed.
+
 ## What is built in this repository
 
 `android/tools/build_llama_omni.ps1` clones `OpenBMB/llama.cpp-omni` at
@@ -110,6 +124,10 @@ The wrapper runs the CLI as a child process, so a native abort kills the
 generation, not the server. `--no-mmap` and `--no-repack` are the defaults;
 `--log-file` keeps llama.cpp logs out of the stdout that becomes `text`.
 
+The same call is available without curl: **Tools → Run LES**. It picks the
+first installed MiniCPM model, takes a slot count (`16` by default), shows the
+answer and, when llama.cpp prints it, the decode tok/s.
+
 ## Tuning knobs
 
 | Knob | Default | Effect |
@@ -120,6 +138,20 @@ generation, not the server. `--no-mmap` and `--no-repack` are the defaults;
 | `--moe-slot-bank 8` | — | Minimum; lowest RAM, most stalls. |
 | `--moe-slot-bank 32` | — | ~1.8 GB of expert slots for this model; smoother if RAM allows. |
 | `--ctx-size` | 4096 | KV cache grows linearly; 4K is the demo default. |
+
+## Verification performed without a phone
+
+- Built the static arm64 engine and the Linux equivalent.
+- Ran the Linux `llama-completion` (same common CLI/log code) with a
+  135M SmolLM2 Q4_K_M: exit 0, decode logged at **170.33 tok/s** on 4 threads.
+- Confirmed the real stdout shape in conversation mode is
+  `user\n<prompt>\nassistant\n<answer>\n\n> EOF by user`. `cleanOutput` now
+  extracts only the assistant answer, and `parseDecodeTps` takes the last
+  `tokens per second` line (decode, not prompt eval). Both are unit-tested.
+- Confirmed `--log-file` receives the timing lines used for `decode_tps`.
+- The 35B/1B MiniCPM weights were downloaded and SHA-256 verified; running them
+  on this PC was skipped because another 16 GB `llama-server` was already
+  resident and the host had only ~5 GB free. Phone run remains the next step.
 
 ## Risks and unknowns
 
