@@ -121,6 +121,11 @@ async fn transcribe_impl(
     translate: bool,
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
+    let _permit = state
+        .engine_gate
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
     let cli = state.whisper_cli.clone().ok_or_else(|| {
         ApiError::Unavailable(
             "whisper.cpp is not configured (set LW_WHISPER_CLI to whisper-cli)".into(),

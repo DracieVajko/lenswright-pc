@@ -55,6 +55,9 @@ pub struct AppState {
     pub model_manager: std::sync::Arc<models::ModelManager>,
     pub batch: batch::BatchRegistry,
     pub live: live::LiveSessions,
+    /// One permit per heavy engine process. Serializing model loads keeps peak
+    /// RAM to one checkpoint instead of one per concurrent request.
+    pub engine_gate: std::sync::Arc<tokio::sync::Semaphore>,
     pub task_registry: tasks::TaskRegistry,
     pub secrets: SecretsStore,
     pub timeout: Duration,
@@ -81,6 +84,13 @@ impl AppState {
             jobs: JobRegistry::with_file(data_dir.join("jobs.jsonl")),
             batch: batch::BatchRegistry::default(),
             live: live::LiveSessions::new(data_dir.join("outputs")),
+            engine_gate: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                std::env::var("LW_MAX_ENGINES")
+                    .ok()
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(1)
+                    .clamp(1, 4),
+            )),
             model_manager: std::sync::Arc::new(models::ModelManager::new(
                 models_root.clone(),
                 data_dir.join("custom_models.json"),
@@ -1293,6 +1303,11 @@ pub(crate) async fn generate_image_value(
     state: &AppState,
     req: ImageRequest,
 ) -> Result<Value, ApiError> {
+    let _permit = state
+        .engine_gate
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
     if req.prompt.trim().is_empty() {
         return Err(ApiError::BadRequest("prompt is required".into()));
     }
@@ -1433,6 +1448,11 @@ async fn run_les(
     depth: u32,
     image: Option<PathBuf>,
 ) -> Result<LesOutcome, ApiError> {
+    let _permit = state
+        .engine_gate
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
     let cli = state.les_cli.clone().ok_or_else(|| {
         ApiError::Unavailable(
             "llama.cpp-omni is not configured (set LW_LES_CLI to llama-mtmd-cli)".into(),
