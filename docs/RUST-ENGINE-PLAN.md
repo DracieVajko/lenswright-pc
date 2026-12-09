@@ -53,8 +53,8 @@ streaming. That is exactly what a Rust core can own.
   `--moe-slot-bank` / `--moe-experts`; the Android on-device run is pending.
 - A zero-dependency Rust `lw-gguf` crate parses the header, metadata and
   tensor directory without reading tensor data. `cargo test`: **3/3 passed**;
-  `/v1/models` and `/v1/models/preflight` use it for quantization, architecture,
-  context length and parameter count.
+  `/v1/models`, `/v1/models/preflight` and `lw inspect <file>` use it for
+  quantization, architecture, context length and parameter count.
 - A zero-dependency Rust `lw-moe` crate now implements the LES cache policy
   (expert index, per-layer slot bank, LRU, prefetch that never evicts demand
   slots). `cargo test` under WSL: **6/6 passed**; `cargo check` for
