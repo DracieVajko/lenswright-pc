@@ -117,6 +117,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/add", post(add_custom_model))
         .route("/v1/models/import", post(import_custom_model))
         .route("/v1/models/delete", post(delete_custom_model))
+        .route("/v1/models/uninstall", post(uninstall_model))
+        .route("/v1/models/release", post(release_model))
         .route("/v1/models/install", post(install_custom_model))
         .route("/v1/models/cancel", post(cancel_custom_model))
         .route("/v1/models/status/{id}", get(custom_model_status))
@@ -411,6 +413,8 @@ struct PreflightBody {
     #[serde(default)]
     model: String,
     #[serde(default)]
+    id: String,
+    #[serde(default)]
     slots: Option<usize>,
     #[serde(default)]
     expert_mb: Option<usize>,
@@ -420,11 +424,33 @@ async fn preflight_model(
     State(state): State<AppState>,
     Json(body): Json<PreflightBody>,
 ) -> Result<Json<Value>, ApiError> {
-    let path = catalogue::find_path(&state.models_dir, &body.model);
+    let requested = if body.model.trim().is_empty() {
+        body.id.clone()
+    } else {
+        body.model.clone()
+    };
+    let path = catalogue::find_path(&state.models_dir, &requested);
     let Some(path) = path else {
+        let custom = state
+            .model_manager
+            .list_custom()
+            .into_iter()
+            .find(|c| c["id"].as_str() == Some(requested.as_str()));
+        if let Some(entry) = custom {
+            let installed = state.model_manager.status(&requested)["installed"] == true;
+            return Ok(Json(json!({
+                "id": requested,
+                "ok": true,
+                "installed": installed,
+                "downloadable": true,
+                "transport": "curl",
+                "url": entry["url"],
+                "note": "direct URL; the downloader verifies the stored SHA-256 after fetching",
+            })));
+        }
         return Ok(Json(json!({
             "ok": false,
-            "error": format!("model not found: {}", body.model),
+            "error": format!("model not found: {requested}"),
         })));
     };
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -729,6 +755,27 @@ async fn import_custom_model(
         .map_err(ApiError::BadRequest)
 }
 
+async fn uninstall_model(
+    State(state): State<AppState>,
+    Json(body): Json<IdBody>,
+) -> Result<Json<Value>, ApiError> {
+    let removed = models::ModelManager::uninstall(&state.models_dir, &body.id)
+        .map_err(ApiError::BadRequest)?;
+    // A custom registry entry must not survive its files.
+    if removed {
+        let _ = state.model_manager.remove(&body.id);
+    }
+    Ok(Json(json!({"id": body.id, "removed": removed})))
+}
+
+async fn release_model(Json(body): Json<WarmBody>) -> Json<Value> {
+    Json(json!({
+        "model": body.model,
+        "released": false,
+        "reason": "engines are process-backed; the model is released when its child process exits",
+    }))
+}
+
 #[derive(Debug, Deserialize)]
 struct AddModelBody {
     #[serde(default)]
@@ -987,12 +1034,28 @@ async fn device_profile_route() -> Json<Value> {
 }
 
 async fn list_models(State(state): State<AppState>) -> Json<Value> {
-    let profile = catalogue::CompatibilityProfile::local();
-    let data: Vec<Value> = discover(&state.models_dir)
-        .iter()
-        .map(|m| catalogue::model_json(m, &profile))
-        .collect();
-    Json(json!({"object": "list", "data": data}))
+    let catalogue = model_catalog::catalog_json(
+        &state,
+        &catalogue::CompatibilityProfile::local(),
+    );
+    let data = catalogue["models"].clone();
+    let first = |kind: &str| {
+        data.as_array()
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|m| m["kind"] == kind && m["installed"] == true)
+                    .and_then(|m| m["id"].as_str())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_default()
+    };
+    Json(json!({
+        "object": "list",
+        "data": data,
+        "default_image_model": first("image"),
+        "default_audio_model": first("audio"),
+    }))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1503,24 +1566,58 @@ async fn cancel_job(
     Ok(Json(json!({"id": rid, "cancelled": cancelled})))
 }
 
-async fn get_settings(State(state): State<AppState>) -> Json<Value> {
+async fn get_settings(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Json<Value> {
     let path = |p: &Option<PathBuf>| {
         p.as_ref()
             .map(|p| Value::String(p.display().to_string()))
             .unwrap_or(Value::Null)
     };
+    let port = headers
+        .get("host")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.rsplit_once(':'))
+        .and_then(|(_, port)| port.parse::<u16>().ok())
+        .unwrap_or(8101);
+    let catalogue = model_catalog::catalog_json(
+        &state,
+        &catalogue::CompatibilityProfile::local(),
+    );
+    let audio_models: Vec<String> = catalogue["models"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter(|m| m["kind"] == "audio")
+                .filter_map(|m| m["id"].as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
     Json(json!({
         "engine": "lw-server (Rust)",
         "version": env!("CARGO_PKG_VERSION"),
+        "port": port,
+        "whisper_url": "",
+        "whisper_mode": if state.whisper_cli.is_some() { "local (whisper.cpp)" } else { "not configured" },
         "models_dir": state.models_dir.display().to_string(),
         "data_dir": state.data_dir.display().to_string(),
+        "output_dir": state.outputs.root().display().to_string(),
         "outputs_dir": state.outputs.root().display().to_string(),
+        "default_image_model": "",
+        "audio_models": audio_models,
         "engines": {
+            "torch": false,
+            "cuda": false,
+            "onnxruntime": false,
+            "whisper_native": state.whisper_cli.is_some(),
+            "ffmpeg": state.ffmpeg.display().to_string(),
+            "ffprobe": state.ffprobe.display().to_string(),
+            "ytdlp": "",
             "sd": {"available": state.sd_cli.is_some(), "cli": path(&state.sd_cli)},
             "les": {"available": state.les_cli.is_some(), "cli": path(&state.les_cli)},
             "whisper": {"available": state.whisper_cli.is_some(), "cli": path(&state.whisper_cli)},
-            "ffmpeg": state.ffmpeg.display().to_string(),
-            "ffprobe": state.ffprobe.display().to_string(),
         },
     }))
 }
