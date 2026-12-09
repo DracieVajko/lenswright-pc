@@ -10,6 +10,7 @@ pub mod documents;
 pub mod image_ops;
 pub mod jobs;
 pub mod management;
+pub mod registry;
 pub mod media;
 pub mod outputs;
 pub mod settings;
@@ -95,6 +96,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/studios/recommend", post(management::recommend_route))
         .route("/v1/doctor", get(management::doctor_route))
         .route("/v1/diagnostics/preview", get(management::diagnostics_route))
+        .route("/v1/runtimes", get(runtimes))
+        .route("/v1/runtimes/catalog", get(runtime_catalog))
+        .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
         .route("/v1/images/inpaint", post(image_ops::inpaint))
@@ -261,6 +265,51 @@ async fn webui() -> Response {
 
 async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok", "engine": "lw-server"}))
+}
+
+async fn runtimes(State(state): State<AppState>) -> Json<Value> {
+    let dir = state.data_dir.join("runtime-manifests");
+    let mut paths = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            if entry.path().extension().and_then(|e| e.to_str()) == Some("json") {
+                paths.push(entry.path());
+            }
+        }
+    }
+    paths.sort();
+    Json(registry::inventory(&paths))
+}
+
+async fn runtime_catalog() -> Json<Value> {
+    Json(registry::manifest_catalog())
+}
+
+#[derive(Debug, Deserialize)]
+struct BenchmarkQuery {
+    kind: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_benchmarks_route(
+    State(state): State<AppState>,
+    Query(q): Query<BenchmarkQuery>,
+) -> Json<Value> {
+    let records = registry::list_benchmarks(
+        &state.data_dir.join("benchmarks.jsonl"),
+        q.kind.as_deref(),
+        q.limit.unwrap_or(100).clamp(1, 1000),
+    );
+    Json(json!({"benchmarks": records, "count": records.len()}))
+}
+
+async fn create_benchmark(
+    State(state): State<AppState>,
+    Json(record): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    registry::record_benchmark(&record, &state.data_dir.join("benchmarks.jsonl"))
+        .map(Json)
+        .map_err(ApiError::BadRequest)
 }
 
 async fn get_catalogue(State(state): State<AppState>) -> Json<Value> {
