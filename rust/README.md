@@ -13,7 +13,9 @@ the Python WebUI or the agent/tool layer yet.
 - `lw-engine` also carries the FFmpeg presets and command builders ported from
   `pc/unified/ffmpeg_tools.py`.
 - `lw-server`: an Axum server with `GET /healthz`, `GET /v1/models`,
-  `POST /v1/images/generations` (stable-diffusion.cpp),
+  `POST /v1/images/generations` and the image operations
+  (`edits`, `inpaint`, `outpaint`, `harmonize`, `restore`, `upscale`, `colorize`)
+  through stable-diffusion.cpp's `-i` / `--mask` / `--strength`,
   `POST /v1/les/generate` (llama.cpp-omni / LES), the FFmpeg family
   (`/v1/ffmpeg/presets`, `convert-video`, `convert-audio`, `convert-image`,
   `extract-audio`, `trim`, `compress`, `info`, `run`), the output store
@@ -68,7 +70,7 @@ curl -X POST localhost:8102/v1/images/generations -H 'Content-Type: application/
 
 ## Verified
 
-- `cargo test` in WSL: 61 tests, 0 failures (26 engine, 29 server, 6 lw-moe).
+- `cargo test` in WSL: 66 tests, 0 failures (28 engine, 32 server, 6 lw-moe).
 - The server tests include end-to-end runs of the image, LES and FFmpeg routes
   against fake engine scripts, so argument passing, base64 output, multipart
   parsing and log parsing are exercised.
