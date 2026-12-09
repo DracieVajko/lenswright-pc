@@ -4,6 +4,7 @@
 //! inference here.
 
 pub mod audio;
+pub mod catalogue;
 pub mod chat;
 pub mod image_ops;
 pub mod jobs;
@@ -74,6 +75,11 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/models", get(list_models))
+        .route("/v1/catalogue/models", get(get_catalogue))
+        .route("/v1/catalogue/categories", get(get_categories))
+        .route("/v1/catalogue/resolve/{local_id}", get(resolve_catalogue))
+        .route("/v1/catalogue/models/{model_id}/compatibility", post(compatibility))
+        .route("/v1/device/profile", get(device_profile_route))
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
         .route("/v1/images/inpaint", post(image_ops::inpaint))
@@ -221,6 +227,73 @@ pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Resul
 
 async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok", "engine": "lw-server"}))
+}
+
+async fn get_catalogue(State(state): State<AppState>) -> Json<Value> {
+    let profile = catalogue::CompatibilityProfile::local();
+    Json(catalogue::catalogue_json(&state, &profile))
+}
+
+async fn get_categories() -> Json<Value> {
+    Json(json!({"categories": ["image_generation", "vision_language"]}))
+}
+
+async fn resolve_catalogue(AxumPath(local_id): AxumPath<String>) -> Result<Json<Value>, ApiError> {
+    let profile = catalogue::CompatibilityProfile::local();
+    let entry = catalogue::builtin(&[])
+        .into_iter()
+        .find(|e| e.local_id.as_deref() == Some(local_id.as_str()))
+        .ok_or_else(|| ApiError::BadRequest(format!("no catalogue entry for {local_id}")))?;
+    Ok(Json(entry.to_json(&profile)))
+}
+
+#[derive(Debug, Deserialize)]
+struct DeviceProfileBody {
+    #[serde(default)]
+    total_ram_gb: Option<f64>,
+    #[serde(default)]
+    available_ram_gb: Option<f64>,
+    #[serde(default)]
+    free_disk_gb: Option<f64>,
+    #[serde(default)]
+    thermal: Option<i32>,
+    #[serde(default)]
+    runtimes: Vec<String>,
+}
+
+fn profile_from_body(body: &DeviceProfileBody) -> catalogue::CompatibilityProfile {
+    let mut p = catalogue::CompatibilityProfile::local();
+    if let Some(v) = body.total_ram_gb {
+        p.total_ram_gb = v;
+    }
+    if let Some(v) = body.available_ram_gb {
+        p.free_ram_gb = v;
+    }
+    if let Some(v) = body.free_disk_gb {
+        p.free_disk_gb = v;
+    }
+    if let Some(v) = body.thermal {
+        p.thermal = v;
+    }
+    p.runtimes = body.runtimes.iter().cloned().collect();
+    p
+}
+
+async fn compatibility(
+    AxumPath(model_id): AxumPath<String>,
+    Json(body): Json<DeviceProfileBody>,
+) -> Result<Json<Value>, ApiError> {
+    let profile = profile_from_body(&body);
+    let entries = catalogue::builtin(&[]);
+    let entry = entries
+        .iter()
+        .find(|e| e.id == model_id)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown catalogue model: {model_id}")))?;
+    Ok(Json(entry.to_json(&profile)))
+}
+
+async fn device_profile_route() -> Json<Value> {
+    Json(catalogue::device_profile(&catalogue::CompatibilityProfile::local()))
 }
 
 async fn list_models(State(state): State<AppState>) -> Json<Value> {

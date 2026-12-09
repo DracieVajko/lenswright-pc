@@ -24,7 +24,9 @@ the Python WebUI or the agent/tool layer yet.
   `stream` is true), `/v1/jobs[/{rid}[/cancel]]`, `/v1/settings` and
   `/v1/settings/secrets` (redacted, 0600 on Unix), and the audio family
   (`/v1/audio/voices`, `speech` via the device voice, `transcriptions` and
-  `translations` via whisper.cpp when `LW_WHISPER_CLI` is set).
+  `translations` via whisper.cpp when `LW_WHISPER_CLI` is set), and the
+  catalogue/compatibility surface (`/v1/catalogue/models`, `categories`,
+  `resolve/{local_id}`, `models/{id}/compatibility`, `/v1/device/profile`).
 - `lw-cli`: `lw serve` and `lw models`.
 - `lw-moe`: the lossless disk-streamed MoE expert cache (same crate as the
   Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually
@@ -70,7 +72,7 @@ curl -X POST localhost:8102/v1/images/generations -H 'Content-Type: application/
 
 ## Verified
 
-- `cargo test` in WSL: 66 tests, 0 failures (28 engine, 32 server, 6 lw-moe).
+- `cargo test` in WSL: 69 tests, 0 failures (28 engine, 35 server, 6 lw-moe).
 - The server tests include end-to-end runs of the image, LES and FFmpeg routes
   against fake engine scripts, so argument passing, base64 output, multipart
   parsing and log parsing are exercised.
