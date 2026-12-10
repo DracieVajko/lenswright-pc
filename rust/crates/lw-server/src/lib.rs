@@ -20,6 +20,7 @@ pub mod media;
 pub mod models;
 pub mod outputs;
 pub mod settings;
+pub mod svg;
 pub mod tasks;
 
 use std::path::{Path, PathBuf};
@@ -107,6 +108,31 @@ impl AppState {
             timeout: Duration::from_secs(lw_engine::DEFAULT_TIMEOUT_SECS),
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+struct SvgBody {
+    svg: String,
+    #[serde(default)]
+    request_id: String,
+}
+
+/// Sanitize model-written SVG and store it as an image output.
+async fn document_svg(
+    State(state): State<AppState>,
+    Json(body): Json<SvgBody>,
+) -> Result<Json<Value>, ApiError> {
+    let clean = svg::sanitize(&body.svg).map_err(ApiError::BadRequest)?;
+    let rid = if body.request_id.trim().is_empty() {
+        "svg"
+    } else {
+        body.request_id.trim()
+    };
+    let stored = state
+        .outputs
+        .store("image", "svg", clean.as_bytes(), rid)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(json!({"sanitized": clean, "output": stored})))
 }
 
 pub fn router(state: AppState) -> Router {
@@ -205,6 +231,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/ffmpeg/run", post(media::raw))
         .route("/v1/videos/upscale", post(media::video_upscale))
         .route("/v1/documents/extract", post(documents::document_extract))
+        .route("/v1/documents/svg", post(document_svg))
         .route("/v1/tasks", get(tasks::list).post(tasks::create))
         .route(
             "/v1/tasks/{task_id}",
@@ -1904,6 +1931,47 @@ mod tests {
         assert!(tail.ends_with("line 19999 padding padding padding\n"));
         assert!(!tail.contains("line 00000"));
         assert_eq!(read_log_tail(&dir.join("missing.log"), 4096).await, "");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn svg_route_sanitizes_and_stores() {
+        let dir = temp_models();
+        let app = router(test_state(&dir));
+        let payload = json!({
+            "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script><path d=\"M0 0 L5 5\" onclick=\"x()\"/></svg>",
+            "request_id": "svg-test"
+        })
+        .to_string();
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/documents/svg")
+                    .header("content-type", "application/json")
+                    .body(Body::from(payload))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = body_json(res).await;
+        let clean = body["sanitized"].as_str().unwrap();
+        assert!(clean.contains("<path"));
+        assert!(!clean.contains("script"));
+        assert!(!clean.contains("onclick"));
+        assert!(body["output"]["name"].as_str().unwrap().ends_with(".svg"));
+
+        let bad = json!({"svg": "not xml"}).to_string();
+        let res = app
+            .oneshot(
+                Request::post("/v1/documents/svg")
+                    .header("content-type", "application/json")
+                    .body(Body::from(bad))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
