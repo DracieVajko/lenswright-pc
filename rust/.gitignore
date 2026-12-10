@@ -1,0 +1,4 @@
+# Runtime data and local smoke-test artifacts (never committed)
+/data/
+/.smoke/
+/target/
