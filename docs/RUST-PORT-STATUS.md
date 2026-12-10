@@ -6,7 +6,7 @@ test or a measured run; **Partial** means the route exists but a backend or
 input format is missing; **Todo** means it still lives only in Python.
 
 The Rust PC server is `rust/` (`lw-server`). It builds and tests with
-`cargo test` in WSL: **124 tests, 0 failures** (29 engine, 80 server, 6 `lw-moe`, 6 `lw-gguf`, 3 `lw-mmap`); 125 with `-p lw-moe --features mmap`.
+`cargo test` in WSL: **130 tests, 0 failures** (29 engine, 86 server, 6 `lw-moe`, 6 `lw-gguf`, 3 `lw-mmap`); 131 with `-p lw-moe --features mmap`.
 
 ## PC API
 
@@ -36,6 +36,7 @@ The Rust PC server is `rust/` (`lw-server`). It builds and tests with
 | `/v1/audio/voices`, `speech`, `transcriptions`, `translations` | Done | Device voice; whisper.cpp via `LW_WHISPER_CLI`. |
 | `/v1/ffmpeg/*` (9 routes) | Done | Ported presets and commands; real WAV→MP3 verified. |
 | `/v1/documents/extract` | Partial | txt/md/csv/docx and text-layer PDF Done; scanned PDF/image need OCR. |
+| `/v1/documents/svg` | Done | Sanitizes model-written SVG (scripts, handlers, remote refs, HTML, unsafe CSS removed) and stores it as an image output. |
 | `/v1/tasks` (CRUD + run) | Done | Interval/daily/hourly/manual, JSONL. |
 | `/v1/jobs`, `/{rid}`, `/{rid}/cancel` | Done | |
 | `/v1/outputs`, `/{rel}`, `/open` | Done | Traversal-safe. |
