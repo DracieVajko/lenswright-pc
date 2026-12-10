@@ -8,3 +8,10 @@ license = "MIT"
 [lib]
 name = "lw_moe"
 path = "src/lib.rs"
+
+[features]
+default = []
+mmap = ["dep:lw-mmap"]
+
+[dependencies]
+lw-mmap = { path = "../lw-mmap", optional = true }
