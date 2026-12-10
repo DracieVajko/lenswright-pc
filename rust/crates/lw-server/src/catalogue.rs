@@ -17,11 +17,22 @@ pub struct CompatibilityProfile {
 
 const GIB: f64 = 1_073_741_824.0;
 
+/// Drop Windows' verbatim `\\?\` prefix so a canonical path still starts
+/// with its drive mount point (`E:\`).
+fn logical_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    match path.to_str() {
+        Some(text) if text.starts_with(r"\\?\") => std::path::PathBuf::from(&text[4..]),
+        _ => path,
+    }
+}
+
 /// Free space on the disk that holds `path`, in GiB.
 fn disk_free_gib(path: &Path) -> f64 {
-    let probe = std::fs::canonicalize(path)
-        .or_else(|_| std::fs::canonicalize(path.parent().unwrap_or(path)))
-        .unwrap_or_else(|_| path.to_path_buf());
+    let probe = logical_path(
+        std::fs::canonicalize(path)
+            .or_else(|_| std::fs::canonicalize(path.parent().unwrap_or(path)))
+            .unwrap_or_else(|_| path.to_path_buf()),
+    );
     let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
         return 0.0;
     };
@@ -331,6 +342,14 @@ mod tests {
         assert!(find_path(&dir, "../secret").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn verbatim_windows_paths_keep_their_drive() {
+        let verbatim = std::path::PathBuf::from(r"\\?\E:\models\x.gguf");
+        assert_eq!(logical_path(verbatim), std::path::PathBuf::from(r"E:\models\x.gguf"));
+        let plain = std::path::PathBuf::from("/tmp/models");
+        assert_eq!(logical_path(plain.clone()), plain);
+    }
+
     #[test]
     fn local_for_reads_memory_and_disk_on_every_platform() {
         let profile = CompatibilityProfile::local_for(Path::new("."));

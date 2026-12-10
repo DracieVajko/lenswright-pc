@@ -6,7 +6,7 @@ test or a measured run; **Partial** means the route exists but a backend or
 input format is missing; **Todo** means it still lives only in Python.
 
 The Rust PC server is `rust/` (`lw-server`). It builds and tests with
-`cargo test` in WSL: **119 tests, 0 failures** (29 engine, 78 server, 6 `lw-moe`, 6 `lw-gguf`).
+`cargo test` in WSL: **121 tests, 0 failures** (29 engine, 80 server, 6 `lw-moe`, 6 `lw-gguf`).
 
 ## PC API
 
@@ -78,8 +78,18 @@ work; nothing is claimed done that is not.
 - Missing engines return 503 with a reason; missing input support returns 400.
 - The Python implementation stays until its Rust row is Done and verified.
 
+## Platform matrix (PC)
+
+- Linux x86_64: tested (121 tests) and run.
+- Windows x86_64: built natively with the GNU toolchain + MinGW, run on port
+  8103, real FFmpeg conversion, memory/disk reported. `cargo check --all-targets`
+  for `x86_64-pc-windows-msvc` also passes from WSL.
+- macOS aarch64/x86_64: `cargo check --all-targets` passes; not run (no Mac).
+
 ## Measured checks
 
+- 2026-12-10: Windows native server (GNU build) ran a real WAV->MP3 conversion and
+  reported real RAM/disk; a verbatim `\\?\` path bug was found and fixed.
 - 2026-12-10: preflight accepts an installed model folder and `/v1/models`
   reports its default image model and installed state (covered by a test).
 - 2026-12-10: two concurrent `POST /v1/images/generations` against the Rust

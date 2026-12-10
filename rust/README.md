@@ -48,14 +48,26 @@ yet; `lw-gguf` is the first native piece of that work.
 
 ## Build and test
 
-Rust is installed on the PC, but linking a Windows binary needs MSVC Build
-Tools. In WSL (Ubuntu) it builds with gcc:
+Linux (WSL Ubuntu) is the tested build:
 
 ```bash
 cd rust
 cargo test
 cargo build --release
 ```
+
+Windows: the default MSVC toolchain cannot link without MSVC Build Tools, but
+the GNU toolchain plus MinGW works and the resulting `lw.exe` was run and
+tested:
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+cargo +stable-x86_64-pc-windows-gnu build --release --target x86_64-pc-windows-gnu -p lw-cli
+```
+
+macOS: `cargo check --all-targets --target aarch64-apple-darwin` (and
+`x86_64-apple-darwin`) passes from WSL; it has not been run on a Mac. Memory and
+disk reporting uses `sysinfo`, so it works on all three platforms.
 
 ## Run
 
@@ -93,7 +105,7 @@ refused with a reason instead of downloading one unusable shard.
 
 ## Verified
 
-- `cargo test` in WSL: 119 tests, 0 failures (78 server, 29 engine, 6 lw-moe,
+- `cargo test` in WSL: 121 tests, 0 failures (80 server, 29 engine, 6 lw-moe,
   6 lw-gguf).
 - Server tests exercise image, LES and FFmpeg routes against fake engine
   scripts: argument passing, base64 output, multipart parsing and log parsing.
