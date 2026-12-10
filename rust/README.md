@@ -15,6 +15,9 @@ the Python agent/tool layer yet.
   reads tensor data, so it is safe on multi-gigabyte files. Used for quant,
   architecture, context length and parameter count, and dequantizes
   F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0 rows (K-quants are parsed, not decoded yet).
+- `lw-mmap`: read-only model mapping with standard (populated) or low-memory
+  (demand-paged) strategies and ranged prefetch/release advice. `lw-moe` uses
+  it behind the optional `mmap` feature (`MappedReader`).
 - `lw-moe`: the lossless disk-streamed MoE expert cache (same crate as the
   Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually
   until a shared workspace exists).
@@ -105,8 +108,8 @@ refused with a reason instead of downloading one unusable shard.
 
 ## Verified
 
-- `cargo test` in WSL: 121 tests, 0 failures (80 server, 29 engine, 6 lw-moe,
-  6 lw-gguf).
+- `cargo test` in WSL: 124 tests, 0 failures (80 server, 29 engine, 6 lw-moe,
+  6 lw-gguf, 3 lw-mmap); 125 with `cargo test -p lw-moe --features mmap`.
 - Server tests exercise image, LES and FFmpeg routes against fake engine
   scripts: argument passing, base64 output, multipart parsing and log parsing.
 - Real FFmpeg 6.1 through the Rust server converted a WAV tone to MP3 128;

@@ -30,6 +30,11 @@ rewriting.
 | LLM chat | llama.cpp + LiteRT-LM | llama.cpp / Diffusers | **Rust core is the main win** |
 | Media | FFmpeg + MediaCodec | FFmpeg | Keep FFmpeg |
 
+`lw-mmap` provides the residency mechanism: standard (populated) or
+low-memory (demand-paged) mappings with ranged prefetch/release advice, wired
+into `lw-moe` as an optional `MappedReader`. See
+`docs/ANDROID-ENGINE-RESEARCH.md` for the Android engine survey and decisions.
+
 The server now serializes heavy engine child processes with a semaphore
 (`LW_MAX_ENGINES`, default 1) so peak RAM is one checkpoint, not one per
 concurrent request. This is the Rust scheduler part of the plan, already in

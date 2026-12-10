@@ -106,6 +106,64 @@ impl ExpertReader for FileReader {
     }
 }
 
+/// Expert reader over a read-only memory mapping.
+///
+/// The mapping avoids one syscall per expert read and lets the engine prefetch
+/// or release whole layer ranges (see `lw-mmap`). The copy into `buf` is
+/// required by the [ExpertReader] contract.
+#[cfg(feature = "mmap")]
+pub struct MappedReader {
+    model: lw_mmap::MappedModel,
+}
+
+#[cfg(feature = "mmap")]
+impl MappedReader {
+    pub fn open(
+        path: impl AsRef<Path>,
+        strategy: lw_mmap::MapStrategy,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            model: lw_mmap::MappedModel::open(path, strategy)?,
+        })
+    }
+
+    pub fn prefetch(&self, offset: u64, len: usize) -> io::Result<()> {
+        self.model.prefetch(offset as usize, len)
+    }
+
+    pub fn release(&self, offset: u64, len: usize) -> io::Result<()> {
+        self.model.release(offset as usize, len)
+    }
+
+    pub fn len(&self) -> usize {
+        self.model.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.model.is_empty()
+    }
+}
+
+#[cfg(feature = "mmap")]
+impl ExpertReader for MappedReader {
+    fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        let bytes = self.model.bytes();
+        let start = usize::try_from(offset)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset does not fit usize"))?;
+        let end = start
+            .checked_add(buf.len())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "range overflow"))?;
+        if end > bytes.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "expert read hit the end of the mapping",
+            ));
+        }
+        buf.copy_from_slice(&bytes[start..end]);
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CacheStats {
     pub demand_hits: u64,
@@ -462,6 +520,29 @@ mod tests {
         // Predicted experts live in layer 1 and are only prefetched.
         assert!(cache.is_resident(key(1, 7)));
         assert_eq!(cache.stats().demand_misses, 8);
+    }
+
+    #[cfg(feature = "mmap")]
+    #[test]
+    fn mapped_reader_serves_experts_and_prefetches() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("lw-moe-mmap-{stamp}.bin"));
+        let data: Vec<u8> = (0..4096).map(|i| (i % 253) as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+        let reader = MappedReader::open(&path, lw_mmap::MapStrategy::LowMemory).unwrap();
+        assert_eq!(reader.len(), data.len());
+        let mut buf = [0u8; 32];
+        reader.read_exact_at(100, &mut buf).unwrap();
+        assert_eq!(&buf[..], &data[100..132]);
+        assert!(reader.read_exact_at(data.len() as u64 - 8, &mut buf).is_err());
+        reader.prefetch(0, 4096).unwrap();
+        reader.release(0, 4096).unwrap();
+        reader.read_exact_at(0, &mut buf).unwrap();
+        assert_eq!(&buf[..], &data[..32]);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
