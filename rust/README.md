@@ -85,7 +85,8 @@ disk reporting uses `sysinfo`, so it works on all three platforms.
 ```
 
 Environment variables: `LW_SD_CLI`, `LW_LES_CLI`, `LW_WHISPER_CLI`,
-`LW_FFMPEG`, `LW_FFPROBE`, `LW_DATA_DIR`, `LW_TASKS_FILE`, `LW_MAX_ENGINES`.
+`LW_FFMPEG`, `LW_FFPROBE`, `LW_DATA_DIR`, `LW_TASKS_FILE`, `LW_MAX_ENGINES`,
+`LW_MAX_UPLOAD_BYTES` (multipart cap, default 4 GiB; bodies are spooled to disk).
 
 Then:
 

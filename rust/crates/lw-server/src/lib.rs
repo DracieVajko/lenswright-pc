@@ -135,6 +135,17 @@ async fn document_svg(
     Ok(Json(json!({"sanitized": clean, "output": stored})))
 }
 
+/// A multipart route: the default axum body limit is 2 MB, which rejects real
+/// audio/video/model uploads before they reach the spool.
+fn upload<H, T>(handler: H) -> axum::routing::MethodRouter<AppState>
+where
+    H: axum::handler::Handler<T, AppState>,
+    T: 'static,
+{
+    let limit = usize::try_from(media::max_upload_bytes()).unwrap_or(usize::MAX);
+    post(handler).layer(axum::extract::DefaultBodyLimit::max(limit))
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/", get(webui))
@@ -153,7 +164,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/models/transports", get(model_transports))
         .route("/v1/models/custom", get(list_custom_models))
         .route("/v1/models/add", post(add_custom_model))
-        .route("/v1/models/import", post(import_custom_model))
+        .route("/v1/models/import", upload(import_custom_model))
         .route("/v1/models/delete", post(delete_custom_model))
         .route("/v1/models/uninstall", post(uninstall_model))
         .route("/v1/models/release", post(release_model))
@@ -210,8 +221,8 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/chat/completions", post(chat_completions))
         .route("/v1/audio/voices", get(audio::voices))
         .route("/v1/audio/speech", post(audio::speech))
-        .route("/v1/audio/transcriptions", post(audio::transcribe))
-        .route("/v1/audio/translations", post(audio::translate))
+        .route("/v1/audio/transcriptions", upload(audio::transcribe))
+        .route("/v1/audio/translations", upload(audio::translate))
         .route("/v1/jobs", get(list_jobs))
         .route("/v1/jobs/{rid}", get(get_job))
         .route("/v1/jobs/{rid}/cancel", post(cancel_job))
@@ -221,16 +232,16 @@ pub fn router(state: AppState) -> Router {
             get(get_secrets).put(put_secrets),
         )
         .route("/v1/ffmpeg/presets", get(media::presets))
-        .route("/v1/ffmpeg/convert-video", post(media::convert_video))
-        .route("/v1/ffmpeg/convert-audio", post(media::convert_audio))
-        .route("/v1/ffmpeg/convert-image", post(media::convert_image))
-        .route("/v1/ffmpeg/extract-audio", post(media::extract_audio))
-        .route("/v1/ffmpeg/trim", post(media::trim))
-        .route("/v1/ffmpeg/compress", post(media::compress))
-        .route("/v1/ffmpeg/info", post(media::info))
-        .route("/v1/ffmpeg/run", post(media::raw))
-        .route("/v1/videos/upscale", post(media::video_upscale))
-        .route("/v1/documents/extract", post(documents::document_extract))
+        .route("/v1/ffmpeg/convert-video", upload(media::convert_video))
+        .route("/v1/ffmpeg/convert-audio", upload(media::convert_audio))
+        .route("/v1/ffmpeg/convert-image", upload(media::convert_image))
+        .route("/v1/ffmpeg/extract-audio", upload(media::extract_audio))
+        .route("/v1/ffmpeg/trim", upload(media::trim))
+        .route("/v1/ffmpeg/compress", upload(media::compress))
+        .route("/v1/ffmpeg/info", upload(media::info))
+        .route("/v1/ffmpeg/run", upload(media::raw))
+        .route("/v1/videos/upscale", upload(media::video_upscale))
+        .route("/v1/documents/extract", upload(documents::document_extract))
         .route("/v1/documents/svg", post(document_svg))
         .route("/v1/tasks", get(tasks::list).post(tasks::create))
         .route(
@@ -1894,11 +1905,15 @@ mod tests {
     use tower::ServiceExt;
 
     fn temp_models() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("lw-server-{stamp}"));
+        // Parallel tests can share one clock tick; the counter keeps the
+        // directories distinct so state never leaks between tests.
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("lw-server-{stamp}-{seq}"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("sd15.gguf"), b"x").unwrap();
         dir
@@ -1909,6 +1924,14 @@ mod tests {
         state.jobs = JobRegistry::in_memory();
         state.outputs = OutputStore::new(dir.join("outputs"));
         state.secrets = SecretsStore::new(dir.join("secrets.json"));
+        // AppState::new otherwise puts the model registry and task file in
+        // the process working directory, which parallel tests would share.
+        state.model_manager = std::sync::Arc::new(models::ModelManager::new(
+            dir,
+            dir.join("custom_models.json"),
+        ));
+        state.task_registry = tasks::TaskRegistry::new(dir.join("tasks.json"));
+        state.data_dir = dir.to_path_buf();
         state
     }
 
@@ -1972,6 +1995,42 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn large_multipart_upload_is_accepted_and_spooled() {
+        let dir = temp_models();
+        let app = router(test_state(&dir));
+        let big = vec![7u8; 3 * 1024 * 1024];
+        let (boundary, body) = multipart_body(
+            &[("name", "big"), ("kind", "custom"), ("engine", "custom")],
+            "big.gguf",
+            &big,
+        );
+        let res = app
+            .oneshot(
+                Request::post("/v1/models/import")
+                    .header(
+                        "content-type",
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = res.status();
+        let body = body_json(res).await;
+        assert_eq!(status, StatusCode::OK, "unexpected body: {body}");
+        assert_eq!(body["id"], "big");
+        let target = dir.join("big").join("big.gguf");
+        assert_eq!(
+            std::fs::metadata(target).unwrap().len(),
+            big.len() as u64,
+            "the whole upload must reach the model folder"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

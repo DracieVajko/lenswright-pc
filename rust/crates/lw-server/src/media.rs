@@ -12,7 +12,16 @@ use tokio::io::AsyncWriteExt;
 use crate::{ApiError, AppState};
 
 /// Default cap for one streamed upload; override with LW_MAX_UPLOAD_BYTES.
-const DEFAULT_MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub(crate) const DEFAULT_MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+/// The effective multipart cap, shared by the body-limit layer and the spool.
+pub(crate) fn max_upload_bytes() -> u64 {
+    std::env::var("LW_MAX_UPLOAD_BYTES")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(DEFAULT_MAX_UPLOAD_BYTES)
+}
 
 /// A multipart upload spooled to a temporary file.
 ///
@@ -89,11 +98,7 @@ impl Upload {
 
 pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
     let mut up = Upload::default();
-    let max_bytes = std::env::var("LW_MAX_UPLOAD_BYTES")
-        .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|v| *v > 0)
-        .unwrap_or(DEFAULT_MAX_UPLOAD_BYTES);
+    let max_bytes = max_upload_bytes();
     while let Some(mut field) = mp
         .next_field()
         .await
