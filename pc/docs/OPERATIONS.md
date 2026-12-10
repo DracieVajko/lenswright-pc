@@ -20,15 +20,15 @@ loading, requests get `503 {"error":"loading model"}`. `/health` shows
 - Windows service `Lenswright` (NSSM) runs as `LocalSystem`, start type
   **Automatic**, working directory `pc/`.
 - Service `PYTHONPATH` points at the user's Python 3.14 site-packages because
-  `C:\Python314` itself has no uvicorn/fastapi (`C:\Users\<user>\AppData\Roaming\Python\Python314\site-packages`).
+  `C:\Python314` itself has no uvicorn/fastapi (`%APPDATA%\Python\Python314\site-packages`).
 - Bind: `0.0.0.0:8101` (LAN + Tailscale + localhost).
 - Firewall rule `Lenswright 8101 (LAN)` allows inbound TCP 8101 on
   Domain/Private profiles.
 - Recovery: service failure restarts after 5 s, 10 s, then 30 s; the failure
   counter resets after 24 h.
 - Verified: `http://127.0.0.1:8101/health`,
-  `http://10.10.96.195:8101/health` and
-  `http://100.88.219.120:8101/health` all return 200.
+  `http://<pc-ip>:8101/health` and
+  `http://<tailscale-ip>:8101/health` all return 200.
 
 `0.0.0.0` binding without `LENSWRIGHT_API_TOKEN` exposes an unauthenticated API
 to the whole reachable network. Set the token before using this outside a

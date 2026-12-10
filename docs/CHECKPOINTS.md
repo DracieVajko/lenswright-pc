@@ -651,8 +651,8 @@ fetch-on-demand script would be a single point of failure. The compromise is
 provenance: `pc/scripts/NSSM.md` pins version 2.24, the public-domain license,
 the exact size and SHA256, and documents the verification command.
 
-**Personal addresses.** Tailscale (`100.88.219.120`) and the phone's LAN IP
-(`192.168.1.60`) were baked into scripts and docs. They are now environment
+**Personal addresses.** Tailscale (`<tailscale-ip>`) and the phone's LAN IP
+(`<phone-ip>`) were baked into scripts and docs. They are now environment
 variables (`LENSWRIGHT_ALLOWED_HOST`) or placeholders, so the same files work for any
 machine without editing and without publishing someone's network layout.
 

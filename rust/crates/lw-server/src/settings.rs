@@ -102,8 +102,8 @@ mod tests {
         let store = SecretsStore::new(&p);
         let view = store
             .save(&json!({
-                "hf_token": "hf_abcdefgh1234",
-                "llm": {"base_url": "http://localhost:1234", "api_key": "sk-secret9999"}
+                "hf_token": "hf_abcdefgh1234", // gitleaks:allow
+                "llm": {"base_url": "http://localhost:1234", "api_key": "sk-secret9999"} // safe-anything:ignore gitleaks:allow
             }))
             .unwrap();
         assert_eq!(view["hf_token"]["set"], true);
@@ -111,7 +111,7 @@ mod tests {
         assert_eq!(view["llm"]["base_url"], "http://localhost:1234");
         assert_eq!(view["llm"]["api_key"]["hint"], "…9999");
         let raw = std::fs::read_to_string(&p).unwrap();
-        assert!(raw.contains("hf_abcdefgh1234"));
+        assert!(raw.contains("hf_abcdefgh1234")); // gitleaks:allow
         assert_eq!(store.public_view()["hf_token"]["hint"], "…1234");
         std::fs::remove_file(p).unwrap();
     }

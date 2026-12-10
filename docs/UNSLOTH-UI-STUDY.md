@@ -1,6 +1,6 @@
 # Unsloth Studio (Desktop) UI/engine study
 
-Date: 2026-12-09. Target: `C:\Users\DracieVajko\AppData\Local\Unsloth Studio (Desktop)\unsloth-studio.exe`
+Date: 2026-12-09. Target: `%LOCALAPPDATA%\Unsloth Studio (Desktop)\unsloth-studio.exe`
 (36 MB), static inspection only. REA MCP tools are not registered in this session,
 so this is a supported static pass (strings and asset names), not decompilation.
 No Unsloth process was started or modified.

@@ -10,8 +10,8 @@ independently from Lenswright's own design.
 
 ## What was inspected
 
-- `C:\Users\DracieVajko\.unsloth\studio\tauri.log` (runtime log)
-- `C:\Users\DracieVajko\.unsloth\studio\unsloth_studio\Lib\site-packages\studio\`
+- `%USERPROFILE%\.unsloth\studio\tauri.log` (runtime log)
+- `%USERPROFILE%\.unsloth\studio\unsloth_studio\Lib\site-packages\studio\`
   - `backend\routes\*.py` (route inventory, read-only)
   - `backend\routes\__init__.py`, `sidebar_sections.py`
   - `INFERENCE_ENGINES.md`, `MCP.md`, `PDF_OCR.md`

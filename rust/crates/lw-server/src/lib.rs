@@ -977,7 +977,7 @@ async fn add_custom_model(
     Ok(Json(json!({
         "id": id,
         "name": name,
-        "repo_id": repo,
+        "repo_id": repo, // gitleaks:allow
         "file": file,
         "url": url,
         "state": state_value["state"],
@@ -2204,7 +2204,7 @@ mod tests {
         let body = body_json(res).await;
         assert!(body["engines"]["ffmpeg"].as_str().is_some());
 
-        let payload = json!({"hf_token": "hf_secret1234"}).to_string();
+        let payload = json!({"hf_token": "hf_secret1234"}).to_string(); // gitleaks:allow
         let res = app
             .clone()
             .oneshot(
