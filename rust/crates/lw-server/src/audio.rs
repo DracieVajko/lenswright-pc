@@ -139,12 +139,9 @@ async fn transcribe_impl(
         ))
     })?;
     let stamp = stamp();
-    let input = std::env::temp_dir().join(format!("lw-asr-{stamp}{}", up.suffix()));
+    let input = up.file_path.clone();
     let wav = std::env::temp_dir().join(format!("lw-asr-{stamp}.wav"));
     let prefix = std::env::temp_dir().join(format!("lw-asr-{stamp}"));
-    tokio::fs::write(&input, &up.file)
-        .await
-        .map_err(|e| ApiError::Internal(format!("cannot stage upload: {e}")))?;
 
     let convert = run(
         &state.ffmpeg,
@@ -153,7 +150,6 @@ async fn transcribe_impl(
         std::time::Duration::from_secs(300),
     )
     .await;
-    let _ = tokio::fs::remove_file(&input).await;
     match convert {
         Ok(out) if out.success() => {}
         Ok(out) => {

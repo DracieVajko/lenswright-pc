@@ -368,9 +368,45 @@ pub fn encode_repo_path(path: &str) -> String {
         file_name: &str,
         bytes: &[u8],
     ) -> Result<Value, String> {
-        if bytes.is_empty() {
-            return Err("empty file".into());
-        }
+        self.import_with(name, kind, engine, file_name, |target| {
+            std::fs::write(target, bytes).map_err(|e| e.to_string())?;
+            Ok(bytes.len() as u64)
+        })
+    }
+
+    /// Import from a file on disk. The bytes are copied by the OS, never held
+    /// in memory, so a multi-GB checkpoint is safe.
+    pub fn import_file(
+        &self,
+        name: &str,
+        kind: &str,
+        engine: &str,
+        file_name: &str,
+        source: &Path,
+    ) -> Result<Value, String> {
+        let size = std::fs::metadata(source)
+            .map_err(|e| format!("cannot stat upload: {e}"))?
+            .len();
+        self.import_with(name, kind, engine, file_name, |target| {
+            let copied = std::fs::copy(source, target).map_err(|e| e.to_string())?;
+            if copied != size {
+                return Err(format!("copied {copied} of {size} bytes"));
+            }
+            Ok(size)
+        })
+    }
+
+    fn import_with<F>(
+        &self,
+        name: &str,
+        kind: &str,
+        engine: &str,
+        file_name: &str,
+        write: F,
+    ) -> Result<Value, String>
+    where
+        F: FnOnce(&Path) -> Result<u64, String>,
+    {
         let id = sanitize_id(name);
         if id.is_empty() {
             return Err("invalid model name".into());
@@ -388,14 +424,24 @@ pub fn encode_repo_path(path: &str) -> String {
         let dir = self.root.join(&id);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let target = dir.join(&safe_name);
-        std::fs::write(&target, bytes).map_err(|e| e.to_string())?;
+        let size = match write(&target) {
+            Ok(size) => size,
+            Err(e) => {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(e);
+            }
+        };
+        if size == 0 {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err("empty file".into());
+        }
         let sha = sha256_file(&target).map_err(|e| e.to_string())?;
         let manifest = json!({
             "id": id, "kind": if kind.is_empty() { "custom" } else { kind },
             "engine": if engine.is_empty() { "custom" } else { engine },
             "installed_at": unix_now(),
             "imported": true,
-            "files": [{"path": safe_name, "size": bytes.len(), "sha256": sha}],
+            "files": [{"path": safe_name, "size": size, "sha256": sha}],
         });
         std::fs::write(
             self.manifest_path(&id),
@@ -640,6 +686,23 @@ mod tests {
         assert_eq!(m.list_custom().len(), 1);
         assert!(m.import("imported", "image", "", "w.gguf", b"x").is_err());
         assert!(m.import("empty", "image", "", "w.gguf", b"").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn import_file_copies_from_disk() {
+        let (m, root) = manager();
+        let source = root.join("source.gguf");
+        std::fs::write(&source, b"weights from disk").unwrap();
+        let entry = m
+            .import_file("streamed", "image", "stable-diffusion.cpp", "s.gguf", &source)
+            .unwrap();
+        assert_eq!(entry["id"], "streamed");
+        let status = m.status("streamed");
+        assert_eq!(status["installed"], true);
+        let target = root.join("streamed").join("s.gguf");
+        assert_eq!(std::fs::read(&target).unwrap(), b"weights from disk");
+        assert!(m.import_file("x", "image", "", "e.gguf", &root.join("missing")).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

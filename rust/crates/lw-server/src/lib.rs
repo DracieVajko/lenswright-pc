@@ -874,7 +874,7 @@ async fn import_custom_model(
     let engine = up.field("engine", "custom");
     state
         .model_manager
-        .import(&name, &kind, &engine, &up.filename, &up.file)
+        .import_file(&name, &kind, &engine, &up.filename, &up.file_path)
         .map(Json)
         .map_err(ApiError::BadRequest)
 }
