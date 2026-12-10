@@ -475,7 +475,7 @@ async fn preflight_model(
         })));
     };
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    let profile = catalogue::CompatibilityProfile::local();
+    let profile = catalogue::CompatibilityProfile::local_for(&state.models_dir);
     let kind = lw_engine::models::classify(&path);
     let runtime = match kind {
         lw_engine::ModelKind::Les => "llama.cpp-omni",
@@ -733,7 +733,7 @@ async fn find_models(
 async fn models_catalog(State(state): State<AppState>) -> Json<Value> {
     Json(model_catalog::catalog_json(
         &state,
-        &catalogue::CompatibilityProfile::local(),
+        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
     ))
 }
 
@@ -1141,7 +1141,7 @@ async fn create_benchmark(
 }
 
 async fn get_catalogue(State(state): State<AppState>) -> Json<Value> {
-    let profile = catalogue::CompatibilityProfile::local();
+    let profile = catalogue::CompatibilityProfile::local_for(&state.models_dir);
     Json(catalogue::catalogue_json(&state, &profile))
 }
 
@@ -1203,14 +1203,16 @@ async fn compatibility(
     Ok(Json(entry.to_json(&profile)))
 }
 
-async fn device_profile_route() -> Json<Value> {
-    Json(catalogue::device_profile(&catalogue::CompatibilityProfile::local()))
+async fn device_profile_route(State(state): State<AppState>) -> Json<Value> {
+    Json(catalogue::device_profile(
+        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
+    ))
 }
 
 async fn list_models(State(state): State<AppState>) -> Json<Value> {
     let catalogue = model_catalog::catalog_json(
         &state,
-        &catalogue::CompatibilityProfile::local(),
+        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
     );
     let data = catalogue["models"].clone();
     let first = |kind: &str| {
@@ -1767,7 +1769,7 @@ async fn get_settings(
         .unwrap_or(8101);
     let catalogue = model_catalog::catalog_json(
         &state,
-        &catalogue::CompatibilityProfile::local(),
+        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
     );
     let audio_models: Vec<String> = catalogue["models"]
         .as_array()
@@ -1989,6 +1991,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[cfg(unix)]
     fn multipart_body(
         fields: &[(&str, &str)],
         file_name: &str,
