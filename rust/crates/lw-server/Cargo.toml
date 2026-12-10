@@ -17,6 +17,7 @@ sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+sysinfo = { version = "0.40.5", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]
 http-body-util.workspace = true

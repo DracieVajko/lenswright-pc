@@ -15,18 +15,46 @@ pub struct CompatibilityProfile {
     pub runtimes: HashSet<String>,
 }
 
+const GIB: f64 = 1_073_741_824.0;
+
+/// Free space on the disk that holds `path`, in GiB.
+fn disk_free_gib(path: &Path) -> f64 {
+    let probe = std::fs::canonicalize(path)
+        .or_else(|_| std::fs::canonicalize(path.parent().unwrap_or(path)))
+        .unwrap_or_else(|_| path.to_path_buf());
+    let Ok(disks) = sysinfo::Disks::new_with_refreshed_list() else {
+        return 0.0;
+    };
+    disks
+        .iter()
+        .filter(|disk| probe.starts_with(disk.mount_point()))
+        .max_by_key(|disk| disk.mount_point().components().count())
+        .map(|disk| disk.available_space() as f64 / GIB)
+        .unwrap_or(0.0)
+}
+
 impl CompatibilityProfile {
     pub fn local() -> Self {
+        Self::local_for(Path::new("."))
+    }
+
+    /// Memory and the free disk that holds `models_dir`. The same code path
+    /// runs on Windows, Linux and macOS through `sysinfo`.
+    pub fn local_for(models_dir: &Path) -> Self {
+        let (total_ram, free_ram) = match sysinfo::System::new() {
+            Ok(mut system) => {
+                system.refresh_memory();
+                (system.total_memory(), system.available_memory())
+            }
+            Err(_) => (0, 0),
+        };
         let mut profile = Self {
-            total_ram_gb: read_meminfo_kib("/proc/meminfo", "MemTotal") / 1_048_576.0,
-            free_ram_gb: read_meminfo_kib("/proc/meminfo", "MemAvailable") / 1_048_576.0,
-            free_disk_gb: 0.0,
+            total_ram_gb: total_ram as f64 / GIB,
+            free_ram_gb: free_ram as f64 / GIB,
+            free_disk_gb: disk_free_gib(models_dir),
             thermal: 0,
             runtimes: HashSet::new(),
         };
-        if let Ok(statvfs) = std::fs::read_to_string("/proc/mounts") {
-            let _ = statvfs;
-        }
         if profile.total_ram_gb <= 0.0 {
             profile.total_ram_gb = 8.0;
             profile.free_ram_gb = 4.0;
@@ -74,22 +102,6 @@ impl CompatibilityProfile {
             },
         })
     }
-}
-
-fn read_meminfo_kib(path: &str, key: &str) -> f64 {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| {
-            text.lines().find_map(|line| {
-                let (name, rest) = line.split_once(':')?;
-                if name == key {
-                    rest.split_whitespace().next()?.parse::<f64>().ok()
-                } else {
-                    None
-                }
-            })
-        })
-        .unwrap_or(0.0)
 }
 
 #[derive(Clone, Debug)]
@@ -319,4 +331,13 @@ mod tests {
         assert!(find_path(&dir, "../secret").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
+    #[test]
+    fn local_for_reads_memory_and_disk_on_every_platform() {
+        let profile = CompatibilityProfile::local_for(Path::new("."));
+        assert!(profile.total_ram_gb > 0.0);
+        assert!(profile.free_ram_gb >= 0.0);
+        assert!(profile.free_ram_gb <= profile.total_ram_gb);
+        assert!(profile.free_disk_gb >= 0.0);
+    }
+
 }
