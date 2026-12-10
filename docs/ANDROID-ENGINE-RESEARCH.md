@@ -38,6 +38,10 @@ model weights:
 - **No source and no license** (GitHub has only README and release APKs, all
   rights reserved). No code, resource or asset from this APK is reused. The
   inspection supplied architecture evidence only.
+- Tooling: the REA CLI decoded the manifest and resources with apktool;
+  `inspect-android-package` was blocked because the optional JADX MCP JAR was
+  not configured, so jadx 1.5.6 decompiled the DEX. The APK identity was
+  verified independently (size and SHA-256 above).
 
 ## Open-source engines surveyed
 
