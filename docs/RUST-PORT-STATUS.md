@@ -6,7 +6,7 @@ test or a measured run; **Partial** means the route exists but a backend or
 input format is missing; **Todo** means it still lives only in Python.
 
 The Rust PC server is `rust/` (`lw-server`). It builds and tests with
-`cargo test` in WSL: **133 tests, 0 failures** (29 engine, 89 server, 6 `lw-moe`, 6 `lw-gguf`, 3 `lw-mmap`); 134 with `-p lw-moe --features mmap`.
+`cargo test` in WSL: **134 tests, 0 failures** (29 engine, 90 server, 6 `lw-moe`, 6 `lw-gguf`, 3 `lw-mmap`); 135 with `-p lw-moe --features mmap`.
 
 ## PC API
 
