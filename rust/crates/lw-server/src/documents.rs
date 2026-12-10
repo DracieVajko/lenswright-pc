@@ -123,13 +123,16 @@ pub async fn document_extract(
     mp: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
+    let bytes = tokio::fs::read(&up.file_path)
+        .await
+        .map_err(|e| ApiError::Internal(format!("cannot read upload: {e}")))?;
     let suffix = PathBuf::from(&up.filename)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
     let (text, method) = if suffix == "pdf" {
-        match extract_pdf(&up.file) {
+        match extract_pdf(&bytes) {
             Ok(text) => (text, "pdf-text"),
             Err(error) => {
                 return Err(ApiError::BadRequest(format!(
@@ -138,7 +141,7 @@ pub async fn document_extract(
             }
         }
     } else {
-        extract_text_or_docx(&up.file, &up.filename)
+        extract_text_or_docx(&bytes, &up.filename)
     };
     // Images need the OCR engine; report honestly rather than returning
     // binary garbage as if it were extracted text.

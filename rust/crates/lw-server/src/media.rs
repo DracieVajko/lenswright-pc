@@ -1,25 +1,57 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use axum::body::Bytes;
 use axum::extract::{Multipart, State};
 use axum::Json;
 use base64::Engine as _;
 use lw_engine::ffmpeg;
 use lw_engine::run;
 use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
 
 use crate::{ApiError, AppState};
 
-#[derive(Default)]
+/// Default cap for one streamed upload; override with LW_MAX_UPLOAD_BYTES.
+const DEFAULT_MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+/// A multipart upload spooled to a temporary file.
+///
+/// The body is never held in memory: each chunk is appended to disk, and the
+/// file is deleted when the request ends. Callers that need bytes (ZIP/PDF
+/// parsing) read it explicitly; media callers pass the path to FFmpeg.
 pub(crate) struct Upload {
-    pub(crate) file: Bytes,
+    pub(crate) file_path: PathBuf,
+    pub(crate) file_len: u64,
     pub(crate) filename: String,
     pub(crate) fields: HashMap<String, String>,
     pub(crate) args: Vec<String>,
 }
 
+impl Default for Upload {
+    fn default() -> Self {
+        Self {
+            file_path: PathBuf::new(),
+            file_len: 0,
+            filename: String::new(),
+            fields: HashMap::new(),
+            args: Vec::new(),
+        }
+    }
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        if !self.file_path.as_os_str().is_empty() {
+            let _ = std::fs::remove_file(&self.file_path);
+        }
+    }
+}
+
 impl Upload {
+    pub(crate) fn has_file(&self) -> bool {
+        self.file_len > 0 && self.file_path.is_file()
+    }
+
     pub(crate) fn field(&self, key: &str, default: &str) -> String {
         self.fields
             .get(key)
@@ -57,7 +89,12 @@ impl Upload {
 
 pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
     let mut up = Upload::default();
-    while let Some(field) = mp
+    let max_bytes = std::env::var("LW_MAX_UPLOAD_BYTES")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(DEFAULT_MAX_UPLOAD_BYTES);
+    while let Some(mut field) = mp
         .next_field()
         .await
         .map_err(|e| ApiError::BadRequest(format!("bad multipart: {e}")))?
@@ -65,10 +102,38 @@ pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
         let name = field.name().unwrap_or("").to_string();
         if name == "file" {
             up.filename = field.file_name().unwrap_or("file.bin").to_string();
-            up.file = field
-                .bytes()
+            let path = std::env::temp_dir().join(format!(
+                "lw-up-{}{}",
+                nanos(),
+                safe_suffix(&up.filename)
+            ));
+            let mut sink = tokio::fs::File::create(&path)
                 .await
-                .map_err(|e| ApiError::BadRequest(format!("cannot read file: {e}")))?;
+                .map_err(|e| ApiError::Internal(format!("cannot stage upload: {e}")))?;
+            let mut total = 0u64;
+            loop {
+                let chunk = field
+                    .chunk()
+                    .await
+                    .map_err(|e| ApiError::BadRequest(format!("cannot read file: {e}")))?;
+                let Some(chunk) = chunk else { break };
+                total += chunk.len() as u64;
+                if total > max_bytes {
+                    drop(sink);
+                    let _ = tokio::fs::remove_file(&path).await;
+                    return Err(ApiError::BadRequest(format!(
+                        "upload exceeds {max_bytes} bytes (raise LW_MAX_UPLOAD_BYTES)"
+                    )));
+                }
+                sink.write_all(&chunk)
+                    .await
+                    .map_err(|e| ApiError::Internal(format!("cannot stage upload: {e}")))?;
+            }
+            sink.flush()
+                .await
+                .map_err(|e| ApiError::Internal(format!("cannot stage upload: {e}")))?;
+            up.file_path = path;
+            up.file_len = total;
         } else {
             let value = field.text().await.unwrap_or_default();
             if name == "arg" {
@@ -78,10 +143,26 @@ pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
             }
         }
     }
-    if up.file.is_empty() {
+    if !up.has_file() {
         return Err(ApiError::BadRequest("Empty file".into()));
     }
     Ok(up)
+}
+
+fn safe_suffix(filename: &str) -> String {
+    let suffix: String = Path::new(filename)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .take(16)
+        .collect();
+    if suffix.is_empty() {
+        ".bin".into()
+    } else {
+        format!(".{suffix}")
+    }
 }
 
 fn nanos() -> u128 {
@@ -127,11 +208,8 @@ where
     F: FnOnce(&Path, &Path) -> Result<Vec<String>, String>,
 {
     let stamp = nanos();
-    let input = std::env::temp_dir().join(format!("lw-in-{stamp}{}", up.suffix()));
+    let input = up.file_path.clone();
     let output = std::env::temp_dir().join(format!("lw-out-{stamp}{out_ext}"));
-    tokio::fs::write(&input, &up.file)
-        .await
-        .map_err(|e| ApiError::Internal(format!("cannot stage upload: {e}")))?;
     let args = match build(&input, &output) {
         Ok(args) => args,
         Err(message) => {
@@ -142,7 +220,6 @@ where
     let result = run(&state.ffmpeg, &args, &[], state.timeout)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let _ = tokio::fs::remove_file(&input).await;
     if !result.success() {
         let _ = tokio::fs::remove_file(&output).await;
         return Err(ApiError::Internal(result.error_detail()));
@@ -307,12 +384,9 @@ pub async fn compress(
         .parse()
         .map_err(|_| ApiError::BadRequest("bad target_size_mb".into()))?;
     let stamp = nanos();
-    let input = std::env::temp_dir().join(format!("lw-in-{stamp}{}", up.suffix()));
+    let input = up.file_path.clone();
     let output = std::env::temp_dir().join(format!("lw-out-{stamp}.mp4"));
     let passlog = std::env::temp_dir().join(format!("lw-pass-{stamp}"));
-    tokio::fs::write(&input, &up.file)
-        .await
-        .map_err(|e| ApiError::Internal(format!("cannot stage upload: {e}")))?;
     let info = probe(&state, &input).await;
     let duration = info["format"]["duration"]
         .as_str()
@@ -333,7 +407,8 @@ pub async fn compress(
             break;
         }
     }
-    let _ = tokio::fs::remove_file(&input).await;
+    let _ = tokio::fs::remove_file(format!("{}.0.log", passlog.display())).await;
+    let _ = tokio::fs::remove_file(format!("{}.mbtree", passlog.display())).await;
     if let Some(detail) = failed {
         let _ = tokio::fs::remove_file(&output).await;
         return Err(ApiError::Internal(detail));
@@ -360,12 +435,7 @@ pub async fn info(
     mp: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
-    let input = std::env::temp_dir().join(format!("lw-info-{}{}", nanos(), up.suffix()));
-    tokio::fs::write(&input, &up.file)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let value = probe(&state, &input).await;
-    let _ = tokio::fs::remove_file(&input).await;
+    let value = probe(&state, &up.file_path).await;
     Ok(Json(value))
 }
 
@@ -390,4 +460,29 @@ pub async fn raw(
     })
     .await?;
     Ok(Json(out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spool_file_is_deleted_on_drop() {
+        let path = std::env::temp_dir().join(format!("lw-drop-{}", nanos()));
+        std::fs::write(&path, b"x").unwrap();
+        {
+            let mut up = Upload::default();
+            up.file_path = path.clone();
+            up.file_len = 1;
+            assert!(up.has_file());
+        }
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn suffix_is_sanitized() {
+        assert_eq!(safe_suffix("a.GGUF"), ".gguf");
+        assert_eq!(safe_suffix("noext"), ".bin");
+        assert_eq!(safe_suffix("x./../y"), ".bin");
+    }
 }
