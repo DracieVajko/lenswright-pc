@@ -531,12 +531,12 @@ scripts, requirements, contracts.
       are test fixtures: `jfk.wav` 0.35 MB, `tone_3s.wav`, `test_5s.mp4`).
 - [x] **Secrets:** none. The scanner's credential hits were documentation
       placeholders, now replaced with environment-variable examples.
-- [x] **Personal addresses removed:** `100.88.219.120` (Tailscale) was hardcoded
+- [x] **Personal addresses removed:** `<tailscale-ip>` (Tailscale) was hardcoded
       in `Switch-Service-ToUnified.ps1`, `migrate-service-paths.ps1` and a
-      `test_api.py` docstring; `192.168.1.60` (the phone) in
+      `test_api.py` docstring; `<phone-ip>` (the phone) in
       `android/contract-compat.md`. The scripts now read `LENSWRIGHT_ALLOWED_HOST`,
       docs use placeholders. Remaining IPs are generic examples
-      (`192.168.1.50`, `100.64.0.0/10`).
+      (<pc-ip>, the Tailscale CGNAT range).
 - [x] **Temporary-looking files:** `android/tools/tools_fetch_tmp.ps1` and
       `tools_ndk_tmp.ps1` were real setup scripts → renamed to
       `fetch-cmdline-tools.ps1` and `install-ndk.ps1`. No `fix*.py`, `tmp_*`,
@@ -820,8 +820,8 @@ Android (`Android/data/<pkg>/files/output/<kind>/`):
 
 - [x] The server now binds `0.0.0.0` (autostart runner and manual start), so
       `127.0.0.1`, the LAN IP and the Tailscale IP all answer.
-- [x] Verified: `/health` on 127.0.0.1, 10.15.14.87 (LAN) and
-      100.88.219.120 (Tailscale); WebSocket `/v1/realtime` over the Tailscale
+- [x] Verified: `/health` on 127.0.0.1, <pc-ip> (LAN) and
+      <tailscale-ip> (Tailscale); WebSocket `/v1/realtime` over the Tailscale
       IP returned the expected transcript.
 - [x] Inbound TCP 8101 already allowed by the existing Lenswright/Odysseus firewall
       rules. No auth: trusted LAN/tailnet only, never public.

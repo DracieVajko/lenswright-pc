@@ -36,3 +36,7 @@ __pycache__/
 
 # Rust build outputs
 rust/target/
+
+# Code-health tool state (not source)
+.desloppify/
+scorecard.png

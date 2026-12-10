@@ -124,7 +124,7 @@ wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/e/LenswrightPC/rust && CARGO_TARGET_DIR
 wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/e/LenswrightPC/rust && CARGO_TARGET_DIR=/tmp/lw-pc-target /root/.cargo/bin/cargo build -p lw-cli && /tmp/lw-pc-target/debug/lw serve --bind 0.0.0.0:8102 --models /path/to/models"
 
 # Android unit tests
-cd C:\Users\DracieVajko\Downloads\PC_Commands\AI\Lenswright\android
+cd <repo>\android
 .\gradlew.bat :app:testDebugUnitTest --no-daemon
 
 # Android Rust bridge

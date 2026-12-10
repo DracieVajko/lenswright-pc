@@ -91,6 +91,11 @@ function previewRef(inp){
   const img = document.getElementById('refprev');
   img.src = URL.createObjectURL(f); img.style.display='block';
 }
+function esc(value){
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
 async function refresh(){
   const st = document.getElementById('status');
   try {
@@ -114,9 +119,9 @@ async function refresh(){
     const w = document.getElementById('warn');
     if (miss.length) { w.style.display='block'; w.textContent = 'Missing model files: '+miss.join(', ')+'. Generation will fail until weights are restored.'; }
     else { w.style.display='none'; }
-    st.innerHTML = 'server <b class="ok">OK</b> · models: '+MODELS.length+' · loaded: '+(h.model||'none (lazy)')
+    st.innerHTML = 'server <b class="ok">OK</b> · models: '+MODELS.length+' · loaded: '+esc(h.model||'none (lazy)')
       + (h.busy ? ' · <b class="bad">BUSY</b> (queue: '+(h.queue||0)+')' : '');
-  } catch(e){ st.innerHTML = 'server <b class="bad">UNREACHABLE</b> · '+e; }
+  } catch(e){ st.innerHTML = 'server <b class="bad">UNREACHABLE</b> · '+esc(e); }
 }
 function rid(){ return Math.random().toString(16).slice(2)+Date.now().toString(16); }
 function addCard(src, caption, fname){

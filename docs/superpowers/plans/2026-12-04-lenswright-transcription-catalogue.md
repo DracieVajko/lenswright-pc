@@ -17,7 +17,7 @@
 - Never fabricate benchmarks, RAM/VRAM figures or hardware-support claims. Self-reported model-card results stay labelled self-reported.
 - Source deletion happens only after at least one non-empty output artifact is stored; never on error, cancel, 409 or 500.
 - `both` means `.txt` transcript + `.srt` subtitles; `.md`, `.vtt`, `.json`, `verbose_json` are separate choices.
-- Catalogue snapshot files in `data/catalogue/` stay byte-identical to `C:\Users\DracieVajko\Downloads\playwright documents\local_ai_model_catalogue\`.
+- Catalogue snapshot files in `data/catalogue/` stay byte-identical to `<catalogue-dir>`.
 - Preserve existing public APIs and features; add fields alongside existing ones rather than replacing them.
 - No Android device is attached. Do not claim on-device validation, thermal behaviour, Vulkan support or download completion.
 - Do not commit, push or deploy without explicit authorization. Leave changes uncommitted and report them.

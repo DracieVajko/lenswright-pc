@@ -17,7 +17,7 @@ A separate ad-hoc job is currently transcribing `D:\Projekty\sfera` with `large-
 3. Add recording quality presets on Android and log the chosen preset.
 4. Add an in-app debug console plus Logcat mirror: every button, setting change, request, step, success, warning and failure, with timestamps and level filters; no secrets or raw audio bytes.
 5. Add determinate progress for the whole batch, each file and each processing step on Android.
-6. Add batch folder processing for `C:\Users\DracieVajko\Music\Recordings` on PC, and the equivalent SAF folder flow on Android.
+6. Add batch folder processing for `%USERPROFILE%\Music\Recordings` on PC, and the equivalent SAF folder flow on Android.
 7. Make every model picker installed-only, with an explicit empty state and a link to Models; preserve a selection if it remains installed, otherwise fall back to the default installed model.
 8. Change Android Whisper defaults: full `large-v3-turbo` as default, keep `q5_0` as a fast option, add `large-v3` and `tiny` as verified installable assets.
 9. Expand both catalogues with the Playwright snapshot records and add `adriandj3/Liquid-Fusion-VL-2B` as an active download using `Q4_K_M + mmproj` with status `runtime_pending`.
@@ -35,7 +35,7 @@ A separate ad-hoc job is currently transcribing `D:\Projekty\sfera` with `large-
 
 ## Constraints and evidence
 
-- Source catalogues in `C:\Users\DracieVajko\Downloads\playwright documents\local_ai_model_catalogue\` are already mirrored byte-for-byte in `data/catalogue/` (30 PC + 19 Android records). They are metadata, not install manifests.
+- Source catalogues in `<catalogue-dir>` are already mirrored byte-for-byte in `data/catalogue/` (30 PC + 19 Android records). They are metadata, not install manifests.
 - Verified Whisper GGML files (HF API, 2026-12-04):
   - `ggml-large-v3-turbo.bin`: 1 624 555 275 B, SHA-256 `1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69`
   - `ggml-large-v3.bin`: 3 095 033 483 B, SHA-256 `64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2`
@@ -64,7 +64,7 @@ The user chose option 1 and specifically chose an active Download button for `Q4
 - Recording quality is three presets, not free bitrate/sample-rate fields: `spare` 64 kbps / 22.05 kHz, `standard` 128 kbps / 44.1 kHz, `high` 192 kbps / 48 kHz, with fallback to standard when `prepare()` fails.
 - Console is an in-app panel mirrored to Logcat, with level filters, bounded history and a clear/export action.
 - Progress is shown at batch, file and step level.
-- PC batch root is `C:\Users\DracieVajko\Music\Recordings` (existing scripts use the nested `Record` folder; the implementation must make the root configurable and default to the user’s stated path).
+- PC batch root is `%USERPROFILE%\Music\Recordings` (existing scripts use the nested `Record` folder; the implementation must make the root configurable and default to the user’s stated path).
 
 ## Implementation outline
 
@@ -79,7 +79,7 @@ The user chose option 1 and specifically chose an active Download button for `Q4
 
 - WebUI transcribe form: replace the single `Format` select with `Output` (`both`, `txt`, `md`, `srt`, `vtt`, `json`, `verbose_json`), keep VAD and auto-split, add “Delete source after success” checkbox.
 - `generateTr()` sends the new fields and renders either text or subtitle responses; after success it shows the saved outputs and the deletion result.
-- Batch panel: configurable folder defaulting to `C:\Users\DracieVajko\Music\Recordings`, recursive file discovery with existing extensions, per-file progress and a run/cancel button. Reuse `pc/scripts/transcribe_recordings.py` pipeline rather than duplicating ASR logic.
+- Batch panel: configurable folder defaulting to `%USERPROFILE%\Music\Recordings`, recursive file discovery with existing extensions, per-file progress and a run/cancel button. Reuse `pc/scripts/transcribe_recordings.py` pipeline rather than duplicating ASR logic.
 - Server: honour `delete_source` only after `OutputStore` confirms at least one non-empty artifact; log the decision; never delete on 409/500/cancel.
 - Tests: output-format mapping, delete-after-success guard, progress event schema, batch discovery with a temp folder.
 

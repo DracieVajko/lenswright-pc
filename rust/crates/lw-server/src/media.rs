@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use axum::body::Bytes;
 use axum::extract::{Multipart, State};
 use axum::Json;
 use base64::Engine as _;
@@ -12,7 +13,7 @@ use crate::{ApiError, AppState};
 
 #[derive(Default)]
 pub(crate) struct Upload {
-    pub(crate) file: Vec<u8>,
+    pub(crate) file: Bytes,
     pub(crate) filename: String,
     pub(crate) fields: HashMap<String, String>,
     pub(crate) args: Vec<String>,
@@ -67,8 +68,7 @@ pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
             up.file = field
                 .bytes()
                 .await
-                .map_err(|e| ApiError::BadRequest(format!("cannot read file: {e}")))?
-                .to_vec();
+                .map_err(|e| ApiError::BadRequest(format!("cannot read file: {e}")))?;
         } else {
             let value = field.text().await.unwrap_or_default();
             if name == "arg" {

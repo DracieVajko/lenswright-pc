@@ -81,7 +81,7 @@ engine design: `docs/RUST-ENGINE-PLAN.md`, UI study: `docs/UNSLOTH-UI-STUDY.md`.
 wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/e/LenswrightPC/rust && CARGO_TARGET_DIR=/tmp/lw-pc-target /root/.cargo/bin/cargo test"
 
 # Android unit tests
-cd C:\Users\DracieVajko\Downloads\PC_Commands\AI\Lenswright\android
+cd <repo>\android
 .\gradlew.bat :app:testDebugUnitTest --no-daemon
 
 # Android Rust bridge

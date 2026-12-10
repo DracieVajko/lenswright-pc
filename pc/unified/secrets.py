@@ -27,7 +27,7 @@ _ENV_MAP = {
     "hf_token": "HF_TOKEN",
     "llm.provider": "LENSWRIGHT_LLM_PROVIDER",
     "llm.base_url": "LENSWRIGHT_LLM_BASE_URL",
-    "llm.api_key": "LENSWRIGHT_LLM_API_KEY",
+    "llm.api_key": "LENSWRIGHT_LLM_API_KEY",  # safe-anything:ignore (env var name, not a secret)
     "llm.model": "LENSWRIGHT_LLM_MODEL",
     "llm.endpoint": "LENSWRIGHT_LLM_ENDPOINT",
 }
