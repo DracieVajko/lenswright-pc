@@ -25,6 +25,8 @@ pub mod tasks;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -1404,6 +1406,24 @@ struct LesApiRequest {
     depth: u32,
 }
 
+/// Read only the tail of an engine log. A failed decode is capped at 64 KB
+/// instead of pulling a multi-megabyte log into memory for a short diagnostic.
+async fn read_log_tail(path: &Path, max_bytes: u64) -> String {
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
+        return String::new();
+    };
+    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(max_bytes);
+    if start > 0 && file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::with_capacity((len - start).min(max_bytes) as usize);
+    if file.read_to_end(&mut buf).await.is_err() {
+        return String::new();
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 fn default_les_tokens() -> u32 {
     256
 }
@@ -1504,7 +1524,7 @@ async fn run_les(
     let result = run(&cli, &les_req.args(), &LesRequest::env(depth), state.timeout)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let log_text = tokio::fs::read_to_string(&log).await.unwrap_or_default();
+    let log_text = read_log_tail(&log, 64 * 1024).await;
     let _ = tokio::fs::remove_file(&log).await;
     if !result.success() {
         return Err(ApiError::Unavailable(result.error_detail()));
@@ -1868,6 +1888,23 @@ mod tests {
     async fn body_json(response: Response) -> Value {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn log_tail_reads_only_the_end() {
+        let dir = temp_models();
+        let log = dir.join("engine.log");
+        let mut text = String::new();
+        for i in 0..20_000 {
+            text.push_str(&format!("line {i:05} padding padding padding\n"));
+        }
+        std::fs::write(&log, &text).unwrap();
+        let tail = read_log_tail(&log, 4096).await;
+        assert!(tail.len() <= 4096);
+        assert!(tail.ends_with("line 19999 padding padding padding\n"));
+        assert!(!tail.contains("line 00000"));
+        assert_eq!(read_log_tail(&dir.join("missing.log"), 4096).await, "");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
