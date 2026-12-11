@@ -83,27 +83,27 @@ QWEN_ASR_IDS = {"qwen3-asr-0.6b", "qwen3-asr-1.7b", "qwencleo-asr-1.7b"}
 
 
 def _qwen_model(model_id: str):
-    model = _models.get(model_id)
-    if model is not None:
-        return model
+    cached = _models.get(model_id)
+    if cached is not None:
+        return cached
     # Refuse rather than fault: a load that does not fit can kill the process.
     from unified.ram import refusal as _ram_refusal
     msg = _ram_refusal(_dir(model_id), what=f"{model_id} (ASR)")
     if msg:
         raise RuntimeError(msg)
     import torch
-    from qwen_asr import Qwen3ASRModel
+    from transformers import AutoModelForMultimodalLM, AutoProcessor
 
     cuda = torch.cuda.is_available()
-    model = Qwen3ASRModel.from_pretrained(
+    processor = AutoProcessor.from_pretrained(str(_dir(model_id)))
+    model = AutoModelForMultimodalLM.from_pretrained(
         str(_dir(model_id)),
         dtype=torch.bfloat16 if cuda else torch.float32,
         device_map="cuda:0" if cuda else "cpu",
-        max_inference_batch_size=1,
-        max_new_tokens=512,
     )
-    _models[model_id] = model
-    return model
+    pair = (processor, model)
+    _models[model_id] = pair
+    return pair
 
 
 def _dir(model_id: str) -> Path:
@@ -162,17 +162,24 @@ def transcribe(audio_path: str, language: str | None = None,
                model_id: str | None = None) -> tuple[str, str]:
     mid = model_id or MODEL_ID
     if mid in QWEN_ASR_IDS:
-        # Qwen3-ASR ships its own transcribe() API; the generic ASR pipeline
-        # passes the wrong tensor shapes to generate().
-        model = _qwen_model(mid)
-        lang_name = LANG_NAMES.get((language or "").lower()) if language else None
-        results = model.transcribe(audio=str(audio_path), language=lang_name)
-        if not results:
-            return "", language or ""
-        first = results[0]
-        text = getattr(first, "text", "") or ""
-        lang = getattr(first, "language", "") or (language or "")
-        return text.strip(), str(lang)
+        # Native Transformers API (transformers >= 5.13): the processor builds
+        # the chat prompt and decodes the language tag + transcription.
+        import torch
+
+        processor, model = _qwen_model(mid)
+        lang_name = None
+        if language and language not in ("auto", ""):
+            lang_name = LANG_NAMES.get(language.lower(), language)
+        inputs = processor.apply_transcription_request(
+            audio=str(audio_path), language=lang_name)
+        inputs = inputs.to(model.device, model.dtype)
+        with torch.inference_mode():
+            output_ids = model.generate(**inputs, max_new_tokens=512, do_sample=False)
+        generated = output_ids[:, inputs["input_ids"].shape[1]:]
+        parsed = processor.decode(generated, return_format="parsed")[0]
+        text = (parsed.get("transcription") or "").strip()
+        lang = parsed.get("language") or language or ""
+        return text, str(lang)
     pipe = _pipeline(mid)
     kwargs = {"chunk_length_s": 30}
     if language and language not in ("auto", ""):

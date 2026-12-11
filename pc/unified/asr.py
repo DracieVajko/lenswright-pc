@@ -94,6 +94,18 @@ def engines() -> tuple[AsrEngine, ...]:
                 install_hint="python pc/download_models.py nb-whisper-medium",
                 module=hf_asr,
             ),
+            AsrEngine(
+                name="hf-qwen3-asr",
+                prefix="qwen3-asr",
+                install_hint="python pc/download_models.py qwen3-asr-0.6b",
+                module=hf_asr,
+            ),
+            AsrEngine(
+                name="hf-qwencleo-asr",
+                prefix="qwencleo",
+                install_hint="python pc/download_models.py qwencleo-asr-1.7b",
+                module=hf_asr,
+            ),
         )
     return _ENGINES
 

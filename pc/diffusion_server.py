@@ -782,6 +782,7 @@ def _discover_models() -> dict:
         "qwen3-vl-2b", "Vision", "VLM",
         "faster-whisper-large", "faster-whisper-turbo", "granite-speech-470m",
         "nemotron-transcribe-30b-a4b-nvfp4", "qwen3-asr-0.6b",
+        "qwen3-asr-1.7b", "qwen3-forced-aligner-0.6b", "qwencleo-asr-1.7b",
         "supertonic-3-tts-int8",
         "RealESRGAN_x4v3", "swinir-realsr-x4", "Upscale",
         "z-image-turbo", "z-image-turbo-fp8",
