@@ -1,8 +1,12 @@
 """Transcribe every video/audio under the AI Income Challenge folder.
 
-Model: faster-whisper large-v3 (most accurate installed), CUDA float16 with a
-CPU int8 fallback. Audio is decoded with ffmpeg to 16 kHz mono and passed to
-faster-whisper as a numpy array (its PyAV path is broken in this environment).
+Model: faster-whisper, selected with LENSWRIGHT_ASR_MODEL (default: large;
+the recordings runner defaults to turbo). Device: LENSWRIGHT_ASR_DEVICE or
+auto - CTranslate2 only accelerates on NVIDIA CUDA, so AMD/Intel/Apple GPUs
+transcribe on the CPU (AMD GPU ASR is available through whisper.cpp Vulkan in
+the server path, not here). Audio is decoded with ffmpeg to 16 kHz mono and
+passed to faster-whisper as a numpy array (its PyAV path is broken in this
+environment).
 
 Input level handling:
     Recordings made with a very low mic gain land near -50 dB and Whisper's
@@ -35,8 +39,9 @@ import numpy as np
 
 ROOT = Path(os.environ.get("LENSWRIGHT_ASR_ROOT", Path.cwd()))
 OUT_DIR = ROOT / "_transcripts"
-MODEL_DIR = str(Path(__file__).resolve().parents[1] / "models" / "faster-whisper-large")
-FFMPEG = "ffmpeg"
+MODEL_NAME = os.environ.get("LENSWRIGHT_ASR_MODEL", "large").strip() or "large"
+MODEL_DIR = str(Path(__file__).resolve().parents[1] / "models" / f"faster-whisper-{MODEL_NAME}")
+FFMPEG = os.environ.get("LENSWRIGHT_FFMPEG", "ffmpeg")
 TMP_DIR = Path(os.environ.get("TEMP", ".")) / "lenswright_asr"
 EXTS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".wmv", ".m4v",
         ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma"}
@@ -51,6 +56,65 @@ MAX_AUTO_GAIN_DB = 50.0
 VAD_FILTER = os.environ.get("LENSWRIGHT_ASR_VAD", "1").strip().lower() not in (
     "0", "false", "no", "off")
 BEAM_SIZE = int(os.environ.get("LENSWRIGHT_ASR_BEAM", "1"))
+ASR_LANG = (os.environ.get("LENSWRIGHT_ASR_LANG") or "").strip() or None
+# Anti-loop decoding: Whisper can repeat one phrase forever on music or noisy
+# speech. The compression-ratio fallback alone did not catch it here, so the
+# n-gram block and a mild repetition penalty are on by default.
+NO_REPEAT_NGRAM = int(os.environ.get("LENSWRIGHT_ASR_NO_REPEAT_NGRAM", "3"))
+REPETITION_PENALTY = float(os.environ.get("LENSWRIGHT_ASR_REPETITION_PENALTY", "1.05"))
+COMPRESSION_RATIO = float(os.environ.get("LENSWRIGHT_ASR_COMPRESSION_RATIO", "2.2"))
+HALLUCINATION_SILENCE = float(os.environ.get("LENSWRIGHT_ASR_HALLUCINATION_SILENCE", "2.0"))
+
+
+def _default_threads() -> int:
+    """Physical cores when psutil is present: SMT rarely speeds up gemm."""
+    try:
+        import psutil
+
+        physical = psutil.cpu_count(logical=False)
+        if physical:
+            return int(physical)
+    except Exception:
+        pass
+    return os.cpu_count() or 4
+
+
+CPU_THREADS = int(os.environ.get("LENSWRIGHT_ASR_THREADS", "0")) or _default_threads()
+
+
+def resolve_device() -> tuple[str, str]:
+    """Return (device, compute_type) for faster-whisper/CTranslate2.
+
+    CTranslate2 has exactly two backends here: CUDA (NVIDIA) and CPU. ROCm is
+    not a CTranslate2 backend, so an AMD GPU does not make device='cuda' work;
+    requesting it would only crash and fall back. Explicit env wins, otherwise
+    CUDA is used only when it is actually available.
+    """
+    want = (os.environ.get("LENSWRIGHT_ASR_DEVICE") or "auto").strip().lower()
+    cpu_compute = (os.environ.get("LENSWRIGHT_ASR_COMPUTE") or "int8").strip() or "int8"
+    if want in ("cpu", "off"):
+        return "cpu", cpu_compute
+    # CTranslate2's CUDA probe can report compute types without a CUDA device,
+    # so the driver-level check comes first (nvidia-smi), unless the user
+    # explicitly asked for cuda.
+    import shutil
+
+    explicit_cuda = want in ("cuda", "gpu")
+    if not explicit_cuda and not shutil.which("nvidia-smi"):
+        return "cpu", cpu_compute
+    try:
+        import ctranslate2
+
+        cuda_types = ctranslate2.get_supported_compute_types("cuda")
+    except Exception:
+        cuda_types = set()
+    if cuda_types:
+        return "cuda", "float16" if "float16" in cuda_types else "float32"
+    if not explicit_cuda:
+        return "cpu", cpu_compute
+    log(f"  device cuda was requested but is not usable; using CPU")
+    return "cpu", cpu_compute
+
 
 
 def log(msg):
@@ -133,13 +197,19 @@ def target_stem(path: Path) -> str:
 
 def load_model(device, compute):
     from faster_whisper import WhisperModel
-    return WhisperModel(MODEL_DIR, device=device, compute_type=compute)
+    kwargs = {"cpu_threads": CPU_THREADS} if device == "cpu" else {}
+    return WhisperModel(MODEL_DIR, device=device, compute_type=compute, **kwargs)
 
 
 def run_transcription(model, audio):
     segments_iter, info = model.transcribe(
-        audio, beam_size=BEAM_SIZE, vad_filter=VAD_FILTER,
-        condition_on_previous_text=False)
+        audio, language=ASR_LANG, beam_size=BEAM_SIZE, vad_filter=VAD_FILTER,
+        condition_on_previous_text=False,
+        no_repeat_ngram_size=NO_REPEAT_NGRAM,
+        repetition_penalty=REPETITION_PENALTY,
+        compression_ratio_threshold=COMPRESSION_RATIO,
+        hallucination_silence_threshold=HALLUCINATION_SILENCE,
+    )
     segments = [
         {"start": round(float(s.start), 2), "end": round(float(s.end), 2),
          "text": (s.text or "").strip()}
@@ -161,7 +231,7 @@ def write_outputs(stem, path, duration, segments, info, gain_db, gain_reason):
     (OUT_DIR / f"{stem}.srt").write_text(srt, encoding="utf-8")
     (OUT_DIR / f"{stem}.json").write_text(json.dumps({
         "source": str(path),
-        "model": "faster-whisper-large",
+        "model": f"faster-whisper-{MODEL_NAME}",
         "language": getattr(info, "language", None),
         "duration_s": round(duration, 1),
         "gain_db": gain_db,
@@ -174,7 +244,10 @@ def write_outputs(stem, path, duration, segments, info, gain_db, gain_reason):
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     TMP_DIR.mkdir(parents=True, exist_ok=True)
-    log(f"cuda dll dirs: {add_cuda_dlls()}")
+    device, compute = resolve_device()
+    if device == "cuda":
+        log(f"cuda dll dirs: {add_cuda_dlls()}")
+    log(f"device={device} compute={compute} threads={CPU_THREADS if device == 'cpu' else '-'}")
 
     files = sorted(
         p for p in ROOT.rglob("*") if p.is_file() and p.suffix.lower() in EXTS
@@ -182,10 +255,9 @@ def main():
     if len(sys.argv) > 1:
         needle = sys.argv[1].lower()
         files = [p for p in files if needle in str(p).lower()]
-    log(f"{len(files)} media files, model=large-v3")
+    log(f"{len(files)} media files, model={MODEL_NAME}")
 
     model = None
-    device = "cuda"
     for path in files:
         stem = target_stem(path)
         out_txt = OUT_DIR / f"{stem}.txt"
@@ -202,16 +274,18 @@ def main():
             log(f"  audio {duration / 60:.1f} min decoded in {time.time() - t_start:.0f}s")
 
             if model is None:
-                model = load_model(device, "float16")
-                log("  model loaded on cuda/float16")
+                model = load_model(device, compute)
+                log(f"  model loaded on {device}/{compute}")
 
             t0 = time.time()
             try:
                 segments, info = run_transcription(model, audio)
             except Exception as exc:
-                log(f"  cuda failed ({type(exc).__name__}: {str(exc)[:160]}); retry cpu/int8")
-                model = load_model("cpu", "int8")
-                device = "cpu"
+                if device == "cpu":
+                    raise
+                log(f"  {device} failed ({type(exc).__name__}: {str(exc)[:160]}); retry cpu/int8")
+                device, compute = "cpu", "int8"
+                model = load_model(device, compute)
                 segments, info = run_transcription(model, audio)
 
             if not segments and gain_db < MAX_AUTO_GAIN_DB:

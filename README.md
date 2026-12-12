@@ -17,29 +17,46 @@ independently; the original author now focuses on the Android app.
 | `data/` | curated model/runtime catalogue metadata and schemas |
 | `testdata/` | small audio/image/video fixtures used by the test drivers |
 | `tools/` | developer utilities and launchers |
+| `install.ps1` / `install.sh` | clean install: detects the GPU and installs the matching torch wheel + requirements |
 | `Start-Lenswright.bat` / `Stop-Lenswright.bat` | Windows launchers |
 
 Model weights are **not** included. They are downloaded on demand into
 `pc/models/` and are ignored by Git.
 
-## Quick start (Windows)
+## Quick start
+
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/DracieVajko/lenswright-pc.git
+cd lenswright-pc
+.\install.ps1            # detects the GPU and installs the matching torch wheel
+.\Start-Lenswright.bat
+```
+
+Linux / macOS:
+
+```bash
+git clone https://github.com/DracieVajko/lenswright-pc.git
+cd lenswright-pc
+./install.sh             # NVIDIA CUDA, AMD ROCm (Linux), Apple MPS or CPU
+pc/.venv/bin/python -m uvicorn unified_server:app --host 127.0.0.1 --port 8101 --app-dir pc
+```
+
+Open `http://127.0.0.1:8101/webui`.
+
+AMD machines: see [`docs/AMD.md`](docs/AMD.md) for what runs on the GPU, what
+runs on the CPU, and the Vulkan whisper.cpp path.
+
+Manual install (any OS):
 
 ```powershell
 cd pc
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-
-# optional: inspect/download models; the server starts without weights
-python download_models.py --list
-python download_models.py --preset odysseus-default
-
 python -m uvicorn unified_server:app --host 127.0.0.1 --port 8101
 ```
-
-Open `http://127.0.0.1:8101/webui`.
-
-Or double-click `Start-Lenswright.bat` in the repository root.
 
 Full instructions: [`pc/docs/INSTALL.md`](pc/docs/INSTALL.md). API contract:
 [`pc/docs/UNIFIED-CONTRACT.md`](pc/docs/UNIFIED-CONTRACT.md).

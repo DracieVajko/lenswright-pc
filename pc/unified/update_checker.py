@@ -1,6 +1,12 @@
-"""Auto-update checker for Lenswright.
+"""Auto-update checker for Lenswright PC.
 
-Checks GitHub for new commits and provides update functionality.
+Compares the local git checkout with the GitHub repository and can pull the
+latest commit from the tracked branch. Both actions are explicit: nothing is
+fetched or merged in the background. The server keeps running the old code
+until it is restarted, so every apply result says that clearly.
+
+Works from a normal clone. A zip/copy without .git is reported as such instead
+of pretending an update happened.
 """
 import json
 import logging
@@ -11,8 +17,10 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-REPO_URL = "https://api.github.com/repos/DracieVajko/Lenswright"
-LOCAL_REPO = Path(__file__).resolve().parent.parent
+REPO_SLUG = "DracieVajko/lenswright-pc"
+REPO_URL = f"https://api.github.com/repos/{REPO_SLUG}"
+# pc/unified/update_checker.py -> pc/unified -> pc -> repository root
+LOCAL_REPO = Path(__file__).resolve().parents[2]
 
 
 def _git(*args, cwd=None):
@@ -21,117 +29,146 @@ def _git(*args, cwd=None):
         r = subprocess.run(
             ["git", *args],
             cwd=cwd or str(LOCAL_REPO),
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, timeout=60,
         )
         return r.returncode, r.stdout.strip(), r.stderr.strip()
     except Exception as e:
         return -1, "", str(e)
 
 
+def is_git_checkout() -> bool:
+    rc, out, _ = _git("rev-parse", "--is-inside-work-tree")
+    return rc == 0 and out == "true"
+
+
+def current_branch() -> str:
+    wanted = os.environ.get("LENSWRIGHT_UPDATE_BRANCH", "").strip()
+    if wanted:
+        return wanted
+    rc, out, _ = _git("rev-parse", "--abbrev-ref", "HEAD")
+    return out if rc == 0 and out and out != "HEAD" else "main"
+
+
 def get_current_sha() -> str:
-    """Get the current local commit SHA."""
     rc, out, _ = _git("rev-parse", "HEAD")
     return out if rc == 0 else ""
 
 
-def get_latest_sha() -> str:
-    """Fetch the latest commit SHA from GitHub."""
+def get_latest_sha(branch: str = "") -> str:
+    """Latest commit SHA on GitHub for the branch (empty when offline)."""
+    branch = branch or current_branch()
     try:
-        url = f"{REPO_URL}/commits/main"
-        req = urllib.request.Request(url, headers={"Accept": "application/vnd.github.v3+json"})
+        url = f"{REPO_URL}/commits/{branch}"
+        req = urllib.request.Request(
+            url, headers={"Accept": "application/vnd.github.v3+json"})
         with urllib.request.urlopen(req, timeout=10) as r:
-            data = json.load(r)
-            return data.get("sha", "")
+            return json.load(r).get("sha", "")
     except Exception as e:
         logger.warning("Failed to check GitHub for updates: %s", e)
         return ""
 
 
-def get_commits_behind() -> int:
-    """Get number of commits behind origin/main."""
-    rc, out, _ = _git("rev-list", "--count", "HEAD..origin/main")
+def _counts(branch: str) -> tuple[int, int]:
+    """(commits behind origin, commits ahead of origin)."""
+    rc1, behind, _ = _git("rev-list", "--count", f"HEAD..origin/{branch}")
+    rc2, ahead, _ = _git("rev-list", "--count", f"origin/{branch}..HEAD")
     try:
-        return int(out) if rc == 0 else 0
+        return (int(behind) if rc1 == 0 else 0, int(ahead) if rc2 == 0 else 0)
     except ValueError:
-        return 0
+        return 0, 0
+
+
+def is_dirty() -> bool:
+    rc, out, _ = _git("status", "--porcelain")
+    return rc == 0 and bool(out)
 
 
 def check_update() -> dict:
-    """Check if an update is available.
-
-    Returns dict with:
-        current_sha: str
-        latest_sha: str
-        update_available: bool
-        commits_behind: int
-        changelog: list of commit messages
-    """
+    """Report whether GitHub has a newer commit than this checkout."""
+    branch = current_branch()
+    if not is_git_checkout():
+        return {
+            "update_available": False, "git": False, "branch": branch,
+            "commits_behind": 0, "commits_ahead": 0, "changelog": [],
+            "error": "This copy is not a git checkout; reinstall from a clone to update.",
+        }
+    rc_remote, _, _ = _git("remote", "get-url", "origin")
+    if rc_remote != 0:
+        return {
+            "update_available": False, "git": True, "branch": branch,
+            "commits_behind": 0, "commits_ahead": 0, "changelog": [],
+            "error": "No 'origin' remote is configured; nothing to update from.",
+        }
+    _git("fetch", "origin", branch)
     current = get_current_sha()
-    latest = get_latest_sha()
-
+    rc, remote, _ = _git("rev-parse", f"origin/{branch}")
+    latest = remote if rc == 0 else get_latest_sha(branch)
+    behind, ahead = _counts(branch)
     if not current or not latest:
         return {
-            "current_sha": current,
-            "latest_sha": latest,
-            "update_available": False,
-            "commits_behind": 0,
-            "changelog": [],
-            "error": "Could not determine update status",
+            "current_sha": current, "latest_sha": latest, "git": True,
+            "branch": branch, "update_available": False, "commits_behind": 0,
+            "commits_ahead": ahead, "changelog": [],
+            "error": "Could not determine update status (offline?)",
         }
-
-    if current == latest:
-        return {
-            "current_sha": current[:8],
-            "latest_sha": latest[:8],
-            "update_available": False,
-            "commits_behind": 0,
-            "changelog": [],
-        }
-
-    # Fetch to get the diff
-    _git("fetch", "origin", "main")
-    behind = get_commits_behind()
-
-    # Get changelog
-    rc, out, _ = _git("log", "--oneline", f"HEAD..origin/main")
+    rc, out, _ = _git("log", "--oneline", f"HEAD..origin/{branch}")
     changelog = [line.strip() for line in out.splitlines() if line.strip()]
-
     return {
         "current_sha": current[:8],
         "latest_sha": latest[:8],
-        "update_available": True,
+        "git": True,
+        "branch": branch,
+        "update_available": current != latest,
         "commits_behind": behind,
+        "commits_ahead": ahead,
+        "dirty": is_dirty(),
         "changelog": changelog[:20],
     }
 
 
 def apply_update() -> dict:
-    """Apply the update by pulling from origin/main.
+    """Fast-forward this checkout to origin/<branch>, keeping local changes."""
+    branch = current_branch()
+    if not is_git_checkout():
+        return {"success": False,
+                "message": "This copy is not a git checkout; update by cloning again."}
+    _git("fetch", "origin", branch)
+    behind, ahead = _counts(branch)
+    if behind == 0:
+        message = "Already up to date."
+        if ahead > 0:
+            message = (f"Already up to date with origin/{branch}; "
+                       f"the local branch has {ahead} unpushed commit(s).")
+        return {"success": True, "message": message, "restart_required": False}
+    if ahead > 0:
+        return {"success": False,
+                "message": f"Local branch has {ahead} commit(s) not on origin/{branch}; "
+                           "refusing to overwrite them. Push or rebase first."}
 
-    Returns dict with success status and message.
-    """
-    # Stash local changes
-    _git("stash")
+    stashed = False
+    if is_dirty():
+        rc, _, err = _git("stash", "push", "--include-untracked",
+                          "-m", "lenswright auto-update")
+        if rc != 0:
+            return {"success": False, "message": f"Could not stash local changes: {err}"}
+        stashed = True
 
-    # Pull
-    rc, out, err = _git("pull", "origin", "main")
+    rc, out, err = _git("merge", "--ff-only", f"origin/{branch}")
     if rc != 0:
-        # Restore stash
-        _git("stash", "pop")
-        return {"success": False, "message": f"Pull failed: {err}"}
+        if stashed:
+            _git("stash", "pop")
+        return {"success": False, "message": f"Update failed: {err or out}"}
 
-    # Pop stash (may have conflicts)
-    rc2, out2, err2 = _git("stash", "pop")
-    if rc2 != 0:
-        return {
-            "success": True,
-            "message": f"Updated successfully, but stash pop had conflicts: {err2}. "
-                       f"Resolve manually with 'git stash pop'.",
-        }
-
+    stash_note = ""
+    if stashed:
+        rc2, _, err2 = _git("stash", "pop")
+        if rc2 != 0:
+            stash_note = (f" Local changes are still in the stash ({err2}). "
+                          "Resolve with 'git stash pop'.")
     new_sha = get_current_sha()
     return {
         "success": True,
-        "message": f"Updated to {new_sha[:8]}. Restart the server to apply changes.",
+        "message": f"Updated to {new_sha[:8]} on {branch}. Restart the server to apply it.{stash_note}",
         "new_sha": new_sha[:8],
+        "restart_required": True,
     }

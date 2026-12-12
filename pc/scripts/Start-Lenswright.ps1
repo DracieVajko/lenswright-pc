@@ -37,7 +37,7 @@ function Find-Python {
   foreach ($c in $candidates) {
     if ((Test-Path $c) -and (Test-PythonDeps $c)) { return $c }
   }
-  throw "No Python with fastapi/uvicorn/onnxruntime found. Create pc/.venv and pip install -r pc/requirements.txt."
+  throw "No Python with fastapi/uvicorn/onnxruntime found. Run .\install.ps1 from the repository root (it creates pc\.venv and installs the right wheel for this GPU)."
 }
 
 function Test-Lenswright($port) {

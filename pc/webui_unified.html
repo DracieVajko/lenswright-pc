@@ -789,6 +789,14 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div class="stat-card"><span class="k">Catalogue snapshot</span><span class="v">2026-12-09</span><span class="d">data/catalogue</span></div>
 </div>
 <p class="hint" style="margin-top:12px">Shortcuts live in the sidebar: Generate, Transcribe, Upscale, Caption, Edit, Tools, Outputs, Models, Settings and Tasks.</p>
+<div class="eyebrow" style="margin-top:18px">Updates</div>
+<p class="hint">Checks the GitHub repository of this checkout and fast-forwards your branch. The server keeps running the old code until you restart it.</p>
+<div class="row" style="gap:8px;align-items:center">
+<button class="secondary" type="button" onclick="checkUpdate();return false">Check for updates</button>
+<button class="secondary" type="button" id="applyUpdateBtn" onclick="applyUpdate();return false" disabled>Update now</button>
+<span id="updateState" class="hint" style="margin:0"></span>
+</div>
+<pre id="updateLog" class="hint" style="display:none;white-space:pre-wrap;margin-top:8px"></pre>
 </div>
 </div>
 </div>
@@ -3023,6 +3031,7 @@ async function loadSettings(){
       + 'default image model: '+j.default_image_model+'\n'
       + 'audio models: '+(j.audio_models||[]).join(', ')+'\n\n'
       + 'engines:\n'
+      + '  accelerator: '+((j.hardware||{}).accelerator||'unknown')+(j.hardware&&j.hardware.rocm?'  (AMD ROCm)':'')+'\n'
       + '  torch: '+(e.torch?'yes':'no')+'  cuda: '+(e.cuda?'yes':'no')+'\n'
       + '  onnxruntime: '+(e.onnxruntime?'yes':'no')+'\n'
       + '  whisper native: '+(e.whisper_native?'yes':'no')+'\n'
@@ -3047,6 +3056,40 @@ function showSettings(name){
     if (section) section.style.display = on ? '' : 'none';
   }
   if (name === 'models') loadResident();
+}
+
+// ---------- updates ----------
+async function checkUpdate(){
+  const state = document.getElementById('updateState');
+  const logBox = document.getElementById('updateLog');
+  const applyBtn = document.getElementById('applyUpdateBtn');
+  if (!state || !applyBtn) return;
+  state.textContent = 'checking…';
+  applyBtn.disabled = true;
+  if (logBox) { logBox.style.display = 'none'; logBox.textContent = ''; }
+  try {
+    const j = await (await fetch('/v1/update/check')).json();
+    if (j.error) { state.textContent = j.error; return; }
+    if (!j.update_available) { state.textContent = 'up to date ('+(j.current_sha||'?')+')'; return; }
+    state.textContent = j.commits_behind+' commit(s) behind origin/'+j.branch;
+    applyBtn.disabled = false;
+    if (logBox && (j.changelog||[]).length) {
+      logBox.style.display = '';
+      logBox.textContent = j.changelog.join('\n');
+    }
+  } catch(e) { state.textContent = 'check failed: '+e; }
+}
+
+async function applyUpdate(){
+  const state = document.getElementById('updateState');
+  const applyBtn = document.getElementById('applyUpdateBtn');
+  if (!state || !applyBtn) return;
+  applyBtn.disabled = true;
+  state.textContent = 'updating…';
+  try {
+    const j = await (await fetch('/v1/update/apply', {method:'POST'})).json();
+    state.textContent = j.message || (j.success ? 'updated' : 'update failed');
+  } catch(e) { state.textContent = 'update failed: '+e; }
 }
 
 async function loadResident(){

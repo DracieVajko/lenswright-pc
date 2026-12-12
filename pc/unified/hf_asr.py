@@ -94,13 +94,18 @@ def _qwen_model(model_id: str):
     import torch
     from transformers import AutoModelForMultimodalLM, AutoProcessor
 
-    cuda = torch.cuda.is_available()
+    from unified.hardware import torch_device, torch_dtype
+
+    device = torch_device()
     processor = AutoProcessor.from_pretrained(str(_dir(model_id)))
+    # Load on the CPU first, then move: device_map strings are not portable
+    # across CUDA/ROCm/MPS, and a 1.7B checkpoint fits in RAM.
     model = AutoModelForMultimodalLM.from_pretrained(
         str(_dir(model_id)),
-        dtype=torch.bfloat16 if cuda else torch.float32,
-        device_map="cuda:0" if cuda else "cpu",
+        dtype=torch_dtype() or torch.float32,
     )
+    model = model.to(device)
+    logger.info("loaded HF ASR %s on %s", model_id, device)
     pair = (processor, model)
     _models[model_id] = pair
     return pair
@@ -146,12 +151,15 @@ def _pipeline(model_id: str):
     import torch
     from transformers import pipeline
 
+    from unified.hardware import torch_device, torch_dtype
+
     d = _dir(model_id)
     if not d.is_dir():
         raise FileNotFoundError(f"{model_id} not installed in {d}")
-    device = 0 if torch.cuda.is_available() else -1
-    dtype = torch.float16 if device == 0 else torch.float32
-    logger.info("loading HF ASR %s on %s", model_id, "cuda" if device == 0 else "cpu")
+    device_name = torch_device()
+    device = 0 if device_name == "cuda" else (device_name if device_name == "mps" else -1)
+    dtype = torch_dtype() or torch.float32
+    logger.info("loading HF ASR %s on %s", model_id, device_name)
     pipe = pipeline("automatic-speech-recognition", model=str(d),
                     device=device, torch_dtype=dtype)
     _pipes[model_id] = pipe

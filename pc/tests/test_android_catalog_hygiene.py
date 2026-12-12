@@ -1,9 +1,15 @@
 """Android download catalogue must not reintroduce known-broken URLs."""
 from pathlib import Path
 
+import pytest
+
 CATALOG = (Path(__file__).resolve().parents[2]
            / "android" / "app" / "src" / "main" / "java"
            / "eu" / "dracievajko" / "lenswright" / "ModelCatalog.kt")
+
+pytestmark = pytest.mark.skipif(
+    not CATALOG.is_file(),
+    reason="Android sources live in the separate lenswright repository")
 
 BROKEN_URL_FRAGMENTS = (
     # 404: the diffusers repo has no ONNX export.

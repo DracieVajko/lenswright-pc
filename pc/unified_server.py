@@ -399,9 +399,13 @@ if _cors_origins_value:
 
 def _device():
     try:
-        import torch
-        if torch.cuda.is_available():
+        from unified.hardware import mps_available, rocm_available, cuda_available
+        if rocm_available():
+            return "rocm"
+        if cuda_available():
             return "cuda"
+        if mps_available():
+            return "mps"
     except Exception:
         pass
     try:
@@ -1699,12 +1703,18 @@ def settings_info(request: Request):
     import shutil as _sh
     torch_ok = False
     cuda = False
+    hardware_summary = {}
     try:
         import torch
         torch_ok = True
         cuda = torch.cuda.is_available()
     except Exception:
         pass
+    try:
+        from unified.hardware import summary as _hardware_summary
+        hardware_summary = _hardware_summary()
+    except Exception:
+        hardware_summary = {}
     onnx_ok = False
     try:
         import onnxruntime  # noqa: F401
@@ -1736,6 +1746,7 @@ def settings_info(request: Request):
             "ffprobe": _sh.which("ffprobe") or "",
             "ytdlp": _sh.which("yt-dlp") or "",
         },
+        "hardware": hardware_summary,
     }
 
 

@@ -8,6 +8,7 @@ pub mod batch;
 pub mod catalogue;
 pub mod chat;
 pub mod documents;
+pub mod hardware;
 pub mod image_ops;
 pub mod jobs;
 pub mod live;
@@ -22,6 +23,7 @@ pub mod outputs;
 pub mod settings;
 pub mod svg;
 pub mod tasks;
+pub mod update;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -363,6 +365,16 @@ pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Resul
     Ok(())
 }
 
+/// Serve on an already-bound listener (the desktop app binds port 0 and hands
+/// the socket over so it knows the real address before the window opens).
+pub async fn serve_listener(
+    state: AppState,
+    listener: tokio::net::TcpListener,
+) -> anyhow::Result<()> {
+    axum::serve(listener, router(state)).await?;
+    Ok(())
+}
+
 async fn webui() -> Response {
     let html = include_str!("../../../../pc/webui_unified.html");
     (
@@ -386,20 +398,18 @@ async fn image_progress(AxumPath(id): AxumPath<String>) -> Json<Value> {
 }
 
 async fn update_check() -> Json<Value> {
-    Json(json!({
-        "update_available": false,
-        "reason": "the Rust sidecar has no update channel; it is built from this repository",
-    }))
+    let result = tokio::task::spawn_blocking(update::check)
+        .await
+        .unwrap_or_else(|e| json!({"update_available": false, "error": e.to_string()}));
+    Json(result)
 }
 
 async fn update_apply() -> (StatusCode, Json<Value>) {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({
-            "error": "update apply is not implemented in the Rust sidecar",
-            "detail": "pull the repository and rebuild with cargo",
-        })),
-    )
+    let (ok, value) = tokio::task::spawn_blocking(update::apply)
+        .await
+        .unwrap_or_else(|e| (false, json!({"success": false, "message": e.to_string()})));
+    let status = if ok { StatusCode::OK } else { StatusCode::CONFLICT };
+    (status, Json(value))
 }
 
 /// Cheap upper-ish estimate for the context bar: the larger of a word count
@@ -1863,6 +1873,7 @@ async fn get_settings(
             "les": {"available": state.les_cli.is_some(), "cli": path(&state.les_cli)},
             "whisper": {"available": state.whisper_cli.is_some(), "cli": path(&state.whisper_cli)},
         },
+        "hardware": hardware::summary(),
     }))
 }
 

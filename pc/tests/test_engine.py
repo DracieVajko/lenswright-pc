@@ -13,6 +13,11 @@ def _stack_available() -> bool:
 
 
 def test_init_matches_installed_stack():
+    from pathlib import Path
+
+    models_json = Path(__file__).resolve().parents[1] / "models.json"
+    if _stack_available() and not models_json.exists():
+        pytest.skip("pc/models.json is not configured (copy models.json.example)")
     ok = engine.init_diffusion_engine()
     if _stack_available():
         # Import inside the branch: diffusion_server.py assumes torch at

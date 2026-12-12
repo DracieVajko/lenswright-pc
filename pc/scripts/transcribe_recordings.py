@@ -19,9 +19,19 @@ Usage:
     python pc/scripts/transcribe_recordings.py 20261121      # only matching names
 """
 import json
+import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+# The biggest Qwen ASR or Whisper Turbo are both acceptable; Turbo is the
+# default here because CTranslate2 on AMD runs on the CPU and Turbo is the
+# fastest accurate CPU checkpoint. Override with LENSWRIGHT_ASR_MODEL.
+os.environ.setdefault("LENSWRIGHT_ASR_MODEL", "turbo")
 
 import transcribe_income as ti
 
@@ -46,15 +56,17 @@ ATTEMPTS = (
 
 
 def transcribe(model_box, audio, beam, vad):
-    """Run faster-whisper, falling back to CPU int8 when CUDA fails."""
+    """Run faster-whisper, falling back to CPU int8 when an NVIDIA GPU fails."""
     previous = (ti.BEAM_SIZE, ti.VAD_FILTER)
     ti.BEAM_SIZE, ti.VAD_FILTER = beam, vad
     try:
         try:
             return ti.run_transcription(model_box["model"], audio)
         except Exception as exc:
-            ti.log(f"  cuda failed ({type(exc).__name__}: {str(exc)[:160]}); "
-                   "retry cpu/int8")
+            if model_box["device"] == "cpu":
+                raise
+            ti.log(f"  {model_box['device']} failed "
+                   f"({type(exc).__name__}: {str(exc)[:160]}); retry cpu/int8")
             model_box["model"] = ti.load_model("cpu", "int8")
             model_box["device"] = "cpu"
             return ti.run_transcription(model_box["model"], audio)
@@ -68,71 +80,110 @@ def rank(attempt):
     return (quality["ok"], quality["unique_ratio"], quality["words"])
 
 
-def write_recording(model_box, path, base_gain):
-    """Transcribe one recording and write every artifact. Returns a result row."""
-    stem = path.stem
-    decoded_gain = base_gain
-    audio, duration = ti.decode(path, decoded_gain)
-    ti.log(f"  audio {duration / 60:.1f} min decoded")
+CHUNK_SECONDS = int(os.environ.get("LENSWRIGHT_ASR_CHUNK_SECONDS", "480"))
+RATE = 16000
 
+
+def find_cut(audio: np.ndarray, target: int, search_seconds: int = 30) -> int:
+    """Move a chunk boundary to the quietest half second nearby.
+
+    Cutting mid-word is the main cost of chunking. Speech has pauses, so the
+    lowest-energy window within +-30 s is a much better cut than the nominal
+    position.
+    """
+    window = RATE // 2
+    lo = max(0, target - search_seconds * RATE)
+    hi = min(len(audio), target + search_seconds * RATE)
+    if hi - lo <= window:
+        return target
+    best_pos, best_energy = target, None
+    for pos in range(lo, hi - window, RATE):
+        energy = float(np.mean(np.abs(audio[pos:pos + window])))
+        if best_energy is None or energy < best_energy:
+            best_pos, best_energy = pos + window // 2, energy
+    return best_pos
+
+
+def transcribe_chunk(model_box, piece, duration):
+    """Best attempt for one chunk, cheapest first."""
     attempts = []
     for label, beam, vad, extra_gain in ATTEMPTS:
+        audio = piece
         if extra_gain:
-            # Stronger gain than the level-based one, for speech the VAD missed.
-            wanted_gain = min(ti.MAX_AUTO_GAIN_DB, decoded_gain + extra_gain) or extra_gain
-        else:
-            wanted_gain = decoded_gain
-        if wanted_gain != decoded_gain:
-            audio, duration = ti.decode(path, wanted_gain)
-            decoded_gain = wanted_gain
-            ti.log(f"  re-decoded at {decoded_gain:+.1f} dB for {label}")
-
+            # Scale in memory instead of decoding the file again.
+            audio = np.clip(piece * (10 ** (extra_gain / 20.0)), -1.0, 1.0)
         started = time.time()
         segments, info = transcribe(model_box, audio, beam, vad)
         quality = assess_transcript_quality(segments, duration)
-        ti.log(f"  {label}: {len(segments)} segments, {quality['words']} words, "
+        ti.log(f"    {label}: {len(segments)} seg, {quality['words']} words, "
                f"{quality['wpm']:.0f} wpm, unique {quality['unique_ratio']:.2f}, "
                f"{'ok' if quality['ok'] else 'rejected ' + '/'.join(quality['reasons'])} "
                f"({time.time() - started:.0f}s)")
-        attempts.append({
-            "label": label,
-            "segments": segments,
-            "info": info,
-            "gain_db": decoded_gain,
-            "quality": quality,
-        })
+        attempts.append({"label": label, "segments": segments, "info": info,
+                         "quality": quality})
         if quality["ok"]:
             break
+    usable = [a for a in attempts if a["segments"]] or attempts
+    return max(usable, key=rank)
 
-    usable = [a for a in attempts if a["segments"]]
-    if not usable:
-        ti.log(f"  EMPTY {path.name}: no speech detected in any attempt; "
-               "nothing written, a rerun will try again")
+
+def write_recording(model_box, path, base_gain):
+    """Transcribe one recording chunk by chunk and write every artifact.
+
+    A whole-file attempt on a long recording can fall into a local repetition
+    loop that spoils the quality score (and the text after it). Chunking keeps
+    one bad region from infecting the rest, lets each chunk retry with stronger
+    decoding, and makes the whole run resumable at file granularity.
+    """
+    stem = path.stem
+    audio, duration = ti.decode(path, base_gain)
+    ti.log(f"  audio {duration / 60:.1f} min decoded")
+
+    chunk_samples = max(30, CHUNK_SECONDS) * RATE
+    segments_all, languages, review = [], [], []
+    start = 0
+    index = 0
+    while start < len(audio):
+        index += 1
+        end = len(audio)
+        if start + chunk_samples < len(audio):
+            end = find_cut(audio, start + chunk_samples)
+        piece = audio[start:end]
+        offset = start / RATE
+        ti.log(f"  chunk {index}: {offset / 60:.1f}-{end / RATE / 60:.1f} min")
+        winner = transcribe_chunk(model_box, piece, len(piece) / RATE)
+        for seg in winner["segments"]:
+            segments_all.append({
+                "start": round(offset + seg["start"], 2),
+                "end": round(offset + seg["end"], 2),
+                "text": seg["text"],
+            })
+        lang = getattr(winner["info"], "language", None)
+        if lang:
+            languages.append(str(lang))
+        if not winner["quality"]["ok"]:
+            review.append(index)
+        start = end
+
+    if not segments_all:
+        ti.log(f"  EMPTY {path.name}: no speech detected; nothing written, "
+               "a rerun will try again")
         return {"file": str(path), "txt": None, "digest": None, "status": "empty",
-                "attempts": [{"label": a["label"], **a["quality"]} for a in attempts]}
+                "chunks": index, "chunks_needs_review": review}
 
-    winner = max(usable, key=rank)
-    rows = []
-    for index, attempt in enumerate(attempts, 1):
-        if not attempt["segments"]:
-            rows.append({"label": attempt["label"], **attempt["quality"],
-                         "written": None})
-            continue
-        target = stem if attempt is winner else f"{stem}.rough{index}"
-        text = ti.write_outputs(target, path, duration, attempt["segments"],
-                                attempt["info"], attempt["gain_db"],
-                                f"attempt {attempt['label']}")
-        ti.log(f"  wrote {target}.txt ({len(text)} chars)")
-        rows.append({"label": attempt["label"], **attempt["quality"],
-                     "written": f"{target}.txt"})
+    info = SimpleNamespace(
+        language=Counter(languages).most_common(1)[0][0] if languages else None)
+    text = ti.write_outputs(stem, path, duration, segments_all, info,
+                            base_gain, "chunked transcription")
+    ti.log(f"  wrote {stem}.txt ({len(text)} chars)")
 
     digest_path = OUT_DIR / f"{stem}.digest.md"
     digest_path.write_text(
         render_digest(
             name=stem,
-            segments=winner["segments"],
+            segments=segments_all,
             duration_s=duration,
-            language=getattr(winner["info"], "language", None),
+            language=getattr(info, "language", None),
         ),
         encoding="utf-8",
     )
@@ -143,9 +194,9 @@ def write_recording(model_box, path, base_gain):
         "srt": str(OUT_DIR / f"{stem}.srt"),
         "json": str(OUT_DIR / f"{stem}.json"),
         "digest": str(digest_path),
-        "status": "done" if winner["quality"]["ok"] else "done-needs-review",
-        "chosen": winner["label"],
-        "attempts": rows,
+        "status": "done" if not review else "done-needs-review",
+        "chunks": index,
+        "chunks_needs_review": review,
     }
 
 
@@ -184,7 +235,10 @@ def main(argv: list[str] | None = None, progress=None) -> list[dict]:
     ti.OUT_DIR = ROOT
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     ti.TMP_DIR.mkdir(parents=True, exist_ok=True)
-    ti.log(f"cuda dll dirs: {ti.add_cuda_dlls()}")
+    device, compute = ti.resolve_device()
+    if device == "cuda":
+        ti.log(f"cuda dll dirs: {ti.add_cuda_dlls()}")
+    ti.log(f"device={device} compute={compute}")
 
     files = sorted(
         p for p in ROOT.glob("*") if p.is_file() and p.suffix.lower() in ti.EXTS
@@ -192,7 +246,7 @@ def main(argv: list[str] | None = None, progress=None) -> list[dict]:
     if args.filter:
         needle = args.filter.lower()
         files = [p for p in files if needle in p.name.lower()]
-    ti.log(f"{len(files)} recordings, model=large-v3")
+    ti.log(f"{len(files)} recordings, model={ti.MODEL_NAME}")
 
     handle = None
     if args.progress_json:
@@ -200,7 +254,7 @@ def main(argv: list[str] | None = None, progress=None) -> list[dict]:
         progress_path.parent.mkdir(parents=True, exist_ok=True)
         handle = open(progress_path, "a", encoding="utf-8")
 
-    model_box = {"model": None, "device": "cuda"}
+    model_box = {"model": None, "device": device}
     results = []
     try:
         for index, path in enumerate(files, 1):
@@ -222,8 +276,8 @@ def main(argv: list[str] | None = None, progress=None) -> list[dict]:
                 gain_db, gain_reason = ti.resolve_gain(path)
                 ti.log(f"  gain {gain_db:+.1f} dB ({gain_reason})")
                 if model_box["model"] is None:
-                    model_box["model"] = ti.load_model(model_box["device"], "float16")
-                    ti.log("  model loaded on cuda/float16")
+                    model_box["model"] = ti.load_model(model_box["device"], compute)
+                    ti.log(f"  model loaded on {model_box['device']}/{compute}")
                 result = write_recording(model_box, path, gain_db)
                 if args.delete_after and result.get("status") in {"done", "done-needs-review"}:
                     if _artifacts_exist(result):

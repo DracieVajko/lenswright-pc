@@ -8,6 +8,10 @@ yaml = pytest.importorskip("yaml")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 
+pytestmark = pytest.mark.skipif(
+    not WORKFLOW.is_file(),
+    reason="the CI workflow is not part of the PC snapshot")
+
 
 def _schemathesis_run_text() -> str:
     assert WORKFLOW.is_file(), f"missing workflow: {WORKFLOW}"

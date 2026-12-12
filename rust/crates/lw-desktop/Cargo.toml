@@ -1,0 +1,18 @@
+[package]
+name = "lw-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lenswright PC native desktop shell (Rust + system WebView)"
+
+[dependencies]
+lw-server = { path = "../lw-server" }
+anyhow = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+tao = "0.38"
+wry = "0.58"
+
+[[bin]]
+name = "lw-desktop"
+path = "src/main.rs"
