@@ -1,11 +1,14 @@
-# Pinned from the working venv (Python 3.12.10, NVIDIA CUDA).
+# Python dependencies for the PC server.
+# Torch/torchvision are NOT pinned here: the accelerator wheel depends on the
+# machine, and the installer chooses it (see scripts/install.ps1 / install.sh):
+#   NVIDIA  -> https://download.pytorch.org/whl/cu130
+#   AMD Linux -> https://download.pytorch.org/whl/rocm6.4  (ROCm; gfx1103 needs
+#                HSA_OVERRIDE_GFX_VERSION=11.0.0)
+#   AMD Windows / Intel / CPU -> https://download.pytorch.org/whl/cpu
+#   Apple Silicon -> default PyPI wheel (MPS)
+# Install torch first, then this file, so pip does not pull a CUDA wheel.
 # Security pins (2026-12-02): certifi>=2026.10.18, filelock>=4.2.1,
-# pillow>=13.0.0, setuptools>=84.1.0. torch stays at 2.12.1+cu130: its only
-# advisory is torch.jit.script, which this server does not use, and a CUDA
-# wheel upgrade needs separate validation.
-# NOTE: torch==2.12.1+cu130 needs the CUDA wheel index on fresh installs:
-#   pip install torch==2.12.1+cu130 --index-url https://download.pytorch.org/whl/cu130
-#   pip install -r requirements.txt
+# pillow>=13.0.0, setuptools>=84.1.0.
 
 accelerate==1.15.0
 annotated-doc==0.0.5
@@ -46,8 +49,6 @@ setuptools==84.1.0
 starlette==1.6.0
 sympy==1.14.0
 tokenizers==0.23.2
-torch==2.12.1+cu130
-torchvision==0.27.1+cu130
 tqdm==4.70.1
 transformers==5.17.0
 typing-inspection==0.4.4

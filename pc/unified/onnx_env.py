@@ -8,7 +8,7 @@ Two jobs:
               skipped; CUDA (if available) or CPU is used.
    - `generic`: FP32/FP16 models. CUDA first, then DirectML, then CPU.
 
-Override with `LENSWRIGHT_ONNX_PROVIDER=cuda|dml|cpu` (default: auto).
+Override with `LENSWRIGHT_ONNX_PROVIDER=cuda|rocm|dml|cpu` (default: auto).
 """
 import os
 import sys
@@ -83,6 +83,9 @@ def pick_providers(kind: str = "generic") -> list:
     if override == "cuda":
         return ([_CUDA, "CPUExecutionProvider"]
                 if "CUDAExecutionProvider" in avail else ["CPUExecutionProvider"])
+    if override == "rocm":
+        return (["ROCMExecutionProvider", "CPUExecutionProvider"]
+                if "ROCMExecutionProvider" in avail else ["CPUExecutionProvider"])
     if override == "dml":
         if kind == "qdq":
             return ["CPUExecutionProvider"]
@@ -92,6 +95,8 @@ def pick_providers(kind: str = "generic") -> list:
     # auto
     if "CUDAExecutionProvider" in avail:
         return [_CUDA, "CPUExecutionProvider"]
+    if kind != "qdq" and "ROCMExecutionProvider" in avail:
+        return ["ROCMExecutionProvider", "CPUExecutionProvider"]
     if kind != "qdq" and "DmlExecutionProvider" in avail:
         return ["DmlExecutionProvider", "CPUExecutionProvider"]
     return ["CPUExecutionProvider"]
@@ -105,6 +110,7 @@ def provider_label(providers: list) -> str:
         p = p[0]
     return {
         "CUDAExecutionProvider": "cuda",
+        "ROCMExecutionProvider": "rocm",
         "DmlExecutionProvider": "directml",
         "CPUExecutionProvider": "cpu",
     }.get(p, p)

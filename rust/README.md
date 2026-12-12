@@ -40,6 +40,13 @@ the Python agent/tool layer yet.
     runtimes, runtime packages and benchmarks.
 
 - `lw-cli`: `lw serve`, `lw models` and `lw inspect <file.gguf>`.
+- `lw-desktop`: the native desktop shell - one Rust process that starts `lw-server`
+  on a free local port and shows the existing WebUI in the OS WebView
+  (WebView2 / WebKitGTK / WKWebView). See `docs/DESKTOP.md`.
+- `/v1/update/check` and `/v1/update/apply` are real: they fast-forward the git
+  checkout, stash and restore local changes, refuse to overwrite unpushed
+  commits and report a non-git copy honestly. `/v1/settings` includes a
+  hardware summary (accelerator, Vulkan loader, CPU threads).
 - Heavy engine calls share one semaphore (`LW_MAX_ENGINES`, default 1), so
   concurrent requests queue instead of loading two checkpoints at once.
   Measured with a fake `sd-cli`: two concurrent image requests returned 200/200
@@ -82,6 +89,9 @@ disk reporting uses `sysinfo`, so it works on all three platforms.
 # list models, inspect a GGUF
 ./target/release/lw models --models /path/to/models
 ./target/release/lw inspect /path/to/model.gguf
+
+# native desktop window (same WebUI, embedded server)
+cargo run --release -p lw-desktop -- --models /path/to/models
 ```
 
 Environment variables: `LW_SD_CLI`, `LW_LES_CLI`, `LW_WHISPER_CLI`,
@@ -109,8 +119,12 @@ refused with a reason instead of downloading one unusable shard.
 
 ## Verified
 
-- `cargo test` in WSL: 124 tests, 0 failures (80 server, 29 engine, 6 lw-moe,
-  6 lw-gguf, 3 lw-mmap); 125 with `cargo test -p lw-moe --features mmap`.
+- `cargo test -p lw-server`: 89 tests, 0 failures, including the git
+  fast-forward test (a real temporary repository) and the AMD vendor-id test.
+- `cargo test -p lw-gguf`: 6 tests, 0 failures.
+- `cargo build -p lw-desktop` links on Windows (MinGW toolchain). A live
+  `lw-desktop --serve-only` run answered `/healthz`, `/v1/settings` (hardware
+  summary), `/v1/update/check` and served the WebUI with HTTP 200.
 - Server tests exercise image, LES and FFmpeg routes against fake engine
   scripts: argument passing, base64 output, multipart parsing and log parsing.
 - Real FFmpeg 6.1 through the Rust server converted a WAV tone to MP3 128;

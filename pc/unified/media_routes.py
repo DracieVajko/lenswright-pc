@@ -1141,13 +1141,12 @@ def release_whisper_cache() -> bool:
 
 def _transcribe_with_whisper(tmp_path: str, wanted: str, language, rid: str = "",
                              initial_prompt: str = "", translate: bool = False):
-    # CTranslate2 4.x needs the CUDA 12 runtime (cublas64_12.dll/cudnn64_9.dll).
-    # Default to CPU int8 so transcription works without those DLLs; set
-    # WHISPER_DEVICE=cuda when the CUDA 12 libraries are installed.
-    device = (os.environ.get("WHISPER_DEVICE") or "cpu").strip().lower()
-    if device not in ("cpu", "cuda"):
-        device = "cpu"
-    compute = "float16" if device == "cuda" else "int8"
+    # CTranslate2 accelerates only on NVIDIA CUDA. hardware.ctranslate2_device
+    # maps an AMD GPU (ROCm has no CTranslate2 backend) to CPU int8 instead of
+    # attempting a CUDA context that cannot exist.
+    from unified.hardware import ctranslate2_device
+
+    device, compute = ctranslate2_device()
     # Prefer a locally downloaded CTranslate2 model (offline, no HF CDN):
     #   pc/models/faster-whisper-<name>/model.bin
     # whisper_installed() checks the exact expected size + a valid config.json,
@@ -1263,10 +1262,9 @@ def _resample_pcm16(raw: bytes, rate: int) -> np.ndarray:
 
 def _transcribe_pcm(raw: bytes, rate: int, wanted: str, language):
     """Realtime path: in-memory PCM instead of a temp file."""
-    device = (os.environ.get("WHISPER_DEVICE") or "cpu").strip().lower()
-    if device not in ("cpu", "cuda"):
-        device = "cpu"
-    compute = "float16" if device == "cuda" else "int8"
+    from unified.hardware import ctranslate2_device
+
+    device, compute = ctranslate2_device()
     folder = CUSTOM_WHISPER_DIRS.get(wanted) or f"faster-whisper-{wanted}"
     local = Path(__file__).resolve().parent.parent / "models" / folder
     try:

@@ -10,16 +10,29 @@ never committed.
 
 Install Python 3.12 from python.org and enable “Add Python to PATH”.
 
+From the repository root:
+
 ```powershell
-cd <repo>
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r pc\requirements.txt
+.\install.ps1
 ```
 
-`pc/requirements.txt` pins the CUDA 13 torch wheels. For a CPU-only machine,
-install a compatible torch build for that environment before the rest of the
-requirements and verify `/health` reports the expected provider.
+The installer detects the GPU and installs the matching PyTorch wheel:
+NVIDIA CUDA, or the CPU wheel on AMD/Intel (ROCm has no Windows build). It
+creates `pc\.venv`, installs `pc\requirements.txt` and faster-whisper. Use
+`.\install.ps1 -Cpu` to force CPU, `-Cuda` to force CUDA.
+
+On AMD, GPU Whisper is still possible through whisper.cpp with Vulkan: see
+[`docs/AMD.md`](../../docs/AMD.md).
+
+Manual equivalent:
+
+```powershell
+cd <repo>
+python -m venv pc\.venv
+pc\.venv\Scripts\activate
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+pip install -r pc\requirements.txt
+```
 
 ### 2. Models (optional)
 
@@ -92,14 +105,11 @@ expose port 8101 directly to the internet. Set `LENSWRIGHT_API_TOKEN` to require
 ## Linux
 
 ```bash
-python3.12 -m venv .venv
-. .venv/bin/activate
-pip install -r pc/requirements.txt
+./install.sh            # AMD gets the ROCm wheel, NVIDIA the CUDA wheel
 cp pc/models.json.example pc/models.json
-python pc/download_models.py --list
-python pc/download_models.py --preset odysseus-default   # optional
-cd pc
-python -m uvicorn unified_server:app --host 127.0.0.1 --port 8101
+pc/.venv/bin/python pc/download_models.py --list
+pc/.venv/bin/python pc/download_models.py --preset odysseus-default   # optional
+pc/.venv/bin/python -m uvicorn unified_server:app --host 127.0.0.1 --port 8101 --app-dir pc
 ```
 
 Use `pc/scripts/start-lenswright.sh` and `stop-lenswright.sh` for a managed
