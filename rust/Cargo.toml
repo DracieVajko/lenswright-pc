@@ -7,7 +7,7 @@ members = [
     "crates/lw-engine",
     "crates/lw-server",
     "crates/lw-cli",
-    "crates/lw-desktop",
+    "crates/lw-desktop", "crates/lw-native",
 ]
 
 [workspace.package]
