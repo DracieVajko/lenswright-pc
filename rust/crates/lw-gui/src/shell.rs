@@ -9,12 +9,12 @@ use crate::theme::{self, BtnKind, Palette};
 impl App {
     fn console_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let pal = self.pal;
-        let on_accent = pal.accent_on;
-        let eyebrow_color = theme::mix(pal.accent, pal.accent_on, 0.55);
-        let box_fill = theme::mix(pal.accent, pal.accent_on, 0.06);
-        let box_border = theme::mix(pal.accent, pal.accent_on, 0.12);
+        let on_accent = pal.on_brand;
+        let eyebrow_color = theme::mix(pal.brand_panel, pal.on_brand, 0.55);
+        let box_fill = theme::mix(pal.brand_panel, pal.on_brand, 0.06);
+        let box_border = theme::mix(pal.brand_panel, pal.on_brand, 0.12);
         egui::Frame::none()
-            .fill(pal.accent)
+            .fill(pal.brand_panel)
             .rounding(egui::Rounding::same(theme::R_MD))
             .inner_margin(egui::Margin::same(20.0))
             .show(ui, |ui| {
@@ -49,7 +49,7 @@ impl App {
                                         RichText::new("No activity yet. Actions and their results appear here.")
                                             .size(11.0)
                                             .family(egui::FontFamily::Monospace)
-                                            .color(theme::mix(pal.accent, on_accent, 0.55)),
+                                            .color(theme::mix(pal.brand_panel, on_accent, 0.55)),
                                     );
                                 }
                                 for line in &self.log_lines {
@@ -121,7 +121,7 @@ impl eframe::App for App {
         }
 
         let pal = self.pal;
-        let on_accent = pal.accent_on;
+        let on_accent = pal.on_brand;
 
         // ---------- Top bar (eyebrow + brand left, actions right) ----------
         egui::TopBottomPanel::top("topbar")

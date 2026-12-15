@@ -14,7 +14,7 @@ pub mod sd;
 
 pub use les::LesRequest;
 pub use models::{discover, find_les_pair, find_sd_weights, ModelFile, ModelKind};
-pub use process::{run, CommandOutput};
+pub use process::{run, run_with_stdin, CommandOutput};
 pub use sd::SdRequest;
 
 /// Default timeout for a single engine call (30 min, like the Android app).

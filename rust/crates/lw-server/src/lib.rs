@@ -38,7 +38,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
-use lw_engine::{discover, find_les_pair, find_sd_weights, les, run, LesRequest, SdRequest};
+use lw_engine::{
+    discover, find_les_pair, find_sd_weights, les, run, run_with_stdin, LesRequest, SdRequest,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -1655,7 +1657,7 @@ async fn run_les(
         log_file: Some(log.clone()),
     };
     let started = Instant::now();
-    let result = run(
+    let mut result = run(
         &cli,
         &les_req.args(),
         &LesRequest::env(depth),
@@ -1663,12 +1665,35 @@ async fn run_les(
     )
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))?;
+    // Upstream llama-mtmd-cli only does single-turn when a prompt *and* an
+    // image are given: a text-only call ignores `-p` and drops into the
+    // interactive chat REPL (which immediately exits on closed stdin). Feed
+    // the prompt through stdin and parse the transcript instead.
+    let mut chat_mode = false;
+    if result.success() && les_req.image.is_none() && result.stdout.contains("Running in chat mode")
+    {
+        let input = format!("{}\n/quit\n", prompt.replace('\n', " "));
+        result = run_with_stdin(
+            &cli,
+            &les_req.args(),
+            &LesRequest::env(depth),
+            state.timeout,
+            &input,
+        )
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+        chat_mode = true;
+    }
     let log_text = read_log_tail(&log, 64 * 1024).await;
     let _ = tokio::fs::remove_file(&log).await;
     if !result.success() {
         return Err(ApiError::Unavailable(result.error_detail()));
     }
-    let text = les::clean_output(&result.stdout, prompt);
+    let text = if chat_mode {
+        les::parse_chat_transcript(&result.stdout).unwrap_or_default()
+    } else {
+        les::clean_output(&result.stdout, prompt)
+    };
     if text.is_empty() {
         return Err(ApiError::Unavailable("engine returned no text".into()));
     }
