@@ -5,6 +5,7 @@ Delete refuses to remove a catalog model (use /v1/models/uninstall for that),
 so an accidental click cannot remove 19 GB of base weights.
 """
 import logging
+import os
 import shutil
 import threading
 import urllib.parse
@@ -15,6 +16,9 @@ logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent.parent
 MODELS_DIR = HERE / "models"
+# A user-supplied URL is streamed to disk; without a cap one request could
+# fill the drive. Override with LENSWRIGHT_MAX_MODEL_GB.
+MAX_DOWNLOAD_BYTES = int(float(os.environ.get("LENSWRIGHT_MAX_MODEL_GB", "64")) * 1024 ** 3)
 
 _search_state: dict = {}
 
@@ -119,12 +123,19 @@ def start_add(repo_id: str, name: str = "") -> dict:
     return {"id": target_name, "repo_id": rid, "state": "downloading"}
 
 
+def _safe_file_name(url: str) -> str:
+    """Last path segment of a URL as a plain file name (never `..` or a path)."""
+    name = urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])
+    name = Path(name).name
+    return name if name not in ("", ".", "..") else "model.bin"
+
+
 def start_add_url(url: str, name: str = "", kind: str = "custom") -> dict:
     """Direct URL (GGUF/ONNX/bin/safetensors) — same contract as Android."""
     u = (url or "").strip()
     if not (u.startswith(("http://", "https://"))):
         raise ValueError("url must be http(s)")
-    file_name = urllib.parse.urlparse(u).path.rsplit("/", 1)[-1] or "model.bin"
+    file_name = _safe_file_name(u)
     target_name = (name or file_name.rsplit(".", 1)[0])
     target_name = target_name.replace("..", "").replace("/", "_").replace("\\", "_").strip()
     if not target_name:
@@ -142,6 +153,8 @@ def start_add_url(url: str, name: str = "", kind: str = "custom") -> dict:
 
 
 def _run_add_url(url: str, target_name: str, file_name: str, key: str, kind: str):
+    part = None
+    dest = None
     try:
         dest_dir = MODELS_DIR / target_name
         dest_dir.mkdir(parents=True, exist_ok=True)
@@ -155,8 +168,12 @@ def _run_add_url(url: str, target_name: str, file_name: str, key: str, kind: str
                 chunk = r.read(1024 * 256)
                 if not chunk:
                     break
-                f.write(chunk)
                 done += len(chunk)
+                if done > MAX_DOWNLOAD_BYTES:
+                    raise ValueError(
+                        f"download exceeds the {MAX_DOWNLOAD_BYTES / 1024 ** 3:.0f} GB cap "
+                        "(set LENSWRIGHT_MAX_MODEL_GB to raise it)")
+                f.write(chunk)
                 if total:
                     _search_state[key] = {
                         "state": "downloading",
@@ -171,6 +188,12 @@ def _run_add_url(url: str, target_name: str, file_name: str, key: str, kind: str
     except Exception as e:
         logger.warning("add url %s failed: %s", url, e)
         _search_state[key] = {"state": "error", "progress": 0, "error": str(e)[:300]}
+        for leftover in (part, dest):
+            try:
+                if leftover is not None:
+                    leftover.unlink(missing_ok=True)
+            except Exception:
+                pass
 
 
 def _run_add(repo_id: str, target_name: str, key: str):

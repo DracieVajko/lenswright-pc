@@ -28,3 +28,28 @@ def test_delete_custom_refuses_catalog_model(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="catalog model"):
         mf.delete_custom("nemotron-ocr-0")
     assert target.is_dir()
+
+
+def test_url_file_name_cannot_escape():
+    assert mf._safe_file_name("https://example.com/a/model.gguf") == "model.gguf"
+    for url in ("https://example.com/..", "https://example.com/",
+                "https://example.com/../", "https://example.com/a/.."):
+        name = mf._safe_file_name(url)
+        assert name not in ("", ".", "..")
+        assert name == "model.bin"
+
+
+def test_encoded_traversal_is_still_a_plain_name():
+    name = mf._safe_file_name("https://example.com/%2e%2e/%2e%2e/evil.bin")
+    assert name == "evil.bin"
+
+
+def test_delete_refuses_paths_outside_models(monkeypatch, tmp_path):
+    monkeypatch.setattr(mf, "MODELS_DIR", tmp_path / "models")
+    (tmp_path / "models").mkdir()
+    for bad in ("../x", "..\\x", "..", ""):
+        try:
+            mf.delete_custom(bad)
+        except (ValueError, KeyError):
+            continue
+        raise AssertionError(f"delete accepted {bad!r}")

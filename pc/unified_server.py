@@ -49,6 +49,7 @@ from unified import benchmarks as benchmarks_mod
 from unified import diagnostics as diagnostics_mod
 from unified import runtime_packages as runtime_packages_mod
 from unified import studios as studios_mod
+from unified.origin_guard import origin_allowed
 from unified.registry import build_registry
 from unified.resident_model import ModelLoadingError, ResidentModelGate
 from unified.runtime_registry import get_manifest, get_runtime_registry, runtime_inventory
@@ -337,6 +338,27 @@ async def _require_token(request, call_next):
             "error": "unauthorized",
             "detail": "send Authorization: Bearer $LENSWRIGHT_API_TOKEN",
         })
+    return await call_next(request)
+
+
+_UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+@app.middleware("http")
+async def _reject_cross_origin_writes(request, call_next):
+    """CSRF guard: a website must not be able to POST to this local API.
+
+    CORS stops a page from *reading* responses, not from sending a form POST to
+    127.0.0.1. Browsers attach Origin to those requests; native clients do not.
+    """
+    if request.method in _UNSAFE_METHODS:
+        origin = request.headers.get("origin", "")
+        if origin and not origin_allowed(
+                origin, request.headers.get("host", ""), _cors_origins()):
+            return JSONResponse(status_code=403, content={
+                "error": "cross-origin request rejected",
+                "detail": "Origin is not this server or an allowed CORS origin",
+            })
     return await call_next(request)
 
 

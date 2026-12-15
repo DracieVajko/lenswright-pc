@@ -4,12 +4,17 @@ Used by /v1/documents/extract. PDF text extraction uses pdfminer when the PDF
 has a text layer; scanned (image-only) PDFs fall back to rendering each page
 with pypdfium2 and running the installed OCR engine on it.
 """
+import os
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
+
+# A .docx is a zip; a crafted one can expand to gigabytes. The document XML is
+# read only when it is under this cap.
+MAX_DOCX_XML_BYTES = 100 * 1024 * 1024
 
 
 def _read_text_file(path: Path) -> str:
@@ -25,7 +30,10 @@ def _extract_docx(path: Path) -> str:
     """Extract paragraph text from a .docx without python-docx."""
     try:
         with zipfile.ZipFile(path) as z:
-            xml_bytes = z.read("word/document.xml")
+            info = z.getinfo("word/document.xml")
+            if info.file_size > MAX_DOCX_XML_BYTES:
+                return ""
+            xml_bytes = z.read(info)
     except (KeyError, zipfile.BadZipFile, OSError):
         return ""
     try:
@@ -90,7 +98,9 @@ def _extract_pdf(path: Path, password: str = "", language: str = "auto"):
                 page = pdf[i]
                 bmp = page.render(scale=2.0)
                 img = bmp.to_pil()
-                tmp = Path(tempfile.mktemp(suffix=".png"))
+                fd, name = tempfile.mkstemp(suffix=".png")
+                os.close(fd)
+                tmp = Path(name)
                 img.save(tmp)
                 try:
                     page_text = _ocr_image_path(tmp, language=language)
@@ -133,9 +143,11 @@ def extract(path: Path, password: str = "", language: str = "auto") -> dict:
 def extract_bytes(data: bytes, filename: str, password: str = "",
                    language: str = "auto") -> dict:
     suffix = Path(filename).suffix.lower() or ".bin"
-    tmp = Path(tempfile.mktemp(suffix=suffix))
+    fd, name = tempfile.mkstemp(suffix=suffix)
+    tmp = Path(name)
     try:
-        tmp.write_bytes(data)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
         return extract(tmp, password=password, language=language)
     finally:
         try:

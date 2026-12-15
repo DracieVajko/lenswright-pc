@@ -36,6 +36,30 @@ def model_dir() -> Path:
     return MODEL_DIR
 
 
+def _safe_extract(tf: tarfile.TarFile, dest: Path) -> None:
+    """Extract a tarball without letting a member escape `dest`.
+
+    A downloaded archive is untrusted input: a member named ``../x`` or an
+    absolute path would otherwise write anywhere the user can write, and a
+    symlink can redirect later writes. Only regular files and directories that
+    resolve inside dest are extracted.
+    """
+    root = Path(dest).resolve()
+    members = []
+    for member in tf.getmembers():
+        target = (root / member.name).resolve()
+        if target != root and root not in target.parents:
+            raise RuntimeError(f"tar member escapes the models dir: {member.name!r}")
+        if member.issym() or member.islnk() or member.isdev():
+            raise RuntimeError(f"unsafe tar member: {member.name!r}")
+        members.append(member)
+    try:
+        # Python 3.12+: also strip setuid bits and unsafe metadata.
+        tf.extractall(root, members=members, filter="data")
+    except TypeError:
+        tf.extractall(root, members=members)
+
+
 def _download_and_extract():
     global _last_error
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
@@ -45,7 +69,7 @@ def _download_and_extract():
         final = MODELS_DIR / "supertonic-3-tts-int8.tar.bz2"
         tar_path.replace(final)
         with tarfile.open(final, "r:bz2") as tf:
-            tf.extractall(MODELS_DIR)
+            _safe_extract(tf, MODELS_DIR)
         src = MODELS_DIR / INNER_DIR
         if src.is_dir() and not MODEL_DIR.exists():
             src.rename(MODEL_DIR)
