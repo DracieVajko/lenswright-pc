@@ -173,6 +173,36 @@ Clients then send `Authorization: Bearer change-me`.
 
 ---
 
+## Building the Android app (verified 2026-12-15)
+
+The Android app source is the separate `Lenswright` repository. On this PC the
+toolchain is installed and `assembleDebug` succeeds:
+
+- JDK 17: `D:\AI\tools\jdk17\jdk-17.0.21.1+2`
+- Android SDK: `%LOCALAPPDATA%\Android\Sdk` (platform-tools,
+  platforms;android-34, build-tools;34.0.0)
+- Gradle 8.10.2 through the project's `gradlew`
+
+```cmd
+set JAVA_HOME=D:\AI\tools\jdk17\jdk-17.0.21.1+2
+set ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk
+set PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%PATH%
+cd /d D:\AI\LensWright\Lenswright\android
+.\gradlew.bat assembleDebug --no-daemon
+:: output: app\build\outputs\apk\debug\app-debug.apk
+```
+
+With the phone attached, install and debug it:
+
+```powershell
+.\tools\adb-connect.ps1 -Install   # adb reverse + install the APK
+.\tools\adb-connect.ps1 -Logs      # logcat
+```
+
+The Android app also exposes its own API on the phone (`http://<phone>:8101`,
+see its `contract-compat.md`), so PC and phone can be server or client of the
+same contract.
+
 ## System requirements
 
 - Windows 10/11, Linux or macOS, x86-64
