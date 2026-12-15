@@ -1,7 +1,9 @@
-//! Design tokens shared with the Android app and the WebUI.
+//! Design tokens matching the WebUI (`pc/webui_unified.html`).
 //!
-//! Dark: midnight blue surface (#010120), lavender CTA (#BDBBFF).
-//! Light: pure white canvas, midnight CTA (#010120).
+//! Light is the default (pure white canvas, midnight CTA #010120, sharp 4px
+//! geometry); dark swaps to midnight blue surface with a lavender CTA.
+//! Components mirror the WebUI classes: `.dl`, `.go`, `.btn-sage`, `.eyebrow`,
+//! `.stat-card`, `.status-block`, `.state`, `.hero-accent`, `.console-panel`.
 
 use egui::{Color32, Response, RichText, Rounding, Stroke, Ui, Vec2};
 
@@ -11,6 +13,7 @@ pub struct Palette {
     pub bg: Color32,
     pub panel: Color32,
     pub panel2: Color32,
+    pub input: Color32,
     pub text: Color32,
     pub muted: Color32,
     pub border: Color32,
@@ -18,6 +21,9 @@ pub struct Palette {
     pub accent_on: Color32,
     pub red: Color32,
     pub warn: Color32,
+    pub ok: Color32,
+    pub sage: Color32,
+    pub sage_ink: Color32,
 }
 
 fn rgb(hex: u32) -> Color32 {
@@ -30,14 +36,18 @@ pub fn palette(dark: bool) -> Palette {
             dark,
             bg: rgb(0x010120),
             panel: rgb(0x010120),
-            panel2: rgb(0x1B1B44),
+            panel2: rgb(0x1A1A3E),
+            input: rgb(0x14143A),
             text: rgb(0xFFFFFF),
             muted: rgb(0xB4B4CC),
             border: rgb(0x35356B),
             accent: rgb(0xBDBBFF),
             accent_on: rgb(0x010120),
-            red: rgb(0xB62324),
-            warn: rgb(0xD29922),
+            red: rgb(0xE5484D),
+            warn: rgb(0xEAB308),
+            ok: rgb(0x3FB950),
+            sage: rgb(0xD8E8C6),
+            sage_ink: rgb(0x1C2A16),
         }
     } else {
         Palette {
@@ -45,13 +55,17 @@ pub fn palette(dark: bool) -> Palette {
             bg: rgb(0xFFFFFF),
             panel: rgb(0xFFFFFF),
             panel2: rgb(0xF3F4F8),
+            input: rgb(0xFFFFFF),
             text: rgb(0x000000),
             muted: rgb(0x666666),
             border: rgb(0xEBEBEB),
             accent: rgb(0x010120),
             accent_on: rgb(0xFFFFFF),
             red: rgb(0xDC2626),
-            warn: rgb(0xEAB308),
+            warn: rgb(0xCA8A04),
+            ok: rgb(0x15803D),
+            sage: rgb(0xD8E8C6),
+            sage_ink: rgb(0x1C2A16),
         }
     }
 }
@@ -62,6 +76,9 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
+
+pub const R_SM: f32 = 4.0;
+pub const R_MD: f32 = 8.0;
 
 /// Apply the palette to the whole egui context.
 pub fn apply(ctx: &egui::Context, pal: &Palette) {
@@ -74,55 +91,56 @@ pub fn apply(ctx: &egui::Context, pal: &Palette) {
     v.panel_fill = pal.bg;
     v.window_fill = pal.panel;
     v.faint_bg_color = pal.panel2;
-    v.extreme_bg_color = if pal.dark {
-        rgb(0x0B0B2E)
-    } else {
-        rgb(0xFFFFFF)
-    };
+    v.extreme_bg_color = pal.input;
     v.code_bg_color = pal.panel2;
     v.window_stroke = Stroke::new(1.0_f32, pal.border);
-    v.window_rounding = Rounding::same(14.0);
-    v.menu_rounding = Rounding::same(10.0);
+    v.window_rounding = Rounding::same(R_MD);
+    v.menu_rounding = Rounding::same(R_SM);
     v.popup_shadow = egui::epaint::Shadow::NONE;
     v.window_shadow = egui::epaint::Shadow::NONE;
-    v.selection.bg_fill = mix(pal.bg, pal.accent, 0.35);
+    v.selection.bg_fill = mix(pal.bg, pal.accent, 0.25);
     v.selection.stroke = Stroke::new(1.0_f32, pal.accent);
     v.hyperlink_color = pal.accent;
 
+    let up = if pal.dark {
+        rgb(0xFFFFFF)
+    } else {
+        rgb(0x000000)
+    };
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = pal.panel;
     w.noninteractive.weak_bg_fill = pal.panel;
     w.noninteractive.bg_stroke = Stroke::new(1.0_f32, pal.border);
     w.noninteractive.fg_stroke = Stroke::new(1.0_f32, pal.text);
-    w.noninteractive.rounding = Rounding::same(10.0);
+    w.noninteractive.rounding = Rounding::same(R_SM);
 
-    for (state, fill) in [(&mut w.inactive, pal.panel2), (&mut w.open, pal.panel2)] {
-        state.bg_fill = fill;
-        state.weak_bg_fill = fill;
+    for state in [&mut w.inactive, &mut w.open] {
+        state.bg_fill = pal.panel2;
+        state.weak_bg_fill = pal.panel2;
         state.bg_stroke = Stroke::new(1.0_f32, pal.border);
         state.fg_stroke = Stroke::new(1.0_f32, pal.text);
-        state.rounding = Rounding::same(10.0);
+        state.rounding = Rounding::same(R_SM);
         state.expansion = 0.0;
     }
-    w.hovered.bg_fill = mix(pal.panel2, pal.accent, 0.14);
-    w.hovered.weak_bg_fill = mix(pal.panel2, pal.accent, 0.14);
-    w.hovered.bg_stroke = Stroke::new(1.0_f32, mix(pal.border, pal.accent, 0.4));
+    w.hovered.bg_fill = mix(pal.panel2, pal.text, 0.08);
+    w.hovered.weak_bg_fill = mix(pal.panel2, pal.text, 0.08);
+    w.hovered.bg_stroke = Stroke::new(1.0_f32, mix(pal.border, pal.text, 0.2));
     w.hovered.fg_stroke = Stroke::new(1.0_f32, pal.text);
-    w.hovered.rounding = Rounding::same(10.0);
+    w.hovered.rounding = Rounding::same(R_SM);
     w.hovered.expansion = 0.0;
 
-    w.active.bg_fill = mix(pal.panel2, pal.accent, 0.3);
-    w.active.weak_bg_fill = mix(pal.panel2, pal.accent, 0.3);
-    w.active.bg_stroke = Stroke::new(1.0_f32, pal.accent);
+    w.active.bg_fill = mix(pal.panel2, up, 0.14);
+    w.active.weak_bg_fill = mix(pal.panel2, up, 0.14);
+    w.active.bg_stroke = Stroke::new(1.0_f32, pal.border);
     w.active.fg_stroke = Stroke::new(1.0_f32, pal.text);
-    w.active.rounding = Rounding::same(10.0);
+    w.active.rounding = Rounding::same(R_SM);
     w.active.expansion = 0.0;
 
     ctx.set_visuals(v);
 
     let mut style = (*ctx.style()).clone();
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(14.0, 8.0);
+    style.spacing.button_padding = Vec2::new(12.0, 8.0);
     style.spacing.interact_size.y = 36.0;
     style.spacing.scroll = egui::style::ScrollStyle::solid();
     style.spacing.scroll.bar_width = 8.0;
@@ -130,59 +148,91 @@ pub fn apply(ctx: &egui::Context, pal: &Palette) {
     ctx.set_style(style);
 }
 
+/// Button kinds mapping to the WebUI classes.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum BtnKind {
-    Primary,
-    Tonal,
-    Outlined,
-    Danger,
-    /// Compact row action (Install / Stop / Delete in lists).
+    /// `.go` - full-width primary CTA (accent fill, 44px, 14px medium).
+    Go,
+    /// `.go.btn-sage` - sage pill CTA used by Generate.
+    GoSage,
+    /// `button.dl` - white surface button with border, 40px, 12px.
+    Dl,
+    /// plain `button` - panel2 fill with border, 36px, 14px.
+    Default,
+    /// compact `button.dl` for rows (32px, 12px).
     Small,
 }
 
-fn button_colors(
-    pal: &Palette,
-    kind: BtnKind,
-) -> (Color32, Color32, Color32, Color32, Color32, Color32) {
-    // (bg, hover_bg, active_bg, fg, border, hover_border)
-    let up = if pal.dark {
-        rgb(0xFFFFFF)
-    } else {
-        rgb(0x000000)
-    };
+struct BtnColors {
+    bg: Color32,
+    hover: Color32,
+    active: Color32,
+    fg: Color32,
+    border: Color32,
+    hover_border: Color32,
+    radius: f32,
+    height: f32,
+    font: f32,
+}
+
+fn button_colors(pal: &Palette, kind: BtnKind) -> BtnColors {
+    let accent_hover = mix(pal.accent, pal.text, 0.15);
     match kind {
-        BtnKind::Primary => {
-            let bg = pal.accent;
-            let fg = pal.accent_on;
-            let hover = mix(bg, up, 0.16);
-            (bg, hover, mix(bg, up, 0.28), fg, bg, mix(bg, up, 0.35))
-        }
-        BtnKind::Tonal | BtnKind::Small => {
-            let bg = pal.panel2;
-            (
-                bg,
-                mix(bg, pal.accent, 0.16),
-                mix(bg, pal.accent, 0.28),
-                pal.accent,
-                pal.border,
-                mix(pal.border, pal.accent, 0.5),
-            )
-        }
-        BtnKind::Outlined => (
-            Color32::TRANSPARENT,
-            pal.panel2,
-            mix(pal.panel2, pal.accent, 0.2),
-            pal.accent,
-            pal.border,
-            pal.accent,
-        ),
-        BtnKind::Danger => {
-            let bg = pal.red;
-            let fg = rgb(0xFFFFFF);
-            let hover = mix(bg, rgb(0xFFFFFF), 0.14);
-            (bg, hover, mix(bg, rgb(0x000000), 0.18), fg, bg, hover)
-        }
+        BtnKind::Go => BtnColors {
+            bg: pal.accent,
+            hover: accent_hover,
+            active: mix(pal.accent, pal.text, 0.25),
+            fg: pal.accent_on,
+            border: pal.accent,
+            hover_border: accent_hover,
+            radius: R_SM,
+            height: 44.0,
+            font: 14.0,
+        },
+        BtnKind::GoSage => BtnColors {
+            bg: pal.sage,
+            hover: mix(pal.sage, pal.sage_ink, 0.08),
+            active: mix(pal.sage, pal.sage_ink, 0.16),
+            fg: pal.sage_ink,
+            border: pal.sage,
+            hover_border: pal.sage,
+            radius: 22.0,
+            height: 44.0,
+            font: 14.0,
+        },
+        BtnKind::Dl => BtnColors {
+            bg: pal.panel,
+            hover: pal.panel2,
+            active: mix(pal.panel2, pal.text, 0.06),
+            fg: pal.text,
+            border: pal.border,
+            hover_border: mix(pal.border, pal.text, 0.15),
+            radius: R_SM,
+            height: 40.0,
+            font: 12.0,
+        },
+        BtnKind::Default => BtnColors {
+            bg: pal.panel2,
+            hover: mix(pal.panel2, pal.text, 0.08),
+            active: mix(pal.panel2, pal.text, 0.14),
+            fg: pal.text,
+            border: pal.border,
+            hover_border: mix(pal.border, pal.text, 0.2),
+            radius: R_SM,
+            height: 36.0,
+            font: 14.0,
+        },
+        BtnKind::Small => BtnColors {
+            bg: pal.panel,
+            hover: pal.panel2,
+            active: mix(pal.panel2, pal.text, 0.06),
+            fg: pal.text,
+            border: pal.border,
+            hover_border: mix(pal.border, pal.text, 0.15),
+            radius: R_SM,
+            height: 32.0,
+            font: 12.0,
+        },
     }
 }
 
@@ -193,21 +243,20 @@ pub fn with_button_style<R>(
     kind: BtnKind,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
-    let (bg, hover_bg, active_bg, fg, border, hover_border) = button_colors(pal, kind);
-    let radius = if kind == BtnKind::Small { 10.0 } else { 12.0 };
+    let c = button_colors(pal, kind);
     ui.scope(|ui| {
         let w = &mut ui.visuals_mut().widgets;
         for (state, bg, fg, stroke) in [
-            (&mut w.inactive, bg, fg, border),
-            (&mut w.hovered, hover_bg, fg, hover_border),
-            (&mut w.active, active_bg, fg, hover_border),
-            (&mut w.open, bg, fg, border),
+            (&mut w.inactive, c.bg, c.fg, c.border),
+            (&mut w.hovered, c.hover, c.fg, c.hover_border),
+            (&mut w.active, c.active, c.fg, c.hover_border),
+            (&mut w.open, c.bg, c.fg, c.border),
         ] {
             state.weak_bg_fill = bg;
             state.bg_fill = bg;
             state.fg_stroke = Stroke::new(1.0_f32, fg);
             state.bg_stroke = Stroke::new(1.0_f32, stroke);
-            state.rounding = Rounding::same(radius);
+            state.rounding = Rounding::same(c.radius);
             state.expansion = 0.0;
         }
         add(ui)
@@ -215,65 +264,71 @@ pub fn with_button_style<R>(
     .inner
 }
 
-fn button_text(text: &str, pal: &Palette, kind: BtnKind) -> RichText {
-    let (_, _, _, fg, _, _) = button_colors(pal, kind);
-    RichText::new(text)
-        .size(if kind == BtnKind::Small { 12.5 } else { 14.0 })
-        .strong()
-        .color(fg)
+fn button<'a>(pal: &Palette, text: &str, kind: BtnKind) -> egui::Button<'a> {
+    let c = button_colors(pal, kind);
+    egui::Button::new(RichText::new(text).size(c.font).color(c.fg))
+        .rounding(Rounding::same(c.radius))
+        .min_size(Vec2::new(0.0, c.height))
 }
 
-/// A button with the Lenswright look. Call `ui.add_sized([w, h], ...)` or use
-/// the `button`/`wide_button` helpers below.
-pub fn button<'a>(pal: &Palette, text: &str, kind: BtnKind) -> egui::Button<'a> {
-    let (_, _, _, _, _, _) = button_colors(pal, kind);
-    egui::Button::new(button_text(text, pal, kind))
-        .rounding(Rounding::same(if kind == BtnKind::Small {
-            10.0
-        } else {
-            12.0
-        }))
-        .min_size(Vec2::new(
-            0.0,
-            if kind == BtnKind::Small { 34.0 } else { 44.0 },
-        ))
-}
-
-/// Convenience: add a standard button using the palette (hover/active states work
-/// because the visuals are set for the duration of the call).
+/// Standard button: `theme::btn(ui, &pal, "Refresh", BtnKind::Dl)`.
 pub fn btn(ui: &mut Ui, pal: &Palette, text: &str, kind: BtnKind) -> Response {
     with_button_style(ui, pal, kind, |ui| ui.add(button(pal, text, kind)))
 }
 
-/// Full-width button (primary CTA style).
+/// Full-width CTA (`.go`).
 pub fn wide(ui: &mut Ui, pal: &Palette, text: &str, kind: BtnKind) -> Response {
-    let height = if kind == BtnKind::Small { 34.0 } else { 46.0 };
+    let c = button_colors(pal, kind);
     let w = ui.available_width();
     with_button_style(ui, pal, kind, |ui| {
-        ui.add_sized([w, height], button(pal, text, kind))
+        ui.add_sized([w, c.height], button(pal, text, kind))
     })
 }
 
-/// Small status pill (e.g. READY / INSUFFICIENT_MEMORY).
-#[allow(dead_code)]
-pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
-    egui::Frame::none()
-        .fill(mix(color, Color32::BLACK, 0.75))
-        .stroke(Stroke::new(1.0_f32, color))
-        .rounding(Rounding::same(999.0))
-        .inner_margin(egui::Margin::symmetric(8.0, 2.0))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).color(color));
-        });
+/// `.eyebrow`: uppercase monospace 10px muted.
+pub fn eyebrow(ui: &mut Ui, pal: &Palette, text: &str) {
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .size(10.0)
+            .family(egui::FontFamily::Monospace)
+            .color(pal.muted),
+    );
 }
 
-/// Rounded card container.
+/// `.eyebrow` in a custom colour (hero / console panels).
+pub fn eyebrow_color(ui: &mut Ui, color: Color32, text: &str) {
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .size(10.0)
+            .family(egui::FontFamily::Monospace)
+            .color(color),
+    );
+}
+
+/// `.hint`: muted helper text.
+pub fn hint(ui: &mut Ui, pal: &Palette, text: &str) {
+    ui.label(RichText::new(text).size(12.0).color(pal.muted));
+}
+
+/// `label`: uppercase monospace 10px muted with the WebUI's top/bottom rhythm.
+pub fn field_label(ui: &mut Ui, pal: &Palette, text: &str) {
+    ui.add_space(10.0);
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .size(10.0)
+            .family(egui::FontFamily::Monospace)
+            .color(pal.muted),
+    );
+    ui.add_space(2.0);
+}
+
+/// `.stat-card` / bordered card: 1px border, 4px radius, 12px padding.
 pub fn card<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::none()
         .fill(pal.panel)
         .stroke(Stroke::new(1.0_f32, pal.border))
-        .rounding(Rounding::same(14.0))
-        .inner_margin(egui::Margin::same(18.0))
+        .rounding(Rounding::same(R_SM))
+        .inner_margin(egui::Margin::same(12.0))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             add(ui)
@@ -281,84 +336,146 @@ pub fn card<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R 
         .inner
 }
 
-/// Uppercase monospace eyebrow label.
-pub fn eyebrow(ui: &mut Ui, pal: &Palette, text: &str) {
-    ui.label(
-        RichText::new(text.to_uppercase())
-            .size(10.5)
-            .family(egui::FontFamily::Monospace)
-            .color(pal.muted),
-    );
+/// `.status-block`: bordered box with the normal card padding.
+pub fn status_block<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::none()
+        .fill(pal.panel)
+        .stroke(Stroke::new(1.0_f32, pal.border))
+        .rounding(Rounding::same(R_SM))
+        .inner_margin(egui::Margin::same(16.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
 }
 
-/// Small muted label.
-pub fn hint(ui: &mut Ui, pal: &Palette, text: &str) {
-    ui.label(RichText::new(text).size(12.0).color(pal.muted));
+/// `.hero-accent`: accent-filled gradient card (8px radius, 20px padding).
+pub fn hero<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
+    // Paint a horizontal gradient behind the content: accent -> accent mixed
+    // with white 38% (the WebUI hero-accent gradient). The gradient covers the
+    // inner band so the rounded corners stay clean accent.
+    let idx = ui.painter().add(egui::Shape::Noop);
+    let resp = egui::Frame::none()
+        .fill(pal.accent)
+        .rounding(Rounding::same(R_MD))
+        .inner_margin(egui::Margin::symmetric(20.0, 20.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        });
+    let rect = resp.response.rect;
+    if ui.is_rect_visible(rect) {
+        let hi = mix(pal.accent, Color32::WHITE, 0.38);
+        let band_top = rect.top() + R_MD;
+        let band_bottom = rect.bottom() - R_MD;
+        let strips = 28;
+        let w = rect.width();
+        let mut shapes: Vec<egui::Shape> = Vec::with_capacity(strips + 1);
+        shapes.push(egui::Shape::rect_filled(rect, R_MD, pal.accent));
+        if band_bottom > band_top {
+            for i in 0..strips {
+                let t0 = i as f32 / strips as f32;
+                let t1 = (i + 1) as f32 / strips as f32;
+                let x0 = rect.left() + w * t0;
+                let x1 = rect.left() + w * t1;
+                let tm = (t0 + t1) / 2.0;
+                let tt = 0.40 + 0.60 * tm;
+                let c = mix(pal.accent, hi, tt);
+                shapes.push(egui::Shape::rect_filled(
+                    egui::Rect::from_min_max(egui::pos2(x0, band_top), egui::pos2(x1, band_bottom)),
+                    0.0,
+                    c,
+                ));
+            }
+        }
+        ui.painter().set(idx, egui::Shape::Vec(shapes));
+    }
+    resp.inner
 }
 
-/// Field label.
-pub fn field_label(ui: &mut Ui, pal: &Palette, text: &str) {
-    ui.label(
-        RichText::new(text)
-            .size(11.0)
-            .family(egui::FontFamily::Monospace)
-            .color(pal.muted),
-    );
+/// `.state` badge: uppercase mono 10px, 1px border, 4px radius, coloured text.
+pub fn state_badge(ui: &mut Ui, pal: &Palette, text: &str, color: Color32) {
+    egui::Frame::none()
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::new(1.0_f32, pal.border))
+        .rounding(Rounding::same(R_SM))
+        .inner_margin(egui::Margin::symmetric(8.0, 3.0))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(text.to_uppercase())
+                    .size(10.0)
+                    .family(egui::FontFamily::Monospace)
+                    .color(color),
+            );
+        });
 }
 
-/// Sidebar navigation button.
+/// Sidebar tab button.
 pub fn nav(ui: &mut Ui, pal: &Palette, label: &str, selected: bool) -> Response {
     let w = ui.available_width();
-    let radius = 12.0;
     let up = if pal.dark {
         rgb(0xFFFFFF)
     } else {
         rgb(0x000000)
     };
-    let (bg, hover_bg, fg) = if selected {
-        (pal.accent, pal.accent, pal.accent_on)
+    let fg2 = mix(pal.text, pal.bg, 0.35);
+    let (bg, hover_bg, active_bg, fg) = if selected {
+        (
+            pal.accent,
+            mix(pal.accent, up, 0.12),
+            mix(pal.accent, up, 0.22),
+            pal.accent_on,
+        )
     } else {
-        (Color32::TRANSPARENT, pal.panel2, pal.text)
+        (
+            Color32::TRANSPARENT,
+            pal.panel2,
+            mix(pal.panel2, up, 0.06),
+            fg2,
+        )
     };
     ui.scope(|ui| {
         let wv = &mut ui.visuals_mut().widgets;
         for (state, fill) in [
             (&mut wv.inactive, bg),
-            (
-                &mut wv.hovered,
-                if selected {
-                    mix(bg, up, 0.12)
-                } else {
-                    hover_bg
-                },
-            ),
-            (
-                &mut wv.active,
-                if selected {
-                    mix(bg, up, 0.22)
-                } else {
-                    mix(pal.panel2, pal.accent, 0.2)
-                },
-            ),
+            (&mut wv.hovered, hover_bg),
+            (&mut wv.active, active_bg),
             (&mut wv.open, bg),
         ] {
             state.weak_bg_fill = fill;
             state.bg_fill = fill;
             state.bg_stroke = Stroke::NONE;
-            state.fg_stroke = Stroke::new(1.0_f32, fg);
-            state.rounding = Rounding::same(radius);
+            state.fg_stroke = Stroke::new(1.0_f32, if selected { fg } else { pal.text });
+            state.rounding = Rounding::same(R_SM);
             state.expansion = 0.0;
         }
         ui.add_sized(
-            [w, 40.0],
-            egui::Button::new(RichText::new(label).size(14.0).strong().color(fg))
-                .rounding(Rounding::same(radius)),
+            [w, 44.0],
+            egui::Button::new(RichText::new(label).size(14.0001).color(fg))
+                .rounding(Rounding::same(R_SM)),
         )
     })
     .inner
 }
 
-/// Status dot colour (green).
-pub fn ok_green() -> Color32 {
-    Color32::from_rgb(0x3F, 0xB9, 0x50)
+/// The main panel frame (white card with a light shadow, 8px radius, 24px padding).
+pub fn panel<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let shadow = egui::epaint::Shadow {
+        offset: Vec2::new(0.0, 4.0),
+        blur: 10.0,
+        spread: 0.0,
+        color: Color32::from_rgba_unmultiplied(1, 1, 32, 26),
+    };
+    egui::Frame::none()
+        .fill(pal.panel)
+        .stroke(Stroke::new(1.0_f32, pal.border))
+        .rounding(Rounding::same(R_MD))
+        .inner_margin(egui::Margin::same(24.0))
+        .shadow(shadow)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
 }
