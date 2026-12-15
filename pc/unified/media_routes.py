@@ -1956,6 +1956,14 @@ async def realtime_asr(ws: WebSocket):
     it is resampled to 16 kHz and transcribed on commit. No partial deltas:
     Cindy accepts a final transcript per commit.
     """
+    # Browser origins: a WebSocket is not covered by CORS, so a website could
+    # otherwise open this socket and drive the local ASR. Native clients send
+    # no Origin and stay allowed.
+    from unified.origin_guard import origin_allowed
+
+    if not origin_allowed(ws.headers.get("origin", ""), ws.headers.get("host", "")):
+        await ws.close(code=1008, reason="cross-origin")
+        return
     # Bearer-token gate (parity with HTTP /v1 routes): deny before accept.
     try:
         from unified_server import API_TOKEN as _API_TOKEN
@@ -2702,6 +2710,23 @@ async def ffmpeg_run_endpoint(
     toks = flags.split()
     if any(t == "-i" or t.startswith("-i") for t in toks):
         return JSONResponse(status_code=400, content={"error": "'-i' is not allowed in flags"})
+    # Defense in depth: these flags let ffmpeg open or write arbitrary local
+    # files (filters such as movie=/subtitles=/textfile=, attachment dumps,
+    # pass logs) or address a path. The endpoint is for codec/quality tuning.
+    file_opening = _re.compile(
+        r"(movie|amovie|subtitles|textfile|fontfile|frei0r|ladspa)\s*=", _re.IGNORECASE)
+    blocked_options = ("-attach", "-dump_attachment", "-passlogfile",
+                       "-filter_script", "-filter_complex_script", "-stream_loop")
+    for tok in toks:
+        if tok.lower().startswith(blocked_options):
+            return JSONResponse(status_code=400, content={
+                "error": f"option not allowed in flags: {tok[:40]}"})
+        if file_opening.search(tok):
+            return JSONResponse(status_code=400, content={
+                "error": "file-opening filters are not allowed in flags"})
+        if _re.search(r"[\\/]|^[A-Za-z]:", tok) or ".." in tok:
+            return JSONResponse(status_code=400, content={
+                "error": f"paths are not allowed in flags: {tok[:60]}"})
 
     suffix = Path(file.filename or "media.mp4").suffix or ".mp4"
     tmp = None

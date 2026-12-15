@@ -328,7 +328,10 @@ impl SecretsStore {
         Self::default()
     }
 
-    /// Load secrets from disk (encrypted).
+    /// Load secrets from disk.
+    ///
+    /// The file is plain JSON protected by the user profile (Windows ACL) or
+    /// mode 0600 (Unix). It is not encrypted yet; DPAPI is a planned follow-up.
     pub fn load(path: &PathBuf) -> Result<Self> {
         let store = Self::new();
         if path.exists() {
@@ -342,14 +345,19 @@ impl SecretsStore {
         Ok(store)
     }
 
-    /// Save secrets to disk (encrypted).
+    /// Save secrets to disk with owner-only permissions.
     pub fn save(&self, path: &PathBuf) -> Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let data = serde_json::to_vec(&*self.inner.read().unwrap())?;
-        // In production, encrypt with DPAPI
         std::fs::write(path, data)?;
+        // Secrets must not be world-readable on a multi-user Unix machine.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
         Ok(())
     }
 

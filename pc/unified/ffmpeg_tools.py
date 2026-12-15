@@ -5,6 +5,7 @@ Presets for common tasks. Each function returns (output_path, info_dict).
 import json
 import logging
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -194,10 +195,15 @@ def convert_video(
         r = RESIZE_PRESETS[resize]
         cmd += ["-vf", f"scale={r['width']}:{r['height']}:force_original_aspect_ratio=decrease,pad={r['width']}:{r['height']}:(ow-iw)/2:(oh-ih)/2"]
     elif resize:
-        # Custom WxH
-        if "x" in resize.lower():
-            w, h = resize.lower().split("x")
-            cmd += ["-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"]
+        # Custom WxH. Strictly digits: this value is interpolated into an
+        # ffmpeg filter graph, where a comma or a filter name would be a
+        # filter injection (e.g. drawtext=textfile=... reads local files).
+        match = re.fullmatch(r"(\d{2,5})x(\d{2,5})", resize.lower())
+        if not match:
+            raise ValueError(
+                f"Invalid resize '{resize}': expected WxH in pixels, e.g. 1280x720")
+        w, h = match.group(1), match.group(2)
+        cmd += ["-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"]
     
     # GIF special handling
     if preset == "gif":

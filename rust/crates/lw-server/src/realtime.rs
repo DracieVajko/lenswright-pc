@@ -7,7 +7,8 @@
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::response::IntoResponse;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use serde_json::{json, Value};
 
@@ -142,8 +143,18 @@ pub async fn transcribe_pcm(
     }
 }
 
-pub async fn socket(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
+pub async fn socket(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Response {
+    // A browser page can open a WebSocket to localhost even though CORS does
+    // not apply; reject foreign origins before upgrading.
+    if !crate::origin::handshake_allowed(&headers) {
+        return (StatusCode::FORBIDDEN, "cross-origin websocket").into_response();
+    }
     ws.on_upgrade(move |socket| handle(socket, state))
+        .into_response()
 }
 
 fn item_id() -> String {
