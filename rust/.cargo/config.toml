@@ -2,8 +2,8 @@
 # Works with both MSVC and GNU toolchains
 
 [target.x86_64-pc-windows-msvc]
-# Use LLVM's lld-link for faster linking
-linker = "lld-link"
+# Use the MSVC linker (link.exe) from the VS environment
+# linker = "lld-link"  # use the default MSVC link.exe from vcvars
 
 # Enable link-time optimization
 rustflags = [
