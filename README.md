@@ -19,7 +19,7 @@ one model catalogue, one WebUI - everything runs on your own hardware.
 ```powershell
 git clone https://github.com/DracieVajko/lenswright-pc.git
 cd lenswright-pc
-.\build_lw_native.ps1          # builds rust\target\...\release\lw-native.exe
+.\build_lw_native.ps1          # builds lw-native.exe; add lw-gui for the native app (lenswright.exe)
 ```
 
 ### Linux / macOS
@@ -27,17 +27,30 @@ cd lenswright-pc
 ```bash
 git clone https://github.com/DracieVajko/lenswright-pc.git
 cd lenswright-pc
-cd rust && cargo build --release -p lw-native && cd ..
+cd rust && cargo build --release -p lw-native -p lw-gui && cd ..
 ```
 
-Then run the server:
+Then run the **native desktop app** (one Rust binary `lenswright`, no WebView,
+no browser):
+
+```bash
+./rust/target/release/lenswright --models ./models
+```
+
+Or run the server headless (WebUI at http://127.0.0.1:8101/webui, for the
+Android app, other clients, or a browser):
 
 ```bash
 lw-native --headless --models ./models --port 8101
 ```
 
-Open **http://127.0.0.1:8101/webui** - the WebUI is served by the same Rust
-server, so there is no second implementation to drift.
+The native app (`lw-gui` → `lenswright.exe` / `lenswright`) embeds the same
+`lw-server` and provides the UI with egui: Overview, Generate, Chat,
+Transcribe, Upscale, Caption, Edit & Inpaint, Models, Tasks, Outputs,
+Settings. It builds on Windows, macOS and Linux (CI builds all three).
+
+> The native app requires no WebView. `lw-desktop` (WebView shell) remains as
+> an optional alternative.
 
 > The `pc/` folder is the legacy Python/FastAPI server kept for reference and
 > for tools that still depend on it (`install.ps1`, `Start-Lenswright.bat`).
@@ -49,10 +62,11 @@ server, so there is no second implementation to drift.
 |---|---|
 | `rust/` | Rust workspace: the server and the native app |
 | `rust/crates/lw-server` | Axum HTTP server: OpenAI-shaped API + WebUI |
-| `rust/crates/lw-native` | The native PC app: config, settings, lazy loading, service install |
+| `rust/crates/lw-native` | The headless server binary: config, settings, lazy loading, service install |
+| `rust/crates/lw-gui` | The native desktop app (`lenswright`): egui UI for Windows, macOS and Linux, embeds `lw-server` |
 | `rust/crates/lw-engine` | Model discovery, process runners for sd-cli / llama-mtmd-cli / whisper.cpp, FFmpeg builders |
 | `rust/crates/lw-gguf`, `lw-mmap`, `lw-moe` | GGUF reader, memory-mapped loading, MoE expert cache |
-| `rust/crates/lw-desktop`, `lw-cli` | Optional desktop shell (WebView) and `lw` CLI |
+| `rust/crates/lw-desktop`, `lw-cli` | Optional WebView shell and `lw` CLI |
 | `data/catalogue/` | Unified PC + Android model catalogue (JSON/CSV/MD/YAML, additions, aliases) |
 | `data/runtimes/` | Runtime manifests (llama.cpp, whisper, ffmpeg, LiteRT, ...) |
 | `pc/` | Legacy Python server and its WebUI/tests |
