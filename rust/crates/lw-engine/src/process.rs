@@ -103,6 +103,54 @@ pub async fn run(
     }
 }
 
+/// Like [`run`], but writes `input` to the child's stdin and closes it before
+/// waiting for the output.
+pub async fn run_with_stdin(
+    bin: &Path,
+    args: &[String],
+    env: &[(String, String)],
+    timeout: Duration,
+    input: &str,
+) -> Result<CommandOutput> {
+    use tokio::io::AsyncWriteExt;
+    let program = resolve_program(bin)
+        .ok_or_else(|| anyhow::anyhow!("engine binary not found: {}", bin.display()))?;
+    let mut command = Command::new(&program);
+    command
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("could not start {}", program.display()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let bytes = input.as_bytes().to_vec();
+        let _ = async {
+            let _ = stdin.write_all(&bytes).await;
+            let _ = stdin.shutdown().await;
+        }
+        .await;
+    }
+    match tokio::time::timeout(timeout, child.wait_with_output()).await {
+        Err(_) => Ok(CommandOutput {
+            timed_out: true,
+            ..CommandOutput::default()
+        }),
+        Ok(Err(e)) => Err(e).with_context(|| format!("could not start {}", program.display())),
+        Ok(Ok(out)) => Ok(CommandOutput {
+            status: out.status.code(),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+            timed_out: false,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -102,8 +102,8 @@ fn image_result_ui(ui: &mut Ui, pal: &Palette, tex: &TextureHandle, info: &str, 
 impl App {
     pub fn overview_ui(&mut self, ui: &mut Ui) {
         let pal = self.pal;
-        let on_accent = pal.accent_on;
-        let on_accent_dim = theme::mix(pal.accent, pal.accent_on, 0.72);
+        let on_accent = pal.on_brand;
+        let on_accent_dim = theme::mix(pal.brand_panel, pal.on_brand, 0.72);
         theme::hero(ui, &pal, |ui| {
             theme::eyebrow_color(ui, on_accent_dim, "System at a glance");
             ui.label(RichText::new("Overview").size(28.0).color(on_accent));
@@ -203,8 +203,8 @@ impl App {
 
     pub fn generate_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let pal = self.pal;
-        let on_accent = pal.accent_on;
-        let on_accent_dim = theme::mix(pal.accent, pal.accent_on, 0.72);
+        let on_accent = pal.on_brand;
+        let on_accent_dim = theme::mix(pal.brand_panel, pal.on_brand, 0.72);
         let image_models = self.models_of_kind(&["image"]);
         let engine_count = self
             .settings
@@ -253,7 +253,7 @@ impl App {
                     egui::Frame::none()
                         .stroke(egui::Stroke::new(
                             1.0_f32,
-                            theme::mix(pal.accent, pal.accent_on, 0.65),
+                            theme::mix(pal.brand_panel, pal.on_brand, 0.65),
                         ))
                         .rounding(egui::Rounding::same(theme::R_SM))
                         .inner_margin(egui::Margin::same(12.0))

@@ -175,6 +175,55 @@ pub fn clean_output(raw: &str, prompt: &str) -> String {
     trimmed.trim().to_string()
 }
 
+/// Pull the reply out of a `llama-mtmd-cli` chat-mode transcript.
+///
+/// Upstream llama.cpp builds only run single-shot when a prompt *and* an image
+/// are both present; a text-only call drops into the interactive REPL. The
+/// server feeds the prompt on stdin in that case, and the transcript looks
+/// like:
+///
+/// ```text
+///  Running in chat mode, available commands:
+///    /quit or /exit   exit the program
+/// >
+/// Hello, how can I help?
+/// >
+/// ```
+pub fn parse_chat_transcript(raw: &str) -> Option<String> {
+    let text = strip_ansi(raw).replace('\r', "");
+    let mut started = false;
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        if let Some(rest) = trimmed.strip_prefix('>') {
+            if rest.is_empty() || rest.starts_with(' ') {
+                let rest = rest.trim_start();
+                if started {
+                    break;
+                }
+                started = true;
+                if !rest.is_empty() {
+                    out.push(rest.to_string());
+                }
+                continue;
+            }
+        }
+        if started {
+            out.push(line.to_string());
+        }
+    }
+    if !started {
+        return None;
+    }
+    let joined = strip_think(&out.join("\n"));
+    let cleaned = joined.trim().to_string();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +242,13 @@ mod tests {
             slots: Some(12),
             log_file: Some(PathBuf::from("les.log")),
         }
+    }
+
+    #[test]
+    fn chat_transcript_parses_reply_after_prompt_marker() {
+        let raw = "\r\n Running in chat mode, available commands:\r\n   /quit or /exit   exit the program\r\n\r\n> \u{1b}[1m\u{1b}[32m\u{1b}[0m\r\nHello there.\r\n\r\n> \u{1b}[1m\u{1b}[32m\u{1b}[0m\r\n";
+        assert_eq!(parse_chat_transcript(raw).as_deref(), Some("Hello there."));
+        assert!(parse_chat_transcript("plain output").is_none());
     }
 
     #[test]

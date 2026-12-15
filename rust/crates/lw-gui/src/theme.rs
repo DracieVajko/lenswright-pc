@@ -19,6 +19,11 @@ pub struct Palette {
     pub border: Color32,
     pub accent: Color32,
     pub accent_on: Color32,
+    /// Dark brand panel (hero card, console) - same role in both themes so
+    /// light and dark stay one style, only the surrounding surfaces flip.
+    pub brand_panel: Color32,
+    pub brand_panel_hi: Color32,
+    pub on_brand: Color32,
     pub red: Color32,
     pub warn: Color32,
     pub ok: Color32,
@@ -43,6 +48,9 @@ pub fn palette(dark: bool) -> Palette {
             border: rgb(0x35356B),
             accent: rgb(0xBDBBFF),
             accent_on: rgb(0x010120),
+            brand_panel: rgb(0x1A1A4A),
+            brand_panel_hi: rgb(0x33336E),
+            on_brand: rgb(0xFFFFFF),
             red: rgb(0xE5484D),
             warn: rgb(0xEAB308),
             ok: rgb(0x3FB950),
@@ -61,6 +69,9 @@ pub fn palette(dark: bool) -> Palette {
             border: rgb(0xEBEBEB),
             accent: rgb(0x010120),
             accent_on: rgb(0xFFFFFF),
+            brand_panel: rgb(0x010120),
+            brand_panel_hi: rgb(0x414158),
+            on_brand: rgb(0xFFFFFF),
             red: rgb(0xDC2626),
             warn: rgb(0xCA8A04),
             ok: rgb(0x15803D),
@@ -357,7 +368,7 @@ pub fn hero<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R 
     // inner band so the rounded corners stay clean accent.
     let idx = ui.painter().add(egui::Shape::Noop);
     let resp = egui::Frame::none()
-        .fill(pal.accent)
+        .fill(pal.brand_panel)
         .rounding(Rounding::same(R_MD))
         .inner_margin(egui::Margin::symmetric(20.0, 20.0))
         .show(ui, |ui| {
@@ -366,13 +377,13 @@ pub fn hero<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R 
         });
     let rect = resp.response.rect;
     if ui.is_rect_visible(rect) {
-        let hi = mix(pal.accent, Color32::WHITE, 0.38);
+        let hi = pal.brand_panel_hi;
         let band_top = rect.top() + R_MD;
         let band_bottom = rect.bottom() - R_MD;
         let strips = 28;
         let w = rect.width();
         let mut shapes: Vec<egui::Shape> = Vec::with_capacity(strips + 1);
-        shapes.push(egui::Shape::rect_filled(rect, R_MD, pal.accent));
+        shapes.push(egui::Shape::rect_filled(rect, R_MD, pal.brand_panel));
         if band_bottom > band_top {
             for i in 0..strips {
                 let t0 = i as f32 / strips as f32;
@@ -381,7 +392,7 @@ pub fn hero<R>(ui: &mut Ui, pal: &Palette, add: impl FnOnce(&mut Ui) -> R) -> R 
                 let x1 = rect.left() + w * t1;
                 let tm = (t0 + t1) / 2.0;
                 let tt = 0.40 + 0.60 * tm;
-                let c = mix(pal.accent, hi, tt);
+                let c = mix(pal.brand_panel, hi, tt);
                 shapes.push(egui::Shape::rect_filled(
                     egui::Rect::from_min_max(egui::pos2(x0, band_top), egui::pos2(x1, band_bottom)),
                     0.0,
