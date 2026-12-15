@@ -1,43 +1,9 @@
-# Cargo configuration for Lenswright PC
-# Works with both MSVC and GNU toolchains
-
-[target.x86_64-pc-windows-msvc]
-# Use the MSVC linker (link.exe) from the VS environment
-# linker = "lld-link"  # use the default MSVC link.exe from vcvars
-
-# Enable link-time optimization
-rustflags = [
-    "-C", "link-arg=-OPT:REF",      # Remove unreferenced functions/data
-    "-C", "link-arg=-OPT:ICF=10",   # Identical COMDAT folding
-    "-C", "link-arg=-MERGE:.rdata=.text",  # Merge read-only data into code section
-    "-C", "link-arg=-DYNAMICBASE:NO",      # Disable ASLR for smaller binary
-    "-C", "target-cpu=native",     # Optimize for current CPU
-]
-
-[target.x86_64-pc-windows-gnu]
-# GNU toolchain settings - compatible with mingw-w64
-rustflags = [
-    "-C", "link-arg=-Wl,--gc-sections",     # Garbage collect unused sections
-    # "-C", "link-arg=-Wl,--icf=all",       # Disabled - not supported by all mingw versions
-    "-C", "target-cpu=native",
-]
-
-[build]
-# Use all CPU cores for compilation
-
-[profile.release]
-# Override for all packages
-opt-level = "z"
-lto = "fat"
-codegen-units = 1
-strip = true
-panic = "abort"
-debug = false
-debug-assertions = false
-overflow-checks = false
-incremental = false
-rpath = false
+# Cargo configuration for Lenswright PC.
+#
+# Keep this file free of machine-specific flags: binaries built here are
+# distributed to other PCs, so no `target-cpu=native` and no link-arg tricks
+# that only work with one toolchain. Size/RAM optimizations live in the
+# workspace release profile instead (rust/Cargo.toml).
 
 [term]
-# Quieter output
 verbose = false
