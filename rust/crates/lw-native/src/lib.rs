@@ -6,7 +6,7 @@
 //! for minimal RAM usage.
 
 pub mod settings;
-pub mod lazy_loader;
+pub use lw_server::lazy_loader;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -139,7 +139,7 @@ pub async fn run_headless(config: NativeConfig) -> anyhow::Result<()> {
         .with_thread_ids(false)
         .with_file(false)
         .with_line_number(false)
-        .init();
+        .try_init().ok();
 
     tracing::info!("Starting Lenswright Native v{}", env!("CARGO_PKG_VERSION"));
     tracing::info!("Lazy load: enabled={}, idle_timeout={}s", 
