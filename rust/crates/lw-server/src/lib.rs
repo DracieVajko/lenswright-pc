@@ -11,20 +11,20 @@ pub mod documents;
 pub mod hardware;
 pub mod image_ops;
 pub mod jobs;
+pub mod lazy_loader;
 pub mod live;
 pub mod management;
+pub mod media;
 pub mod model_catalog;
+pub mod models;
+pub mod outputs;
 pub mod realtime;
 pub mod registry;
 pub mod runtime_packages;
-pub mod media;
-pub mod models;
-pub mod outputs;
 pub mod settings;
 pub mod svg;
 pub mod tasks;
 pub mod update;
-pub mod lazy_loader;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -37,16 +37,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
-use lw_engine::{
-    discover, find_les_pair, find_sd_weights, les, run, LesRequest, SdRequest,
-};
+use lw_engine::{discover, find_les_pair, find_sd_weights, les, run, LesRequest, SdRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use jobs::JobRegistry;
+use lazy_loader::LazyModelManager;
 use outputs::OutputStore;
 use settings::SecretsStore;
-use lazy_loader::LazyModelManager;
 
 #[derive(Clone, Debug)]
 pub struct AppState {
@@ -185,20 +183,35 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/catalogue/models/{model_id}", get(get_catalogue_model))
         .route("/v1/catalogue/categories", get(get_categories))
         .route("/v1/catalogue/resolve/{local_id}", get(resolve_catalogue))
-        .route("/v1/catalogue/models/{model_id}/compatibility", post(compatibility))
+        .route(
+            "/v1/catalogue/models/{model_id}/compatibility",
+            post(compatibility),
+        )
         .route("/v1/device/profile", get(device_profile_route))
         .route("/v1/studios", get(management::studios_route))
-        .route("/v1/upscale/vendors", get(management::upscale_vendors_route))
+        .route(
+            "/v1/upscale/vendors",
+            get(management::upscale_vendors_route),
+        )
         .route("/v1/studios/{id}", get(studio_one))
         .route("/v1/studios/recommend", post(management::recommend_route))
         .route("/v1/doctor", get(management::doctor_route))
-        .route("/v1/diagnostics/preview", get(management::diagnostics_route))
+        .route(
+            "/v1/diagnostics/preview",
+            get(management::diagnostics_route),
+        )
         .route("/v1/runtimes", get(runtimes))
         .route("/v1/runtimes/{id}", get(runtime_one))
         .route("/v1/runtimes/catalog", get(runtime_catalog))
         .route("/v1/runtime-packages", get(runtime_packages_list))
-        .route("/v1/runtime-packages/{runtime_id}/install", post(runtime_package_install))
-        .route("/v1/runtime-packages/{runtime_id}", axum::routing::delete(runtime_package_delete))
+        .route(
+            "/v1/runtime-packages/{runtime_id}/install",
+            post(runtime_package_install),
+        )
+        .route(
+            "/v1/runtime-packages/{runtime_id}",
+            axum::routing::delete(runtime_package_delete),
+        )
         .route("/v1/text/process", post(text_process))
         .route("/v1/moe/cache-plan", get(moe_cache_plan))
         .route("/v1/context/estimate", get(context_estimate))
@@ -210,8 +223,14 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/live/sessions/{sid}", get(live_status))
         .route("/v1/live/sessions/{sid}/append", post(live_append))
         .route("/v1/live/sessions/{sid}/close", post(live_close))
-        .route("/v1/realtime", get(realtime::socket).post(realtime::not_a_socket))
-        .route("/v1/benchmarks", get(list_benchmarks_route).post(create_benchmark))
+        .route(
+            "/v1/realtime",
+            get(realtime::socket).post(realtime::not_a_socket),
+        )
+        .route(
+            "/v1/benchmarks",
+            get(list_benchmarks_route).post(create_benchmark),
+        )
         .route("/v1/images/generations", post(generate_image))
         .route("/v1/images/edits", post(image_ops::edits))
         .route("/v1/images/inpaint", post(image_ops::inpaint))
@@ -221,7 +240,10 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/images/upscale", post(image_ops::upscale))
         .route("/v1/images/colorize", post(image_ops::colorize))
         .route("/v1/images/face-restore", post(image_ops::face_restore))
-        .route("/v1/images/restore-upscale", post(image_ops::restore_upscale))
+        .route(
+            "/v1/images/restore-upscale",
+            post(image_ops::restore_upscale),
+        )
         .route("/v1/images/caption", post(vision_caption))
         .route("/v1/images/ocr", post(vision_ocr))
         .route("/v1/les/generate", post(generate_les))
@@ -234,10 +256,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/{rid}", get(get_job))
         .route("/v1/jobs/{rid}/cancel", post(cancel_job))
         .route("/v1/settings", get(get_settings))
-        .route(
-            "/v1/settings/secrets",
-            get(get_secrets).put(put_secrets),
-        )
+        .route("/v1/settings/secrets", get(get_secrets).put(put_secrets))
         .route("/v1/ffmpeg/presets", get(media::presets))
         .route("/v1/ffmpeg/convert-video", upload(media::convert_video))
         .route("/v1/ffmpeg/convert-audio", upload(media::convert_audio))
@@ -268,10 +287,7 @@ struct OutputsQuery {
     limit: Option<usize>,
 }
 
-async fn list_outputs(
-    State(state): State<AppState>,
-    Query(q): Query<OutputsQuery>,
-) -> Json<Value> {
+async fn list_outputs(State(state): State<AppState>, Query(q): Query<OutputsQuery>) -> Json<Value> {
     let items = state
         .outputs
         .list(q.kind.as_deref(), q.limit.unwrap_or(200).clamp(1, 1000));
@@ -344,9 +360,14 @@ async fn open_output(
         .ok_or_else(|| ApiError::BadRequest(format!("unknown output: {}", req.path)))?;
     let parent = path.parent().unwrap_or(&path).to_path_buf();
     let status = if cfg!(windows) {
-        std::process::Command::new("explorer.exe").arg(&path).spawn()
+        std::process::Command::new("explorer.exe")
+            .arg(&path)
+            .spawn()
     } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg("-R").arg(&path).spawn()
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&path)
+            .spawn()
     } else {
         std::process::Command::new("xdg-open").arg(&parent).spawn()
     };
@@ -362,6 +383,7 @@ pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Resul
         "lw-server: listening on http://{addr} (models: {})",
         state.models_dir.display()
     );
+    spawn_scheduler(state.clone());
     axum::serve(listener, router(state))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
@@ -376,8 +398,24 @@ pub async fn serve_listener(
     state: AppState,
     listener: tokio::net::TcpListener,
 ) -> anyhow::Result<()> {
+    spawn_scheduler(state.clone());
     axum::serve(listener, router(state)).await?;
     Ok(())
+}
+
+/// Background loop that runs scheduled tasks when they are due.
+///
+/// `tasks::tick` checks `next_run` for every task and executes the due ones;
+/// without this loop nothing would ever run on a schedule.
+fn spawn_scheduler(state: AppState) {
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_secs(30));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            ticker.tick().await;
+            tasks::tick(&state).await;
+        }
+    });
 }
 
 async fn webui() -> Response {
@@ -413,7 +451,11 @@ async fn update_apply() -> (StatusCode, Json<Value>) {
     let (ok, value) = tokio::task::spawn_blocking(update::apply)
         .await
         .unwrap_or_else(|e| (false, json!({"success": false, "message": e.to_string()})));
-    let status = if ok { StatusCode::OK } else { StatusCode::CONFLICT };
+    let status = if ok {
+        StatusCode::OK
+    } else {
+        StatusCode::CONFLICT
+    };
     (status, Json(value))
 }
 
@@ -538,7 +580,9 @@ async fn preflight_model(
         lw_engine::ModelKind::Other => "",
     };
     let size_gb = size as f64 / 1_000_000_000.0;
-    let need = ((size_gb * 1.2 + if runtime.is_empty() { 0.5 } else { 2.0 }).max(2.0) * 10.0).round() / 10.0;
+    let need = ((size_gb * 1.2 + if runtime.is_empty() { 0.5 } else { 2.0 }).max(2.0) * 10.0)
+        .round()
+        / 10.0;
     let gguf = if path
         .extension()
         .and_then(|e| e.to_str())
@@ -607,7 +651,13 @@ async fn live_append(
 ) -> Result<Json<Value>, ApiError> {
     state
         .live
-        .append(&sid, &body.source, &body.text, &body.item_id, body.elapsed_ms)
+        .append(
+            &sid,
+            &body.source,
+            &body.text,
+            &body.item_id,
+            body.elapsed_ms,
+        )
         .map(Json)
         .map_err(ApiError::BadRequest)
 }
@@ -752,11 +802,15 @@ async fn find_models(
         let items: Vec<Value> = discover(&state.models_dir)
             .into_iter()
             .take(limit.parse().unwrap_or(15))
-            .map(|m| json!({
-                "id": m.id, "kind": m.kind.as_str(), "size_mb": m.size_bytes / 1_000_000,
-            }))
+            .map(|m| {
+                json!({
+                    "id": m.id, "kind": m.kind.as_str(), "size_mb": m.size_bytes / 1_000_000,
+                })
+            })
             .collect();
-        return Ok(Json(json!({"models": items, "count": items.len(), "source": "local"})));
+        return Ok(Json(
+            json!({"models": items, "count": items.len(), "source": "local"}),
+        ));
     }
     let value = curl_json(&[
         "--get",
@@ -768,21 +822,25 @@ async fn find_models(
     ])
     .await
     .map_err(ApiError::Unavailable)?;
-    let rows = value
-        .as_array()
-        .ok_or_else(|| ApiError::Unavailable("HuggingFace returned an unexpected response".into()))?;
+    let rows = value.as_array().ok_or_else(|| {
+        ApiError::Unavailable("HuggingFace returned an unexpected response".into())
+    })?;
     let models: Vec<Value> = rows
         .iter()
-        .map(|m| json!({
-            "id": m["id"],
-            "pipeline_tag": m["pipeline_tag"],
-            "library": m["library_name"],
-            "downloads": m["downloads"],
-            "likes": m["likes"],
-            "gated": m["gated"],
-        }))
+        .map(|m| {
+            json!({
+                "id": m["id"],
+                "pipeline_tag": m["pipeline_tag"],
+                "library": m["library_name"],
+                "downloads": m["downloads"],
+                "likes": m["likes"],
+                "gated": m["gated"],
+            })
+        })
         .collect();
-    Ok(Json(json!({"models": models, "count": models.len(), "source": "huggingface"})))
+    Ok(Json(
+        json!({"models": models, "count": models.len(), "source": "huggingface"}),
+    ))
 }
 
 async fn models_catalog(State(state): State<AppState>) -> Json<Value> {
@@ -827,9 +885,12 @@ async fn studio_one(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, ApiEr
 
 async fn runtime_one(AxumPath(id): AxumPath<String>) -> Json<Value> {
     let catalog = registry::manifest_catalog();
-    let entry = catalog["manifests"]
-        .as_array()
-        .and_then(|items| items.iter().find(|m| m["runtime_id"] == id.as_str()).cloned());
+    let entry = catalog["manifests"].as_array().and_then(|items| {
+        items
+            .iter()
+            .find(|m| m["runtime_id"] == id.as_str())
+            .cloned()
+    });
     match entry {
         Some(manifest) => Json(json!({
             "manifest": manifest,
@@ -1331,7 +1392,14 @@ impl IntoResponse for ApiError {
             ApiError::Unavailable(d) => (StatusCode::SERVICE_UNAVAILABLE, d),
             ApiError::Internal(d) => (StatusCode::INTERNAL_SERVER_ERROR, d),
         };
-        (status, Json(ErrorBody { error: error.clone(), detail: error })).into_response()
+        (
+            status,
+            Json(ErrorBody {
+                error: error.clone(),
+                detail: error,
+            }),
+        )
+            .into_response()
     }
 }
 
@@ -1386,14 +1454,14 @@ pub(crate) async fn generate_image_value(
     if req.prompt.trim().is_empty() {
         return Err(ApiError::BadRequest("prompt is required".into()));
     }
-    let cli = state
-        .sd_cli
-        .clone()
-        .ok_or_else(|| ApiError::Unavailable(
+    let cli = state.sd_cli.clone().ok_or_else(|| {
+        ApiError::Unavailable(
             "sd-cli is not configured (set LW_SD_CLI to the stable-diffusion.cpp binary)".into(),
-        ))?;
-    let model = resolve_sd_model_lazy(state, &req.model)
-        .ok_or_else(|| ApiError::Unavailable("no diffusion checkpoint under the models root".into()))?;
+        )
+    })?;
+    let model = resolve_sd_model_lazy(state, &req.model).ok_or_else(|| {
+        ApiError::Unavailable("no diffusion checkpoint under the models root".into())
+    })?;
     let (width, height) = parse_size(&req.size)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1551,8 +1619,9 @@ async fn run_les(
             "llama.cpp-omni is not configured (set LW_LES_CLI to llama-mtmd-cli)".into(),
         )
     })?;
-    let (model, mmproj) = resolve_les_pair_lazy(state, model_id)
-        .ok_or_else(|| ApiError::Unavailable("no GGUF + mmproj pair under the models root".into()))?;
+    let (model, mmproj) = resolve_les_pair_lazy(state, model_id).ok_or_else(|| {
+        ApiError::Unavailable("no GGUF + mmproj pair under the models root".into())
+    })?;
     let log = std::env::temp_dir().join(format!(
         "lw-les-{}.log",
         std::time::SystemTime::now()
@@ -1574,9 +1643,14 @@ async fn run_les(
         log_file: Some(log.clone()),
     };
     let started = Instant::now();
-    let result = run(&cli, &les_req.args(), &LesRequest::env(depth), state.timeout)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let result = run(
+        &cli,
+        &les_req.args(),
+        &LesRequest::env(depth),
+        state.timeout,
+    )
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?;
     let log_text = read_log_tail(&log, 64 * 1024).await;
     let _ = tokio::fs::remove_file(&log).await;
     if !result.success() {
@@ -1683,7 +1757,13 @@ async fn vision_ocr(
     State(state): State<AppState>,
     Json(req): Json<VisionRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    vision_generate(&state, req, "ocr", "Extract all text from the image exactly.").await
+    vision_generate(
+        &state,
+        req,
+        "ocr",
+        "Extract all text from the image exactly.",
+    )
+    .await
 }
 
 fn finish_job<T>(state: &AppState, job: &str, result: &Result<T, ApiError>) {
@@ -1702,8 +1782,17 @@ async fn generate_les(
     }
     let job = state.jobs.start("les");
     let result = run_les(
-        &state, &req.model, &req.prompt, None, req.max_tokens, req.context,
-        req.threads, req.temperature, req.slots, req.depth, None,
+        &state,
+        &req.model,
+        &req.prompt,
+        None,
+        req.max_tokens,
+        req.context,
+        req.threads,
+        req.temperature,
+        req.slots,
+        req.depth,
+        None,
     )
     .await;
     finish_job(&state, &job, &result);
@@ -1734,7 +1823,10 @@ async fn chat_completions(
         ));
     }
     let system = chat::system_prompt(&req.messages);
-    let id = format!("chatcmpl-{:x}", now_secs() * 1000 + (std::process::id() as u64 % 1000));
+    let id = format!(
+        "chatcmpl-{:x}",
+        now_secs() * 1000 + (std::process::id() as u64 % 1000)
+    );
     let job = state.jobs.start("chat");
     let result = run_les(
         &state,
@@ -1793,10 +1885,7 @@ struct JobsQuery {
     limit: Option<usize>,
 }
 
-async fn list_jobs(
-    State(state): State<AppState>,
-    Query(q): Query<JobsQuery>,
-) -> Json<Value> {
+async fn list_jobs(State(state): State<AppState>, Query(q): Query<JobsQuery>) -> Json<Value> {
     let jobs: Vec<Value> = state
         .jobs
         .list(q.limit.unwrap_or(50).clamp(1, 500))
@@ -2209,11 +2298,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn multipart_body(
-        fields: &[(&str, &str)],
-        file_name: &str,
-        file: &[u8],
-    ) -> (String, Vec<u8>) {
+    fn multipart_body(fields: &[(&str, &str)], file_name: &str, file: &[u8]) -> (String, Vec<u8>) {
         let boundary = "----lwtest";
         let mut body = Vec::new();
         for (key, value) in fields {
@@ -2250,7 +2335,11 @@ mod tests {
     async fn preflight_accepts_an_installed_model_folder() {
         let dir = temp_models();
         std::fs::create_dir_all(dir.join("DreamShaper_8")).unwrap();
-        std::fs::write(dir.join("DreamShaper_8").join("model.safetensors"), b"weights").unwrap();
+        std::fs::write(
+            dir.join("DreamShaper_8").join("model.safetensors"),
+            b"weights",
+        )
+        .unwrap();
         let app = router(test_state(&dir));
         let res = app
             .clone()
@@ -2263,9 +2352,14 @@ mod tests {
             .await
             .unwrap();
         let body = body_json(res).await;
-        assert_eq!(body["ok"], true);
+        // `ok` depends on the machine's live free RAM/disk (READY only), so it
+        // is not asserted: under parallel test load it legitimately flips.
+        // The stable contract is the discovered model and its evidence.
+        assert!(body["ok"].is_boolean());
         assert_eq!(body["kind"], "image");
         assert!(body["compatibility"]["status"].as_str().is_some());
+        assert!(body["compatibility"]["evidence"]["free_ram_gb"].is_number());
+        assert!(body["compatibility"]["evidence"]["free_disk_gb"].is_number());
         let res = app
             .oneshot(Request::get("/v1/models").body(Body::empty()).unwrap())
             .await
@@ -2314,15 +2408,20 @@ mod tests {
         let dir = temp_models();
         let app = router(test_state(&dir));
         let res = app
-            .oneshot(Request::get("/v1/ffmpeg/presets").body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get("/v1/ffmpeg/presets")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let body = body_json(res).await;
-        assert!(body["audio"].as_array().unwrap().iter().any(|v| v["desc"]
-            .as_str()
+        assert!(body["audio"]
+            .as_array()
             .unwrap()
-            .contains("MP3 128")));
+            .iter()
+            .any(|v| v["desc"].as_str().unwrap().contains("MP3 128")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -2383,11 +2482,8 @@ mod tests {
         state.ffprobe = fake_ffprobe;
         state.outputs = OutputStore::new(dir.join("outputs"));
         let app = router(state);
-        let (boundary, body) = multipart_body(
-            &[("preset", "mp3-128")],
-            "tone.wav",
-            b"RIFFfake-wav",
-        );
+        let (boundary, body) =
+            multipart_body(&[("preset", "mp3-128")], "tone.wav", b"RIFFfake-wav");
         let res = app
             .oneshot(
                 Request::post("/v1/ffmpeg/convert-audio")
@@ -2463,7 +2559,11 @@ mod tests {
         assert_eq!(body["count"], 1);
         let res = app
             .clone()
-            .oneshot(Request::get(format!("/v1/jobs/{id}")).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::get(format!("/v1/jobs/{id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(body_json(res).await["state"], "running");

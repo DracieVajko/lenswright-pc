@@ -39,13 +39,7 @@ impl OutputStore {
         )
     }
 
-    pub fn store(
-        &self,
-        kind: &str,
-        ext: &str,
-        data: &[u8],
-        rid: &str,
-    ) -> io::Result<Value> {
+    pub fn store(&self, kind: &str, ext: &str, data: &[u8], rid: &str) -> io::Result<Value> {
         let kind = if KINDS.contains(&kind) { kind } else { "text" };
         let ext = if ext.starts_with('.') {
             ext.to_string()

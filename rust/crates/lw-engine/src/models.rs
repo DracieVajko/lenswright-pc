@@ -3,7 +3,14 @@ use std::path::{Path, PathBuf};
 
 /// Extensions the server knows how to hand to an engine.
 pub const MODEL_EXTENSIONS: &[&str] = &[
-    "gguf", "safetensors", "onnx", "ckpt", "pt", "pth", "bin", "litertlm",
+    "gguf",
+    "safetensors",
+    "onnx",
+    "ckpt",
+    "pt",
+    "pth",
+    "bin",
+    "litertlm",
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,8 +55,10 @@ pub fn classify(path: &Path) -> ModelKind {
         .unwrap_or("")
         .to_ascii_lowercase();
     let whole = path.to_string_lossy().to_ascii_lowercase();
-    if name.contains("mmproj") || parent.contains("les") || parent.contains("minicpm") ||
-        name.contains("minicpm")
+    if name.contains("mmproj")
+        || parent.contains("les")
+        || parent.contains("minicpm")
+        || name.contains("minicpm")
     {
         return ModelKind::Les;
     }
@@ -64,9 +73,10 @@ pub fn classify(path: &Path) -> ModelKind {
         // ONNX is shared by diffusion, upscale and colorize. A path that
         // names a diffusion model (any ancestor, not just the parent) is the
         // only safe signal.
-        "onnx" if ["lcm", "diffus", "stable-diffusion", "dreamshaper", "unet"]
-            .iter()
-            .any(|needle| whole.contains(needle)) =>
+        "onnx"
+            if ["lcm", "diffus", "stable-diffusion", "dreamshaper", "unet"]
+                .iter()
+                .any(|needle| whole.contains(needle)) =>
         {
             ModelKind::Diffusion
         }
@@ -146,7 +156,11 @@ pub fn find_les_pair(dir: &Path) -> Option<(PathBuf, PathBuf)> {
         .iter()
         .filter(|p| !is_mmproj(p))
         .find(|p| {
-            let n = p.file_name().unwrap().to_string_lossy().to_ascii_lowercase();
+            let n = p
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_ascii_lowercase();
             n.starts_with("lco-") || n.contains("q3gud") || n.contains("-les")
         })
         .cloned()
@@ -239,7 +253,10 @@ mod tests {
     #[test]
     fn classifies_known_checkpoints() {
         assert_eq!(classify(Path::new("a/sd15.gguf")), ModelKind::Diffusion);
-        assert_eq!(classify(Path::new("a/mmproj-model-f16.gguf")), ModelKind::Les);
+        assert_eq!(
+            classify(Path::new("a/mmproj-model-f16.gguf")),
+            ModelKind::Les
+        );
         assert_eq!(classify(Path::new("a/ggml-base.bin")), ModelKind::Other);
         assert_eq!(
             classify(Path::new("models/lcm-dreamshaper/unet/model.onnx")),

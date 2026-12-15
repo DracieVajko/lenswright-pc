@@ -56,7 +56,9 @@ fn start_server(models: PathBuf) -> anyhow::Result<SocketAddr> {
                         return;
                     }
                 };
-                if let Err(e) = lw_server::serve_listener(lw_server::AppState::new(models), listener).await {
+                if let Err(e) =
+                    lw_server::serve_listener(lw_server::AppState::new(models), listener).await
+                {
                     eprintln!("lw-desktop: server stopped: {e}");
                 }
             });

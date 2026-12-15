@@ -105,7 +105,9 @@ fn parse_size(size: &str) -> Result<(u32, u32), ApiError> {
 
 fn decode_b64(raw: &str, label: &str) -> Result<Vec<u8>, ApiError> {
     if raw.trim().is_empty() {
-        return Err(ApiError::BadRequest(format!("{label} is required (base64)")));
+        return Err(ApiError::BadRequest(format!(
+            "{label} is required (base64)"
+        )));
     }
     base64::engine::general_purpose::STANDARD
         .decode(raw.trim())
@@ -143,11 +145,10 @@ async fn stage_inputs(
         // A white PNG means "repaint everything outside the original". The
         // caller supplies the padded image; we only provide a full mask.
         static FULL_WHITE_PNG: &[u8] = &[
-            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
-            0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 144, 119, 83, 222, 0,
-            0, 0, 13, 73, 68, 65, 84, 8, 215, 99, 248, 207, 192, 240, 31,
-            0, 5, 1, 2, 0, 244, 217, 165, 243, 0, 0, 0, 0, 73, 69, 78, 68,
-            174, 66, 96, 130,
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 13, 73, 68, 65, 84, 8, 215, 99, 248, 207,
+            192, 240, 31, 0, 5, 1, 2, 0, 244, 217, 165, 243, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66,
+            96, 130,
         ];
         FULL_WHITE_PNG.to_vec()
     } else {
@@ -174,9 +175,10 @@ pub(crate) async fn run_image_op(
     if op.needs_mask() && req.mask.trim().is_empty() && op != Op::Outpaint {
         return Err(ApiError::BadRequest("mask is required (base64)".into()));
     }
-    let cli = state.sd_cli.clone().ok_or_else(|| {
-        ApiError::Unavailable("sd-cli is not configured (set LW_SD_CLI)".into())
-    })?;
+    let cli = state
+        .sd_cli
+        .clone()
+        .ok_or_else(|| ApiError::Unavailable("sd-cli is not configured (set LW_SD_CLI)".into()))?;
     let (width, height) = parse_size(&req.size)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -197,7 +199,9 @@ pub(crate) async fn run_image_op(
     };
     if prompt.trim().is_empty() {
         let _ = tokio::fs::remove_file(&input).await;
-        return Err(ApiError::BadRequest("prompt is required for this operation".into()));
+        return Err(ApiError::BadRequest(
+            "prompt is required for this operation".into(),
+        ));
     }
     let sd = SdRequest {
         model,
@@ -332,9 +336,16 @@ mod tests {
     #[test]
     fn mask_is_required_except_for_outpaint_placeholder() {
         let req = ImageOpRequest {
-            image: "eA==".into(), mask: String::new(), prompt: "x".into(),
-            negative_prompt: String::new(), size: "512x512".into(), steps: None,
-            strength: None, guidance: None, seed: None, model: String::new(),
+            image: "eA==".into(),
+            mask: String::new(),
+            prompt: "x".into(),
+            negative_prompt: String::new(),
+            size: "512x512".into(),
+            steps: None,
+            strength: None,
+            guidance: None,
+            seed: None,
+            model: String::new(),
             request_id: String::new(),
         };
         assert!(decode_b64(&req.mask, "mask").is_err());

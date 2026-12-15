@@ -171,7 +171,11 @@ mod tests {
 
     #[test]
     fn rejects_malformed_or_non_svg_input() {
-        for bad in ["<svg><path></svg>", "<html><body>hi</body></html>", "not xml"] {
+        for bad in [
+            "<svg><path></svg>",
+            "<html><body>hi</body></html>",
+            "not xml",
+        ] {
             assert!(sanitize(bad).is_err(), "must reject: {bad}");
         }
     }

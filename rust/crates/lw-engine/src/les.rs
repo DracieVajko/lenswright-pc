@@ -198,7 +198,10 @@ mod tests {
     #[test]
     fn moe_args_include_slot_bank_and_streaming_flags() {
         let args = request().args();
-        assert_eq!(args[args.iter().position(|a| a == "--moe-slot-bank").unwrap() + 1], "12");
+        assert_eq!(
+            args[args.iter().position(|a| a == "--moe-slot-bank").unwrap() + 1],
+            "12"
+        );
         assert!(args.iter().any(|a| a == "--no-mmap"));
         assert!(args.iter().any(|a| a == "--no-repack"));
         assert!(args.iter().any(|a| a == "--log-file"));
@@ -219,7 +222,10 @@ mod tests {
         let mut req = request();
         req.system = Some("Answer briefly.".into());
         let args = req.args();
-        assert_eq!(args[args.iter().position(|a| a == "-sys").unwrap() + 1], "Answer briefly.");
+        assert_eq!(
+            args[args.iter().position(|a| a == "-sys").unwrap() + 1],
+            "Answer briefly."
+        );
         req.system = Some("   ".into());
         assert!(!req.args().iter().any(|a| a == "-sys"));
     }
@@ -229,7 +235,10 @@ mod tests {
         let mut req = request();
         req.image = Some(PathBuf::from("page.png"));
         let args = req.args();
-        assert_eq!(args[args.iter().position(|a| a == "--image").unwrap() + 1], "page.png");
+        assert_eq!(
+            args[args.iter().position(|a| a == "--image").unwrap() + 1],
+            "page.png"
+        );
     }
 
     #[test]
@@ -250,7 +259,10 @@ mod tests {
     #[test]
     fn clean_output_extracts_the_answer() {
         let raw = "user\nSay hello in one sentence.\nassistant\nHello from a tiny model.\n\n> EOF by user\n";
-        assert_eq!(clean_output(raw, "Say hello in one sentence."), "Hello from a tiny model.");
+        assert_eq!(
+            clean_output(raw, "Say hello in one sentence."),
+            "Hello from a tiny model."
+        );
     }
 
     #[test]

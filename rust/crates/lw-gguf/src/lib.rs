@@ -190,9 +190,18 @@ impl Gguf {
             }
             let kind = read_u32(reader)?;
             let offset = read_u64(reader)?;
-            tensors.push(TensorInfo { name, dims, kind, offset });
+            tensors.push(TensorInfo {
+                name,
+                dims,
+                kind,
+                offset,
+            });
         }
-        Ok(Gguf { version, metadata, tensors })
+        Ok(Gguf {
+            version,
+            metadata,
+            tensors,
+        })
     }
 
     pub fn architecture(&self) -> Option<&str> {
@@ -202,7 +211,9 @@ impl Gguf {
     }
 
     pub fn name(&self) -> Option<&str> {
-        self.metadata.get("general.name").and_then(MetaValue::as_str)
+        self.metadata
+            .get("general.name")
+            .and_then(MetaValue::as_str)
     }
 
     pub fn context_length(&self) -> Option<u64> {
@@ -371,11 +382,11 @@ pub fn f16_to_f32(bits: u16) -> f32 {
 
 fn block_size(kind: u32) -> Option<usize> {
     match kind {
-        2 => Some(18),  // Q4_0
-        3 => Some(20),  // Q4_1
-        6 => Some(22),  // Q5_0
-        7 => Some(24),  // Q5_1
-        8 => Some(34),  // Q8_0
+        2 => Some(18), // Q4_0
+        3 => Some(20), // Q4_1
+        6 => Some(22), // Q5_0
+        7 => Some(24), // Q5_1
+        8 => Some(34), // Q8_0
         _ => None,
     }
 }
@@ -414,7 +425,9 @@ pub fn dequantize(kind: u32, data: &[u8], count: usize) -> Result<Vec<f32>, Gguf
                 return Err(GgufError::BadType(kind));
             };
             if !count.is_multiple_of(32) {
-                return Err(GgufError::TooLarge("dequantize count must be a multiple of 32"));
+                return Err(GgufError::TooLarge(
+                    "dequantize count must be a multiple of 32",
+                ));
             }
             let blocks = count / 32;
             if data.len() < blocks * block {
@@ -445,11 +458,18 @@ pub fn dequantize(kind: u32, data: &[u8], count: usize) -> Result<Vec<f32>, Gguf
                         }
                     }
                     6 | 7 => {
-                        let m = if kind == 7 { half_at(data, base + 2) } else { 0.0 };
+                        let m = if kind == 7 {
+                            half_at(data, base + 2)
+                        } else {
+                            0.0
+                        };
                         let qh_off = if kind == 7 { base + 4 } else { base + 2 };
                         let qs_off = if kind == 7 { base + 8 } else { base + 6 };
                         let qh = u32::from_le_bytes([
-                            data[qh_off], data[qh_off + 1], data[qh_off + 2], data[qh_off + 3],
+                            data[qh_off],
+                            data[qh_off + 1],
+                            data[qh_off + 2],
+                            data[qh_off + 3],
                         ]);
                         let qs = &data[qs_off..qs_off + 16];
                         for i in 0..16 {
@@ -569,8 +589,14 @@ mod tests {
 
     #[test]
     fn k_quant_is_refused_instead_of_guessed() {
-        assert!(matches!(dequantize(12, &[0u8; 64], 32), Err(GgufError::BadType(12))));
-        assert!(matches!(dequantize(8, &[0u8; 4], 32), Err(GgufError::UnexpectedEof)));
+        assert!(matches!(
+            dequantize(12, &[0u8; 64], 32),
+            Err(GgufError::BadType(12))
+        ));
+        assert!(matches!(
+            dequantize(8, &[0u8; 4], 32),
+            Err(GgufError::UnexpectedEof)
+        ));
     }
 
     #[test]

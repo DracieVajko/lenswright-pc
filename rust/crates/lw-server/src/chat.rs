@@ -65,11 +65,7 @@ pub fn system_prompt(messages: &[ChatMessage]) -> Option<String> {
 /// The last user turn is the prompt; the CLI applies the model's template.
 /// Without a user turn, all non-system text is joined.
 pub fn last_user_prompt(messages: &[ChatMessage]) -> String {
-    if let Some(last) = messages
-        .iter()
-        .rev()
-        .find(|m| m.role == "user")
-    {
+    if let Some(last) = messages.iter().rev().find(|m| m.role == "user") {
         return text_of(&last.content);
     }
     messages
@@ -87,7 +83,10 @@ mod tests {
     use serde_json::json;
 
     fn msg(role: &str, content: Value) -> ChatMessage {
-        ChatMessage { role: role.into(), content }
+        ChatMessage {
+            role: role.into(),
+            content,
+        }
     }
 
     #[test]
@@ -95,7 +94,8 @@ mod tests {
         assert_eq!(text_of(&json!("hello")), "hello");
         assert_eq!(
             text_of(&json!([{"type": "text", "text": "a"}, {"type": "image_url"}]))
-                .lines().count(),
+                .lines()
+                .count(),
             1
         );
     }

@@ -39,7 +39,9 @@ fn is_id(id: &str) -> bool {
     let rest: String = chars.collect();
     !rest.is_empty()
         && rest.len() <= 63
-        && rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
+        && rest
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
 }
 
 fn strings(value: Option<&Value>, field: &str) -> Result<Vec<String>, String> {
@@ -57,9 +59,14 @@ fn strings(value: Option<&Value>, field: &str) -> Result<Vec<String>, String> {
 
 /// Validate a runtime manifest. No engine is loaded or started here.
 pub fn validate_manifest(data: &Value) -> Result<Value, String> {
-    let obj = data.as_object().ok_or("runtime manifest must be a JSON object")?;
+    let obj = data
+        .as_object()
+        .ok_or("runtime manifest must be a JSON object")?;
     if obj.get("schema_version").and_then(|v| v.as_str()) != Some(SCHEMA_VERSION) {
-        return Err(format!("unsupported schema_version: {:?}", obj.get("schema_version")));
+        return Err(format!(
+            "unsupported schema_version: {:?}",
+            obj.get("schema_version")
+        ));
     }
     let id = obj
         .get("runtime_id")
@@ -69,7 +76,10 @@ pub fn validate_manifest(data: &Value) -> Result<Value, String> {
     if !is_id(id) {
         return Err(format!("invalid runtime_id: {id}"));
     }
-    let rtype = obj.get("type").and_then(|v| v.as_str()).unwrap_or("runtime");
+    let rtype = obj
+        .get("type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("runtime");
     if !["runtime", "accelerator", "engine"].contains(&rtype) {
         return Err(format!("invalid runtime type: {rtype}"));
     }
@@ -212,7 +222,10 @@ pub fn validate_benchmark(record: &Value) -> Vec<String> {
     if !KINDS.contains(&kind) {
         problems.push(format!("kind must be one of {}", KINDS.join(", ")));
     }
-    let sha = obj.get("model_sha256").and_then(|v| v.as_str()).unwrap_or("");
+    let sha = obj
+        .get("model_sha256")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
     if !sha_ok(sha) {
         problems.push("model_sha256 must be a full 64-character hex digest".into());
     }
@@ -226,8 +239,21 @@ pub fn validate_benchmark(record: &Value) -> Vec<String> {
     match obj.get("measurements") {
         Some(Value::Object(measurements)) => {
             let required: &[&str] = match kind {
-                "image" => &["first_image_ms", "images_per_minute", "resolution", "peak_ram_mb", "valid"],
-                "llm" => &["load_ms", "ttft_ms", "tokens_per_second", "context", "peak_ram_mb", "peak_vram_mb"],
+                "image" => &[
+                    "first_image_ms",
+                    "images_per_minute",
+                    "resolution",
+                    "peak_ram_mb",
+                    "valid",
+                ],
+                "llm" => &[
+                    "load_ms",
+                    "ttft_ms",
+                    "tokens_per_second",
+                    "context",
+                    "peak_ram_mb",
+                    "peak_vram_mb",
+                ],
                 "audio" => &["rtf", "latency_ms", "peak_ram_mb"],
                 _ => &[],
             };
@@ -239,7 +265,11 @@ pub fn validate_benchmark(record: &Value) -> Vec<String> {
         }
         _ => problems.push("measurements must be an object".into()),
     }
-    if obj.get("validated").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if obj
+        .get("validated")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
         problems.push("records cannot self-declare validated".into());
     }
     problems
@@ -271,8 +301,12 @@ pub fn record_benchmark(record: &Value, store: &PathBuf) -> Result<Value, String
         .append(true)
         .open(store)
         .map_err(|e| e.to_string())?;
-    writeln!(file, "{}", serde_json::to_string(&stored).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+    writeln!(
+        file,
+        "{}",
+        serde_json::to_string(&stored).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())?;
     Ok(stored)
 }
 
@@ -355,10 +389,14 @@ mod tests {
         assert!(validate_benchmark(&benchmark()).is_empty());
         let mut bad = benchmark();
         bad["validated"] = json!(true);
-        assert!(validate_benchmark(&bad).iter().any(|p| p.contains("self-declare")));
+        assert!(validate_benchmark(&bad)
+            .iter()
+            .any(|p| p.contains("self-declare")));
         bad = benchmark();
         bad["model_sha256"] = json!("short");
-        assert!(validate_benchmark(&bad).iter().any(|p| p.contains("hex digest")));
+        assert!(validate_benchmark(&bad)
+            .iter()
+            .any(|p| p.contains("hex digest")));
         let store = std::env::temp_dir().join(format!("lw-bench-{}.jsonl", session_id()));
         let saved = record_benchmark(&benchmark(), &store).unwrap();
         assert_eq!(saved["validated"], false);

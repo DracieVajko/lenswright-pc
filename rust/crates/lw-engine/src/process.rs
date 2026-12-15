@@ -28,8 +28,6 @@ fn resolve_program(bin: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-
-
 #[derive(Clone, Debug, Default)]
 pub struct CommandOutput {
     /// `None` when the child was killed by a signal.
@@ -89,8 +87,7 @@ pub async fn run(
     for (key, value) in env {
         command.env(key, value);
     }
-    let child = command
-        .output();
+    let child = command.output();
     match tokio::time::timeout(timeout, child).await {
         Err(_) => Ok(CommandOutput {
             timed_out: true,

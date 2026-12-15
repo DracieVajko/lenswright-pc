@@ -126,12 +126,7 @@ impl LiveSessions {
         let mut lines = HashMap::new();
         let mut seen = HashMap::new();
         for source in SOURCES {
-            let name = format!(
-                "{}-{}-{}.txt",
-                base_stamp,
-                sanitize(&sid),
-                source
-            );
+            let name = format!("{}-{}-{}.txt", base_stamp, sanitize(&sid), source);
             let path = dir.join(name);
             let header = format!(
                 "# Lenswright live session {sid} source={source} language={}\n",
@@ -203,7 +198,11 @@ impl LiveSessions {
             return Err(format!("cannot append: {e}"));
         }
         if !item_id.is_empty() {
-            session.seen.get_mut(source).unwrap().insert(item_id.to_string());
+            session
+                .seen
+                .get_mut(source)
+                .unwrap()
+                .insert(item_id.to_string());
         }
         *session.lines.get_mut(source).unwrap() += 1;
         Ok(json!({
@@ -290,9 +289,10 @@ mod tests {
         let closed = store.close(&id).unwrap();
         assert_eq!(closed["closed"], true);
         assert!(store.append(&id, "mic", "after", "", 0).is_err());
-        let text = std::fs::read_to_string(&dir.join("text").join(
-            closed["descriptors"]["mic"]["name"].as_str().unwrap(),
-        ))
+        let text = std::fs::read_to_string(
+            &dir.join("text")
+                .join(closed["descriptors"]["mic"]["name"].as_str().unwrap()),
+        )
         .unwrap();
         assert!(text.contains("[00:01] hello"));
         std::fs::remove_dir_all(dir).unwrap();

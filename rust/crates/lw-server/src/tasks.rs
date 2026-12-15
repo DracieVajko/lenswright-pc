@@ -101,8 +101,11 @@ impl TaskRegistry {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&self.path, serde_json::to_string_pretty(&tasks).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())
+        std::fs::write(
+            &self.path,
+            serde_json::to_string_pretty(&tasks).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// Reject malformed tasks before they reach the scheduler, like Python's
@@ -117,8 +120,13 @@ impl TaskRegistry {
             .get("type")
             .and_then(|v| v.as_str())
             .unwrap_or(SCHEDULE_MANUAL);
-        if ![SCHEDULE_MANUAL, SCHEDULE_INTERVAL, SCHEDULE_DAILY, SCHEDULE_HOURLY]
-            .contains(&stype)
+        if ![
+            SCHEDULE_MANUAL,
+            SCHEDULE_INTERVAL,
+            SCHEDULE_DAILY,
+            SCHEDULE_HOURLY,
+        ]
+        .contains(&stype)
         {
             return Err(format!("unknown schedule type: {stype}"));
         }
@@ -131,7 +139,10 @@ impl TaskRegistry {
                 return Err("interval minutes must be at least 5".into());
             }
         }
-        let steps = task.get("steps").and_then(|v| v.as_array()).ok_or("steps must be a list")?;
+        let steps = task
+            .get("steps")
+            .and_then(|v| v.as_array())
+            .ok_or("steps must be a list")?;
         for step in steps {
             let kind = step
                 .as_object()
@@ -156,7 +167,13 @@ impl TaskRegistry {
         let object = task.as_object_mut().unwrap();
         object.insert("id".into(), json!(id));
         object.insert("created".into(), json!(now()));
-        object.insert("enabled".into(), json!(object.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true)));
+        object.insert(
+            "enabled".into(),
+            json!(object
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)),
+        );
         let next = Self::next_run(&task, now() as f64);
         let state = TaskState {
             task: task.clone(),
@@ -229,7 +246,11 @@ impl TaskRegistry {
         let mut inner = self.inner.lock().unwrap();
         let mut due = Vec::new();
         for (id, state) in inner.iter_mut() {
-            let enabled = state.task.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            let enabled = state
+                .task
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
             if enabled && !state.running && state.next_run > 0.0 && state.next_run <= now {
                 state.running = true;
                 due.push(id.clone());
@@ -239,15 +260,22 @@ impl TaskRegistry {
     }
 
     pub fn mark_done(&self, id: &str, result: &Value) {
-        let next = self.get(id).map(|t| Self::next_run(&t, now() as f64)).unwrap_or(0.0);
-        let mut inner = self.inner.lock().unwrap();
-        if let Some(state) = inner.get_mut(id) {
-            state.running = false;
-            state.next_run = next;
-            state.last_run = Some(now() as f64);
-            if let Some(obj) = state.task.as_object_mut() {
-                obj.insert("last_result".into(), json!(result));
-                obj.insert("last_run".into(), json!(now()));
+        let next = self
+            .get(id)
+            .map(|t| Self::next_run(&t, now() as f64))
+            .unwrap_or(0.0);
+        // Scope the lock: persist() takes the same non-reentrant lock, so
+        // holding it here would deadlock the scheduler after every run.
+        {
+            let mut inner = self.inner.lock().unwrap();
+            if let Some(state) = inner.get_mut(id) {
+                state.running = false;
+                state.next_run = next;
+                state.last_run = Some(now() as f64);
+                if let Some(obj) = state.task.as_object_mut() {
+                    obj.insert("last_result".into(), json!(result));
+                    obj.insert("last_run".into(), json!(now()));
+                }
             }
         }
         self.running.lock().unwrap().remove(id);
@@ -259,7 +287,12 @@ impl TaskRegistry {
             .lock()
             .unwrap()
             .get(id)
-            .and_then(|s| s.task.get("schedule").and_then(|v| v.get("type")).and_then(|v| v.as_str()))
+            .and_then(|s| {
+                s.task
+                    .get("schedule")
+                    .and_then(|v| v.get("type"))
+                    .and_then(|v| v.as_str())
+            })
             .map(|s| s == SCHEDULE_MANUAL)
             .unwrap_or(false)
     }
@@ -274,18 +307,25 @@ impl TaskRegistry {
             .get("type")
             .and_then(|v| v.as_str())
             .unwrap_or(SCHEDULE_MANUAL);
-        let enabled = task.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+        let enabled = task
+            .get("enabled")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
         if !enabled || stype == SCHEDULE_MANUAL {
             return 0.0;
         }
         match stype {
             SCHEDULE_INTERVAL => {
-                let minutes = schedule.get("minutes").and_then(|v| v.as_i64()).unwrap_or(60);
+                let minutes = schedule
+                    .get("minutes")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(60);
                 now + minutes.max(5) as f64 * 60.0
             }
             SCHEDULE_DAILY => {
                 let hour = schedule.get("hour").and_then(|v| v.as_i64()).unwrap_or(0) as u32 % 24;
-                let minute = schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u32 % 60;
+                let minute =
+                    schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u32 % 60;
                 let seconds = now as u64;
                 let day = seconds / 86_400;
                 let mut candidate = day * 86_400 + hour as u64 * 3600 + minute as u64 * 60;
@@ -295,10 +335,15 @@ impl TaskRegistry {
                 candidate as f64
             }
             SCHEDULE_HOURLY => {
-                let minute = schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u64 % 60;
+                let minute =
+                    schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u64 % 60;
                 let seconds = now as u64;
                 let candidate = (seconds / 3600) * 3600 + minute * 60;
-                if candidate > seconds { candidate as f64 } else { (candidate + 3600) as f64 }
+                if candidate > seconds {
+                    candidate as f64
+                } else {
+                    (candidate + 3600) as f64
+                }
             }
             _ => 0.0,
         }
@@ -309,20 +354,24 @@ impl TaskRegistry {
 /// handlers through an in-process registry of closures registered by the
 /// server; unregistered step types are reported honestly.
 pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
-    let task = state.task_registry.get(id).ok_or_else(|| {
-        ApiError::BadRequest(format!("unknown task: {id}"))
-    })?;
+    let task = state
+        .task_registry
+        .get(id)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown task: {id}")))?;
     let started = Instant::now();
     let mut results = Vec::new();
-    let steps = task.get("steps").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let steps = task
+        .get("steps")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
     let mut files: Vec<PathBuf> = Vec::new();
     for step in &steps {
         let kind = step.get("type").and_then(|v| v.as_str()).unwrap_or("");
         match kind {
             "check_folder" => {
-                let folder = PathBuf::from(
-                    step.get("folder").and_then(|v| v.as_str()).unwrap_or(""),
-                );
+                let folder =
+                    PathBuf::from(step.get("folder").and_then(|v| v.as_str()).unwrap_or(""));
                 let exts: Vec<String> = step
                     .get("extensions")
                     .and_then(|v| v.as_array())
@@ -372,7 +421,9 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
                     "error": "this step needs a running engine; call the matching HTTP route"
                 }));
             }
-            other => results.push(json!({"step": other, "error": format!("unknown step type: {other}")})),
+            other => {
+                results.push(json!({"step": other, "error": format!("unknown step type: {other}")}))
+            }
         }
     }
     let result = json!({
@@ -413,7 +464,11 @@ pub async fn create(
     State(state): State<AppState>,
     Json(task): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    state.task_registry.add(task).map(Json).map_err(ApiError::BadRequest)
+    state
+        .task_registry
+        .add(task)
+        .map(Json)
+        .map_err(ApiError::BadRequest)
 }
 
 pub async fn update(
@@ -429,10 +484,7 @@ pub async fn update(
         .ok_or_else(|| ApiError::BadRequest(format!("unknown task: {id}")))
 }
 
-pub async fn delete(
-    State(state): State<AppState>,
-    AxumPath(id): AxumPath<String>,
-) -> Json<Value> {
+pub async fn delete(State(state): State<AppState>, AxumPath(id): AxumPath<String>) -> Json<Value> {
     let removed = state.task_registry.delete(&id);
     Json(json!({"id": id, "removed": removed}))
 }
@@ -499,6 +551,32 @@ mod tests {
         assert!(reg.delete("t1"));
         assert!(reg.list().is_empty());
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn execute_runs_check_folder_and_save_output() {
+        let dir = std::env::temp_dir().join(format!("lw-task-exec-{}", nanos()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        std::fs::write(dir.join("in").join("a.mp3"), b"a").unwrap();
+        let mut state = crate::AppState::new(&dir);
+        state.task_registry = TaskRegistry::new(dir.join("tasks.json"));
+        state.data_dir = dir.clone();
+        state.outputs = crate::outputs::OutputStore::new(dir.join("outputs"));
+        state.task_registry
+            .add(json!({
+                "id": "exec-1",
+                "schedule": {"type": "manual"},
+                "steps": [
+                    {"type": "check_folder", "folder": dir.join("in").display().to_string(), "extensions": [".mp3"]},
+                    {"type": "save_output", "folder": dir.join("out").display().to_string()}
+                ],
+            }))
+            .unwrap();
+        let result = execute(&state, "exec-1").await.unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        assert!(dir.join("out").join("a.mp3").exists());
+        assert!(state.task_registry.get("exec-1").unwrap()["last_result"].is_object());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

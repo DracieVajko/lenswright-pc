@@ -78,10 +78,7 @@ impl CompatibilityProfile {
         let need = need_ram.unwrap_or(0.0);
         let mut warnings = Vec::new();
         let mut status = "READY";
-        if !runtime.is_empty() &&
-            !self.runtimes.is_empty() &&
-            !self.runtimes.contains(runtime)
-        {
+        if !runtime.is_empty() && !self.runtimes.is_empty() && !self.runtimes.contains(runtime) {
             warnings.push(format!("runtime '{runtime}' is not installed"));
             status = "RUNTIME_MISSING";
         }
@@ -153,45 +150,67 @@ impl CatalogueEntry {
 }
 
 pub fn builtin(installed: &[ModelFile]) -> Vec<CatalogueEntry> {
-    let ids: HashMap<&str, &ModelFile> = installed
-        .iter()
-        .map(|m| (m.id.as_str(), m))
-        .collect();
+    let ids: HashMap<&str, &ModelFile> = installed.iter().map(|m| (m.id.as_str(), m)).collect();
     let link = |id: &str| ids.get(id).map(|m| m.id.clone());
     vec![
         CatalogueEntry {
-            id: "sd15-mobile".into(), name: "Stable Diffusion 1.5 (mobile)".into(),
-            category: "image_generation".into(), tier: "A".into(), size_gb: Some(2.0),
-            free_ram_target_gb: Some(4.0), runtime: "stable-diffusion.cpp".into(),
-            license: "CreativeML OpenRAIL-M".into(), source: "OpenBMB snapshot".into(),
+            id: "sd15-mobile".into(),
+            name: "Stable Diffusion 1.5 (mobile)".into(),
+            category: "image_generation".into(),
+            tier: "A".into(),
+            size_gb: Some(2.0),
+            free_ram_target_gb: Some(4.0),
+            runtime: "stable-diffusion.cpp".into(),
+            license: "CreativeML OpenRAIL-M".into(),
+            source: "OpenBMB snapshot".into(),
             local_id: link("lcm-sd15-onnx"),
         },
         CatalogueEntry {
-            id: "sdxl-mobile".into(), name: "SDXL (mobile experimental)".into(),
-            category: "image_generation".into(), tier: "C".into(), size_gb: Some(6.9),
-            free_ram_target_gb: Some(10.0), runtime: "stable-diffusion.cpp".into(),
-            license: "CreativeML OpenRAIL-M".into(), source: "OpenBMB snapshot".into(),
+            id: "sdxl-mobile".into(),
+            name: "SDXL (mobile experimental)".into(),
+            category: "image_generation".into(),
+            tier: "C".into(),
+            size_gb: Some(6.9),
+            free_ram_target_gb: Some(10.0),
+            runtime: "stable-diffusion.cpp".into(),
+            license: "CreativeML OpenRAIL-M".into(),
+            source: "OpenBMB snapshot".into(),
             local_id: link("minicpm-v47-35b-les"),
         },
         CatalogueEntry {
-            id: "minicpm-v47-35b-a3b".into(), name: "MiniCPM-V 4.7 35B-A3B (LES)".into(),
-            category: "vision_language".into(), tier: "A".into(), size_gb: Some(16.6),
-            free_ram_target_gb: Some(12.0), runtime: "llama.cpp-omni".into(),
-            license: "Apache-2.0".into(), source: "LComni/LCO-MiniCPM-V-4.7-35B-A3B-gguf".into(),
+            id: "minicpm-v47-35b-a3b".into(),
+            name: "MiniCPM-V 4.7 35B-A3B (LES)".into(),
+            category: "vision_language".into(),
+            tier: "A".into(),
+            size_gb: Some(16.6),
+            free_ram_target_gb: Some(12.0),
+            runtime: "llama.cpp-omni".into(),
+            license: "Apache-2.0".into(),
+            source: "LComni/LCO-MiniCPM-V-4.7-35B-A3B-gguf".into(),
             local_id: link("minicpm-v47-35b-les"),
         },
         CatalogueEntry {
-            id: "qwen4-35b-a3b".into(), name: "Qwen4-35B-A3B NVFP4 (research)".into(),
-            category: "vision_language".into(), tier: "C".into(), size_gb: Some(46.9),
-            free_ram_target_gb: Some(12.0), runtime: "llama.cpp-omni".into(),
-            license: "Apache-2.0".into(), source: "RadixArk/Qwen4-35B-A3B-NVFP4".into(),
+            id: "qwen4-35b-a3b".into(),
+            name: "Qwen4-35B-A3B NVFP4 (research)".into(),
+            category: "vision_language".into(),
+            tier: "C".into(),
+            size_gb: Some(46.9),
+            free_ram_target_gb: Some(12.0),
+            runtime: "llama.cpp-omni".into(),
+            license: "Apache-2.0".into(),
+            source: "RadixArk/Qwen4-35B-A3B-NVFP4".into(),
             local_id: None,
         },
         CatalogueEntry {
-            id: "qwythos-9b-1m".into(), name: "Qwythos-9B 1M (research)".into(),
-            category: "vision_language".into(), tier: "B".into(), size_gb: Some(5.5),
-            free_ram_target_gb: Some(8.0), runtime: "llama.cpp-omni".into(),
-            license: "Apache-2.0".into(), source: "empero-ai/Qwythos-9B-Claude-Mythos-5-1M".into(),
+            id: "qwythos-9b-1m".into(),
+            name: "Qwythos-9B 1M (research)".into(),
+            category: "vision_language".into(),
+            tier: "B".into(),
+            size_gb: Some(5.5),
+            free_ram_target_gb: Some(8.0),
+            runtime: "llama.cpp-omni".into(),
+            license: "Apache-2.0".into(),
+            source: "empero-ai/Qwythos-9B-Claude-Mythos-5-1M".into(),
             local_id: None,
         },
     ]
@@ -281,8 +300,11 @@ mod tests {
 
     fn profile() -> CompatibilityProfile {
         CompatibilityProfile {
-            total_ram_gb: 16.0, free_ram_gb: 12.0, free_disk_gb: 100.0,
-            thermal: 0, runtimes: HashSet::new(),
+            total_ram_gb: 16.0,
+            free_ram_gb: 12.0,
+            free_disk_gb: 100.0,
+            thermal: 0,
+            runtimes: HashSet::new(),
         }
     }
 
@@ -290,15 +312,29 @@ mod tests {
     fn evaluates_memory_disk_and_thermal() {
         let p = profile();
         assert_eq!(p.evaluate(Some(2.0), Some(4.0), "")["status"], "READY");
-        assert_eq!(p.evaluate(Some(2.0), Some(20.0), "")["status"], "INSUFFICIENT_MEMORY");
-        assert_eq!(p.evaluate(Some(200.0), None, "")["status"], "INSUFFICIENT_DISK");
+        assert_eq!(
+            p.evaluate(Some(2.0), Some(20.0), "")["status"],
+            "INSUFFICIENT_MEMORY"
+        );
+        assert_eq!(
+            p.evaluate(Some(200.0), None, "")["status"],
+            "INSUFFICIENT_DISK"
+        );
         let mut with_runtime = profile();
         with_runtime.runtimes.insert("litertlm".into());
-        assert_eq!(with_runtime.evaluate(None, None, "sd.cpp")["status"], "RUNTIME_MISSING");
-        let hot = CompatibilityProfile { thermal: 4, ..profile() };
+        assert_eq!(
+            with_runtime.evaluate(None, None, "sd.cpp")["status"],
+            "RUNTIME_MISSING"
+        );
+        let hot = CompatibilityProfile {
+            thermal: 4,
+            ..profile()
+        };
         assert_eq!(hot.evaluate(None, None, "")["status"], "READY");
         assert!(hot.evaluate(None, None, "")["warnings"][0]
-            .as_str().unwrap().contains("thermally"));
+            .as_str()
+            .unwrap()
+            .contains("thermally"));
     }
 
     #[test]
@@ -330,7 +366,12 @@ mod tests {
         assert_eq!(row["engine"], "llama.cpp-omni");
         assert_eq!(row["estimated_ram_gb"], 12.0);
         assert_eq!(row["compatibility"]["status"], "READY");
-        assert!(row["compatibility"]["evidence"]["free_ram_gb"].as_f64().unwrap() > 0.0);
+        assert!(
+            row["compatibility"]["evidence"]["free_ram_gb"]
+                .as_f64()
+                .unwrap()
+                > 0.0
+        );
     }
 
     #[test]
@@ -345,7 +386,10 @@ mod tests {
     #[test]
     fn verbatim_windows_paths_keep_their_drive() {
         let verbatim = std::path::PathBuf::from(r"\\?\E:\models\x.gguf");
-        assert_eq!(logical_path(verbatim), std::path::PathBuf::from(r"E:\models\x.gguf"));
+        assert_eq!(
+            logical_path(verbatim),
+            std::path::PathBuf::from(r"E:\models\x.gguf")
+        );
         let plain = std::path::PathBuf::from("/tmp/models");
         assert_eq!(logical_path(plain.clone()), plain);
     }
@@ -358,5 +402,4 @@ mod tests {
         assert!(profile.free_ram_gb <= profile.total_ram_gb);
         assert!(profile.free_disk_gb >= 0.0);
     }
-
 }

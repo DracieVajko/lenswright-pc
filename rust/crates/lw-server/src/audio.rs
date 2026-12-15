@@ -76,12 +76,16 @@ pub fn whisper_args(
     out_prefix: &Path,
 ) -> Vec<String> {
     let mut args = vec![
-        "-m".to_string(), model.display().to_string(),
-        "-f".to_string(), wav.display().to_string(),
-        "-l".to_string(), language.to_string(),
+        "-m".to_string(),
+        model.display().to_string(),
+        "-f".to_string(),
+        wav.display().to_string(),
+        "-l".to_string(),
+        language.to_string(),
         "-nt".to_string(),
         "-otxt".to_string(),
-        "-of".to_string(), out_prefix.display().to_string(),
+        "-of".to_string(),
+        out_prefix.display().to_string(),
     ];
     if translate {
         args.push("-tr".into());
@@ -91,11 +95,18 @@ pub fn whisper_args(
 
 pub fn wav_normalize_args(input: &Path, output: &Path) -> Vec<String> {
     vec![
-        "-y".into(), "-hide_banner".into(), "-loglevel".into(), "error".into(),
-        "-i".into(), input.display().to_string(),
-        "-ar".into(), "16000".into(),
-        "-ac".into(), "1".into(),
-        "-c:a".into(), "pcm_s16le".into(),
+        "-y".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-i".into(),
+        input.display().to_string(),
+        "-ar".into(),
+        "16000".into(),
+        "-ac".into(),
+        "1".into(),
+        "-c:a".into(),
+        "pcm_s16le".into(),
         output.display().to_string(),
     ]
 }
@@ -237,9 +248,12 @@ pub fn windows_tts_script(text_file: &Path, out: &Path, rate: i32) -> String {
 pub fn espeak_args(text_file: &Path, out: &Path, speed: f32) -> Vec<String> {
     let wpm = (120.0 * speed.clamp(0.5, 2.0)).round() as i64;
     vec![
-        "-f".into(), text_file.display().to_string(),
-        "-w".into(), out.display().to_string(),
-        "-s".into(), wpm.to_string(),
+        "-f".into(),
+        text_file.display().to_string(),
+        "-w".into(),
+        out.display().to_string(),
+        "-s".into(),
+        wpm.to_string(),
     ]
 }
 
@@ -276,8 +290,10 @@ pub async fn speech(
     } else if cfg!(target_os = "macos") {
         let aiff = std::env::temp_dir().join(format!("lw-tts-{stamp}.aiff"));
         let args = vec![
-            "-f".to_string(), text_file.display().to_string(),
-            "-o".to_string(), aiff.display().to_string(),
+            "-f".to_string(),
+            text_file.display().to_string(),
+            "-o".to_string(),
+            aiff.display().to_string(),
         ];
         let r = run(Path::new("say"), &args, &[], state.timeout).await;
         if r.as_ref().map(|o| o.success()).unwrap_or(false) {
@@ -304,11 +320,16 @@ pub async fn speech(
         }
         Ok(r) => {
             let _ = tokio::fs::remove_file(&out).await;
-            Err(ApiError::Unavailable(format!("TTS failed: {}", r.error_detail())))
+            Err(ApiError::Unavailable(format!(
+                "TTS failed: {}",
+                r.error_detail()
+            )))
         }
         Err(e) => {
             let _ = tokio::fs::remove_file(&out).await;
-            Err(ApiError::Unavailable(format!("no system TTS available: {e}")))
+            Err(ApiError::Unavailable(format!(
+                "no system TTS available: {e}"
+            )))
         }
     }
 }
@@ -326,13 +347,21 @@ mod tests {
             false,
             Path::new("/tmp/out"),
         );
-        assert_eq!(args[args.iter().position(|a| a == "-m").unwrap() + 1], "ggml-base.bin");
-        assert_eq!(args[args.iter().position(|a| a == "-f").unwrap() + 1], "in.wav");
+        assert_eq!(
+            args[args.iter().position(|a| a == "-m").unwrap() + 1],
+            "ggml-base.bin"
+        );
+        assert_eq!(
+            args[args.iter().position(|a| a == "-f").unwrap() + 1],
+            "in.wav"
+        );
         assert_eq!(args[args.iter().position(|a| a == "-l").unwrap() + 1], "sk");
-        assert_eq!(args[args.iter().position(|a| a == "-of").unwrap() + 1], "/tmp/out");
+        assert_eq!(
+            args[args.iter().position(|a| a == "-of").unwrap() + 1],
+            "/tmp/out"
+        );
         assert!(!args.iter().any(|a| a == "-tr"));
-        let translated = whisper_args(
-            Path::new("m"), Path::new("i"), "auto", true, Path::new("p"));
+        let translated = whisper_args(Path::new("m"), Path::new("i"), "auto", true, Path::new("p"));
         assert!(translated.iter().any(|a| a == "-tr"));
     }
 
@@ -341,7 +370,9 @@ mod tests {
         let args = wav_normalize_args(Path::new("a.mp4"), Path::new("b.wav"));
         assert!(args.windows(2).any(|w| w[0] == "-ar" && w[1] == "16000"));
         assert!(args.windows(2).any(|w| w[0] == "-ac" && w[1] == "1"));
-        assert!(args.windows(2).any(|w| w[0] == "-c:a" && w[1] == "pcm_s16le"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-c:a" && w[1] == "pcm_s16le"));
     }
 
     #[test]
@@ -372,7 +403,10 @@ mod tests {
             "ggml-large.bin"
         );
         assert_eq!(
-            find_whisper_model(&dir, "tiny").unwrap().file_name().unwrap(),
+            find_whisper_model(&dir, "tiny")
+                .unwrap()
+                .file_name()
+                .unwrap(),
             "ggml-tiny.bin"
         );
         std::fs::remove_dir_all(dir).unwrap();

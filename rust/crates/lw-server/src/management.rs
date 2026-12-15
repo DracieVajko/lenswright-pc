@@ -39,46 +39,83 @@ fn studio(
 
 pub fn studios() -> Value {
     let all = vec![
-        studio("anime", "Anime Studio", "Illustration, manga panels and stylised characters.",
+        studio(
+            "anime",
+            "Anime Studio",
+            "Illustration, manga panels and stylised characters.",
             &["anime", "manga", "illustration", "character", "cel"],
             &["image_generation", "image_generation_editing"],
             &["sdxl-base", "sd15", "flux2-klein-4b"],
             &["AnimagineXL_3.1", "NoobAI-XL-Vpred", "DreamShaper_8"],
-            &["upscale", "inpaint", "face_restore"], &["1:1", "2:3", "16:9", "PNG"]),
-        studio("realism", "Realism Studio", "Photoreal portraits, products and interiors.",
+            &["upscale", "inpaint", "face_restore"],
+            &["1:1", "2:3", "16:9", "PNG"],
+        ),
+        studio(
+            "realism",
+            "Realism Studio",
+            "Photoreal portraits, products and interiors.",
             &["photo", "realistic", "portrait", "product", "cinematic"],
             &["image_generation", "image_generation_editing"],
             &["z-image-turbo", "flux2-klein-4b", "sdxl-base"],
             &["JuggernautXL_v9", "AbsoluteReality_1.8"],
-            &["upscale", "face_restore", "inpaint"], &["1:1", "4:5", "16:9", "PNG"]),
-        studio("brand", "Brand Studio", "Logos, packaging, campaign keys and typography-aware art.",
+            &["upscale", "face_restore", "inpaint"],
+            &["1:1", "4:5", "16:9", "PNG"],
+        ),
+        studio(
+            "brand",
+            "Brand Studio",
+            "Logos, packaging, campaign keys and typography-aware art.",
             &["logo", "brand", "packaging", "campaign", "typography"],
             &["image_generation_editing", "vision_language"],
             &["flux2-klein-4b", "z-image-turbo", "qwen3-vl-8b"],
-            &["amazing-logos-v3"], &["upscale", "background_removal"],
-            &["1:1", "4:5", "A4", "SVG", "PNG", "PDF"]),
-        studio("graphic", "Graphic Studio", "Posters, banners, ads and social formats.",
+            &["amazing-logos-v3"],
+            &["upscale", "background_removal"],
+            &["1:1", "4:5", "A4", "SVG", "PNG", "PDF"],
+        ),
+        studio(
+            "graphic",
+            "Graphic Studio",
+            "Posters, banners, ads and social formats.",
             &["poster", "banner", "ad", "social", "flyer", "cover"],
             &["image_generation", "image_generation_editing", "ocr"],
-            &["z-image-turbo", "flux2-klein-4b", "ppocrv6"], &[],
+            &["z-image-turbo", "flux2-klein-4b", "ppocrv6"],
+            &[],
             &["upscale", "background_removal", "ocr"],
-            &["1:1", "4:5", "16:9", "A4", "A3", "PNG", "PDF"]),
-        studio("architecture", "Architecture Studio", "Interiors, exteriors, gardens and material studies.",
+            &["1:1", "4:5", "16:9", "A4", "A3", "PNG", "PDF"],
+        ),
+        studio(
+            "architecture",
+            "Architecture Studio",
+            "Interiors, exteriors, gardens and material studies.",
             &["interior", "exterior", "architecture", "building", "garden"],
             &["image_generation", "image_generation_editing"],
-            &["z-image-turbo", "flux2-klein-4b", "sdxl-base"], &[],
-            &["inpaint", "outpaint", "upscale"], &["4:3", "16:9", "A3", "PNG", "PDF"]),
-        studio("uiux", "UI/UX Studio", "Dashboards, web pages, app screens and empty states.",
+            &["z-image-turbo", "flux2-klein-4b", "sdxl-base"],
+            &[],
+            &["inpaint", "outpaint", "upscale"],
+            &["4:3", "16:9", "A3", "PNG", "PDF"],
+        ),
+        studio(
+            "uiux",
+            "UI/UX Studio",
+            "Dashboards, web pages, app screens and empty states.",
             &["ui", "ux", "dashboard", "app", "web", "wireframe", "screen"],
             &["image_generation", "vision_language"],
-            &["z-image-turbo", "flux2-klein-4b", "qwen3-vl-4b"], &[],
-            &["upscale", "ocr"], &["16:9", "9:16", "1:1", "PNG"]),
-        studio("gameart", "Game Art Studio", "Characters, props, textures and pixel art.",
+            &["z-image-turbo", "flux2-klein-4b", "qwen3-vl-4b"],
+            &[],
+            &["upscale", "ocr"],
+            &["16:9", "9:16", "1:1", "PNG"],
+        ),
+        studio(
+            "gameart",
+            "Game Art Studio",
+            "Characters, props, textures and pixel art.",
             &["game", "character", "asset", "texture", "pixel", "sprite"],
             &["image_generation", "segmentation"],
             &["sdxl-base", "sd15", "sam2"],
             &["DreamShaper_8", "AnimagineXL_3.1"],
-            &["upscale", "background_removal", "segmentation"], &["1:1", "2:3", "PNG"]),
+            &["upscale", "background_removal", "segmentation"],
+            &["1:1", "2:3", "PNG"],
+        ),
     ];
     json!({"studios": all, "count": all.len()})
 }
@@ -150,7 +187,13 @@ pub fn doctor(profile: &CompatibilityProfile) -> Value {
     checks.push(check("device_profile", "Device profile", status, evidence));
 
     let mut installed = Vec::new();
-    for binary in ["ffmpeg", "ffprobe", "sd-cli", "llama-mtmd-cli", "whisper-cli"] {
+    for binary in [
+        "ffmpeg",
+        "ffprobe",
+        "sd-cli",
+        "llama-mtmd-cli",
+        "whisper-cli",
+    ] {
         if binary_available(binary) {
             installed.push(binary.to_string());
         }
@@ -158,7 +201,11 @@ pub fn doctor(profile: &CompatibilityProfile) -> Value {
     checks.push(check(
         "runtimes",
         "Optional runtimes",
-        if installed.is_empty() { "WARNING" } else { "PASS" },
+        if installed.is_empty() {
+            "WARNING"
+        } else {
+            "PASS"
+        },
         if installed.is_empty() {
             vec!["no optional runtime detected; the Core still starts".into()]
         } else {
@@ -187,7 +234,11 @@ pub fn doctor(profile: &CompatibilityProfile) -> Value {
         if ffmpeg { "PASS" } else { "NOT_CHECKED" },
         vec![format!(
             "ffmpeg {}",
-            if ffmpeg { "found on PATH or override" } else { "not on PATH; LW_FFMPEG may point to it" }
+            if ffmpeg {
+                "found on PATH or override"
+            } else {
+                "not on PATH; LW_FFMPEG may point to it"
+            }
         )],
     ));
 

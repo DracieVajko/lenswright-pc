@@ -1,16 +1,16 @@
 //! Settings management for Lenswright Native.
-//! 
+//!
 //! Provides a comprehensive settings system with persistence, validation,
 //! and UI integration. All settings are stored in a single JSON file
 //! and can be modified via the native UI.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::collections::HashMap;
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 use directories::ProjectDirs;
+use serde::{Deserialize, Serialize};
 
 /// All application settings, organized by category.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -383,7 +383,14 @@ impl SecretsStore {
                 let hint = if v.is_empty() {
                     String::new()
                 } else {
-                    let last4: String = v.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect();
+                    let last4: String = v
+                        .chars()
+                        .rev()
+                        .take(4)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
                     format!("••••{}", last4)
                 };
                 (k.clone(), hint)
@@ -522,7 +529,8 @@ impl Settings {
             errors.push("Max engines must be at least 1".to_string());
         }
 
-        if self.performance.gpu_memory_fraction < 0.1 || self.performance.gpu_memory_fraction > 1.0 {
+        if self.performance.gpu_memory_fraction < 0.1 || self.performance.gpu_memory_fraction > 1.0
+        {
             errors.push("GPU memory fraction must be between 0.1 and 1.0".to_string());
         }
 

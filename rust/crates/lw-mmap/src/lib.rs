@@ -193,7 +193,9 @@ mod tests {
         mapped.release(0, 4096).unwrap();
         // Clamped to the end, not an error.
         mapped.prefetch(data.len() - 10, 1 << 20).unwrap();
-        mapped.advise(data.len(), 0, RangeAdvice::Sequential).unwrap();
+        mapped
+            .advise(data.len(), 0, RangeAdvice::Sequential)
+            .unwrap();
         assert!(mapped.prefetch(data.len() + 1, 4).is_err());
         // Dropping pages must never change what reads return.
         assert_eq!(mapped.bytes(), data.as_slice());
@@ -209,7 +211,9 @@ mod tests {
         let empty = std::env::temp_dir().join(format!("lw-mmap-empty-{stamp}.bin"));
         File::create(&empty).unwrap();
         assert!(MappedModel::open(&empty, MapStrategy::LowMemory).is_err());
-        assert!(MappedModel::open(&empty.with_extension("missing"), MapStrategy::Standard).is_err());
+        assert!(
+            MappedModel::open(&empty.with_extension("missing"), MapStrategy::Standard).is_err()
+        );
         std::fs::remove_file(empty).unwrap();
     }
 }
