@@ -1,88 +1,168 @@
-# Lenswright for PC
+# Lenswright
 
-Local-first AI server for Windows, Linux and macOS: image generation and editing,
-transcription, OCR, upscaling, restoration, FFmpeg tools and live transcription,
-with a single-file WebUI and an OpenAI-compatible API on port 8101.
+Local-first AI workbench for PC and Android. One OpenAI-compatible server,
+one model catalogue, one WebUI - everything runs on your own hardware.
 
-This repository is the **PC product**, archived as a standalone public snapshot
-from the original Lenswright monorepo (`DracieVajko/lenswright`, commit
-`915b959`). It is published so the PC version can be used, forked and improved
-independently; the original author now focuses on the Android app.
-
-## What is here
-
-| Path | Contents |
-|---|---|
-| `pc/` | FastAPI server, `unified/` modules, WebUI, tests, scripts, docs |
-| `data/` | curated model/runtime catalogue metadata and schemas |
-| `testdata/` | small audio/image/video fixtures used by the test drivers |
-| `tools/` | developer utilities and launchers |
-| `install.ps1` / `install.sh` | clean install: detects the GPU and installs the matching torch wheel + requirements |
-| `Start-Lenswright.bat` / `Stop-Lenswright.bat` | Windows launchers |
-
-Model weights are **not** included. They are downloaded on demand into
-`pc/models/` and are ignored by Git.
+- **Chat & completions** with local GGUF models (llama.cpp)
+- **Image generation & editing** (stable-diffusion.cpp)
+- **Audio transcription & translation** (whisper.cpp)
+- **Vision, OCR, upscaling, restoration, FFmpeg media tools** and a live
+  transcription WebSocket
+- **One unified model catalogue** shared by the PC server and the Android app
+- Runs as a normal app, a 24/7 Windows service, a systemd unit or a launchd
+  agent - with lazy model loading to keep RAM low
 
 ## Quick start
 
-Windows (PowerShell):
+### Windows
 
 ```powershell
 git clone https://github.com/DracieVajko/lenswright-pc.git
 cd lenswright-pc
-.\install.ps1            # detects the GPU and installs the matching torch wheel
-.\Start-Lenswright.bat
+.\build_lw_native.ps1          # builds rust\target\...\release\lw-native.exe
 ```
 
-Linux / macOS:
+### Linux / macOS
 
 ```bash
 git clone https://github.com/DracieVajko/lenswright-pc.git
 cd lenswright-pc
-./install.sh             # NVIDIA CUDA, AMD ROCm (Linux), Apple MPS or CPU
-pc/.venv/bin/python -m uvicorn unified_server:app --host 127.0.0.1 --port 8101 --app-dir pc
+cd rust && cargo build --release -p lw-native && cd ..
 ```
 
-Open `http://127.0.0.1:8101/webui`.
-
-AMD machines: see [`docs/AMD.md`](docs/AMD.md) for what runs on the GPU, what
-runs on the CPU, and the Vulkan whisper.cpp path.
-
-Manual install (any OS):
-
-```powershell
-cd pc
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m uvicorn unified_server:app --host 127.0.0.1 --port 8101
-```
-
-Full instructions: [`pc/docs/INSTALL.md`](pc/docs/INSTALL.md). API contract:
-[`pc/docs/UNIFIED-CONTRACT.md`](pc/docs/UNIFIED-CONTRACT.md).
-
-## Tests
+Then run the server:
 
 ```bash
-python -m pytest pc/tests -q
+lw-native --headless --models ./models --port 8101
 ```
 
-Last verified in the source monorepo: **404 passed, 3 skipped**.
+Open **http://127.0.0.1:8101/webui** - the WebUI is served by the same Rust
+server, so there is no second implementation to drift.
+
+> The `pc/` folder is the legacy Python/FastAPI server kept for reference and
+> for tools that still depend on it (`install.ps1`, `Start-Lenswright.bat`).
+> The Rust server in `rust/` is the current product.
+
+## What is in the box
+
+| Path | Contents |
+|---|---|
+| `rust/` | Rust workspace: the server and the native app |
+| `rust/crates/lw-server` | Axum HTTP server: OpenAI-shaped API + WebUI |
+| `rust/crates/lw-native` | The native PC app: config, settings, lazy loading, service install |
+| `rust/crates/lw-engine` | Model discovery, process runners for sd-cli / llama-mtmd-cli / whisper.cpp, FFmpeg builders |
+| `rust/crates/lw-gguf`, `lw-mmap`, `lw-moe` | GGUF reader, memory-mapped loading, MoE expert cache |
+| `rust/crates/lw-desktop`, `lw-cli` | Optional desktop shell (WebView) and `lw` CLI |
+| `data/catalogue/` | Unified PC + Android model catalogue (JSON/CSV/MD/YAML, additions, aliases) |
+| `data/runtimes/` | Runtime manifests (llama.cpp, whisper, ffmpeg, LiteRT, ...) |
+| `pc/` | Legacy Python server and its WebUI/tests |
+| `docs/` | Architecture, research and deployment notes |
+| `testdata/` | Small fixtures for the test suite |
+
+Model weights are **not** included. They are downloaded on demand and are
+ignored by Git.
 
 ## Models
 
-The server ships no weights. The installable catalogue covers image generation,
-vision-language, OCR/document AI, transcription, upscaling/restoration and
-colorization; curated metadata lives in `data/catalogue/`. A model is not
-"supported" just because its weights downloaded: runtime execution is reported
-separately and unavailable features answer `503` with a reason.
+The catalogue is one merged list (`data/catalogue/` → `/v1/catalogue/models`)
+covering PC and Android: 70 models with ids, sizes, RAM/VRAM targets, licences,
+download links, per-platform fit and a live compatibility verdict for *this*
+machine.
+
+```bash
+# see the whole catalogue with your device's fit
+curl http://127.0.0.1:8101/v1/catalogue/models
+
+# download a model by Hugging Face repo id (or a direct URL)
+curl -X POST http://127.0.0.1:8101/v1/models/add \
+  -H "content-type: application/json" \
+  -d '{"repo_id": "owner/repo", "kind": "image"}'
+
+# check progress
+curl http://127.0.0.1:8101/v1/models/progress/<id>
+```
+
+A model is not "supported" just because it downloaded: the server reports
+runtime execution separately and answers `503` with a reason when an engine or
+runtime is missing.
+
+### Running on almost anything
+
+Every entry is rated against the current machine (RAM, free disk, runtime) and
+reports `READY`, `INSUFFICIENT_MEMORY`, `INSUFFICIENT_DISK` or
+`RUNTIME_MISSING`. The server works with CPU-only inference, and the model
+loader unloads idle models after 15 minutes by default, so small machines can
+run big models one at a time.
+
+## 24/7 operation
+
+```cmd
+lw-native --install-service      :: Windows service, auto-start, restart on crash
+sc start Lenswright
+```
+
+Linux (systemd) and macOS (launchd) units are in [`docs/DEPLOY.md`](docs/DEPLOY.md).
+
+Low-RAM defaults: one engine at a time (`--max-engines 1`), lazy loading
+(`--lazy-load-timeout 900`, configurable in `settings.json`).
+
+## Android
+
+The Android app talks to this server over the same OpenAI-compatible API:
+
+- USB: `adb reverse tcp:8101 tcp:8101` then use `http://127.0.0.1:8101`
+  (helper: `tools/adb-connect.ps1`)
+- LAN: run with `--bind 0.0.0.0` and use `http://<pc-ip>:8101`
+- Optional API token: `server.api_token` in settings, sent as
+  `Authorization: Bearer ...`
+
+Details: [`docs/DEPLOY.md`](docs/DEPLOY.md#android-app--pc).
+
+## API
+
+OpenAI-shaped, on port `8101`:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /v1/models` | installed models |
+| `GET /v1/catalogue/models` | unified PC + Android catalogue with fit |
+| `POST /v1/chat/completions` | chat (stream supported) |
+| `POST /v1/images/generations` | image generation |
+| `POST /v1/images/*` | edits, inpaint, outpaint, upscale, restore, colorize |
+| `POST /v1/audio/transcriptions` | speech to text |
+| `POST /v1/audio/translations` | translate to English |
+| `POST /v1/documents/extract` | text from txt/md/csv/docx/PDF |
+| `GET /v1/ffmpeg/presets` | media conversion presets |
+| `GET/POST /v1/tasks` | scheduled tasks (interval/daily/hourly/manual) |
+| `GET /v1/jobs` | job history |
+| `GET /healthz` | health check |
+| `GET /webui` | the full browser UI |
+
+## Development
+
+```bash
+cd rust
+cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native
+cargo clippy -p lw-server -p lw-native
+cargo fmt --all -- --check
+```
+
+CI runs formatting, clippy, tests and a release build on **Windows, macOS and
+Linux**, plus `cargo audit` (`.github/workflows/rust.yml`).
+
+Architecture notes: [`rust/README.md`](rust/README.md),
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Security
 
-The server binds `127.0.0.1` by default. LAN access requires
-`--host 0.0.0.0` and is unauthenticated unless `LENSWRIGHT_API_TOKEN` is set.
-Never expose port 8101 directly to the internet; use a LAN firewall or Tailscale.
+- Binds `127.0.0.1` by default. LAN access needs `--bind 0.0.0.0` and is
+  unauthenticated unless an API token is configured.
+- Never expose port 8101 directly to the internet; use a LAN firewall or a
+  private overlay network.
+- Scanned with gitleaks (no secrets in tracked source) and cargo-audit
+  (no known vulnerable dependencies).
 
 ## Licence
 
-MIT. Model weights and third-party runtimes keep their own licences.
+MIT. Model weights and third-party runtimes keep their own licences - see each
+catalogue record.

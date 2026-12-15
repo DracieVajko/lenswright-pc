@@ -1262,7 +1262,15 @@ async fn get_catalogue(State(state): State<AppState>) -> Json<Value> {
 }
 
 async fn get_categories() -> Json<Value> {
-    Json(json!({"categories": ["image_generation", "vision_language"]}))
+    // Categories come from the unified catalogue so the PC and the Android
+    // app always list the same set.
+    let mut categories: Vec<String> = catalogue::builtin(&[])
+        .iter()
+        .map(|e| e.category.clone())
+        .collect();
+    categories.sort();
+    categories.dedup();
+    Json(json!({"categories": categories}))
 }
 
 async fn resolve_catalogue(AxumPath(local_id): AxumPath<String>) -> Result<Json<Value>, ApiError> {
