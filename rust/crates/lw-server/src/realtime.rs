@@ -39,7 +39,9 @@ pub fn resample_pcm16(pcm: &[u8], from: u32) -> Vec<u8> {
         let frac = pos - left as f64;
         let a = samples[left.min(samples.len() - 1)] as f64;
         let b = samples[(left + 1).min(samples.len() - 1)] as f64;
-        let value = (a + (b - a) * frac).round().clamp(i16::MIN as f64, i16::MAX as f64) as i16;
+        let value = (a + (b - a) * frac)
+            .round()
+            .clamp(i16::MIN as f64, i16::MAX as f64) as i16;
         out.extend_from_slice(&value.to_le_bytes());
     }
     out
@@ -70,11 +72,13 @@ pub fn wav_bytes(pcm: &[u8], rate: u32) -> Vec<u8> {
 pub fn normalize_model(requested: &str) -> String {
     let wanted = requested.trim().to_ascii_lowercase();
     match wanted.as_str() {
-        "" | "whisper-1" | "gpt-4o-transcribe" | "gpt-4o-mini-transcribe"
+        ""
+        | "whisper-1"
+        | "gpt-4o-transcribe"
+        | "gpt-4o-mini-transcribe"
         | "gpt-realtime-whisper" => "turbo".into(),
-        "tiny" | "tiny.en" | "base" | "base.en" | "small" | "small.en" | "medium"
-        | "medium.en" | "turbo" | "large" | "large-v1" | "large-v2" | "large-v3"
-        | "large-v3-turbo" => wanted,
+        "tiny" | "tiny.en" | "base" | "base.en" | "small" | "small.en" | "medium" | "medium.en"
+        | "turbo" | "large" | "large-v1" | "large-v2" | "large-v3" | "large-v3-turbo" => wanted,
         _ => "turbo".into(),
     }
 }
@@ -96,8 +100,12 @@ pub async fn transcribe_pcm(
         .clone()
         .ok_or_else(|| "whisper.cpp is not configured (set LW_WHISPER_CLI)".to_string())?;
     let wanted = normalize_model(requested);
-    let model = find_whisper_model(&state.models_dir, &wanted)
-        .ok_or_else(|| format!("no whisper model '{wanted}' under {}", state.models_dir.display()))?;
+    let model = find_whisper_model(&state.models_dir, &wanted).ok_or_else(|| {
+        format!(
+            "no whisper model '{wanted}' under {}",
+            state.models_dir.display()
+        )
+    })?;
     let audio = resample_pcm16(pcm, rate);
     if audio.is_empty() {
         return Ok(String::new());
@@ -109,7 +117,11 @@ pub async fn transcribe_pcm(
     let wav = std::env::temp_dir().join(format!("lw-rt-{stamp}.wav"));
     let prefix = std::env::temp_dir().join(format!("lw-rt-{stamp}"));
     std::fs::write(&wav, wav_bytes(&audio, TARGET_RATE)).map_err(|e| e.to_string())?;
-    let language = if language.trim().is_empty() { "auto" } else { language };
+    let language = if language.trim().is_empty() {
+        "auto"
+    } else {
+        language
+    };
     let args = whisper_args(&model, &wav, language, false, &prefix);
     let result = lw_engine::run(&cli, &args, &[], state.timeout).await;
     let _ = std::fs::remove_file(&wav);
@@ -130,10 +142,7 @@ pub async fn transcribe_pcm(
     }
 }
 
-pub async fn socket(
-    ws: WebSocketUpgrade,
-    State(state): State<AppState>,
-) -> impl IntoResponse {
+pub async fn socket(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
     ws.on_upgrade(move |socket| handle(socket, state))
 }
 
@@ -192,7 +201,11 @@ async fn handle(mut socket: WebSocket, state: AppState) {
                 {
                     language = lang.to_string();
                 }
-                send(&mut socket, json!({"type": "session.updated", "session": session})).await;
+                send(
+                    &mut socket,
+                    json!({"type": "session.updated", "session": session}),
+                )
+                .await;
             }
             "input_audio_buffer.append" => {
                 let audio = msg.get("audio").and_then(|a| a.as_str()).unwrap_or("");
@@ -274,7 +287,10 @@ mod tests {
         assert_eq!(&wav[8..12], b"WAVE");
         assert_eq!(u16::from_le_bytes([wav[20], wav[21]]), 1);
         assert_eq!(u16::from_le_bytes([wav[22], wav[23]]), 1);
-        assert_eq!(u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]), 16_000);
+        assert_eq!(
+            u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]),
+            16_000
+        );
         assert_eq!(u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]), 4);
         assert_eq!(wav.len(), 48);
     }

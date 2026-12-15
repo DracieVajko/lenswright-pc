@@ -93,7 +93,10 @@ mod tests {
         for flag in ["-W", "-H", "--steps", "--cfg-scale", "--seed", "-o"] {
             assert!(args.iter().any(|a| a == flag), "missing {flag}");
         }
-        assert_eq!(args[args.iter().position(|a| a == "-n").unwrap() + 1], "blurry");
+        assert_eq!(
+            args[args.iter().position(|a| a == "-n").unwrap() + 1],
+            "blurry"
+        );
     }
 
     #[test]
@@ -103,9 +106,18 @@ mod tests {
         req.mask = Some(PathBuf::from("mask.png"));
         req.strength = 0.6;
         let args = req.args();
-        assert_eq!(args[args.iter().position(|a| a == "-i").unwrap() + 1], "start.png");
-        assert_eq!(args[args.iter().position(|a| a == "--mask").unwrap() + 1], "mask.png");
-        assert_eq!(args[args.iter().position(|a| a == "--strength").unwrap() + 1], "0.6");
+        assert_eq!(
+            args[args.iter().position(|a| a == "-i").unwrap() + 1],
+            "start.png"
+        );
+        assert_eq!(
+            args[args.iter().position(|a| a == "--mask").unwrap() + 1],
+            "mask.png"
+        );
+        assert_eq!(
+            args[args.iter().position(|a| a == "--strength").unwrap() + 1],
+            "0.6"
+        );
     }
 
     #[test]

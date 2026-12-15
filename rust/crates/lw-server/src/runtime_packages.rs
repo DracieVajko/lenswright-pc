@@ -39,9 +39,19 @@ fn file_name_of(url: &str) -> String {
     let last = raw.rsplit('/').next().unwrap_or("");
     let clean: String = last
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    if clean.is_empty() { "artifact.bin".into() } else { clean }
+    if clean.is_empty() {
+        "artifact.bin".into()
+    } else {
+        clean
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -113,7 +123,8 @@ pub async fn install(root: &Path, id: &str, artifact: &Artifact) -> Result<Value
     if artifact.size_bytes > 0 && size != artifact.size_bytes {
         let _ = std::fs::remove_dir_all(&staging);
         return Err(format!(
-            "size mismatch: expected {}, got {size}", artifact.size_bytes
+            "size mismatch: expected {}, got {size}",
+            artifact.size_bytes
         ));
     }
     if target.exists() {

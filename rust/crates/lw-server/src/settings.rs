@@ -29,8 +29,14 @@ impl SecretsStore {
     fn redact(value: &Value) -> Value {
         match value {
             Value::String(s) => {
-                let hint: String = s.chars().rev().take(4).collect::<Vec<_>>()
-                    .into_iter().rev().collect();
+                let hint: String = s
+                    .chars()
+                    .rev()
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
                 json!({"set": !s.is_empty(), "hint": if s.is_empty() { String::new() } else { format!("…{hint}") }})
             }
             Value::Object(map) => {
@@ -72,8 +78,8 @@ impl SecretsStore {
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let text = serde_json::to_string_pretty(&Value::Object(stored))
-            .map_err(|e| e.to_string())?;
+        let text =
+            serde_json::to_string_pretty(&Value::Object(stored)).map_err(|e| e.to_string())?;
         std::fs::write(&self.path, text).map_err(|e| e.to_string())?;
         #[cfg(unix)]
         {

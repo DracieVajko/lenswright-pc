@@ -78,7 +78,10 @@ fn image_request(job: &Value) -> ImageRequest {
             field(job, "size").to_string()
         },
         steps: job.get("steps").and_then(|v| v.as_u64()).map(|v| v as u32),
-        cfg_scale: job.get("cfg_scale").and_then(|v| v.as_f64()).map(|v| v as f32),
+        cfg_scale: job
+            .get("cfg_scale")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32),
         seed: job.get("seed").and_then(|v| v.as_i64()),
         model: field(job, "model").to_string(),
     }
@@ -97,7 +100,10 @@ fn op_request(job: &Value) -> ImageOpRequest {
         },
         steps: job.get("steps").and_then(|v| v.as_u64()).map(|v| v as u32),
         strength: job.get("strength").and_then(|v| v.as_f64()),
-        guidance: job.get("guidance").and_then(|v| v.as_f64()).map(|v| v as f32),
+        guidance: job
+            .get("guidance")
+            .and_then(|v| v.as_f64())
+            .map(|v| v as f32),
         seed: job.get("seed").and_then(|v| v.as_i64()),
         model: field(job, "model").to_string(),
         request_id: field(job, "request_id").to_string(),

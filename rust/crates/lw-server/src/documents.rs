@@ -20,10 +20,7 @@ fn decode_text(bytes: &[u8]) -> String {
             "windows-1250" => {
                 // CP1250 differs from Latin-1 only in 0x80..0x9F; map those
                 // through the common Windows-1252 table for legible Czech/Slovak.
-                let text: String = bytes
-                    .iter()
-                    .map(|&b| cp1250(b))
-                    .collect();
+                let text: String = bytes.iter().map(|&b| cp1250(b)).collect();
                 return text;
             }
             _ => return bytes.iter().map(|&b| b as char).collect(),
@@ -36,9 +33,9 @@ fn cp1250(byte: u8) -> char {
     match byte {
         0x80..=0x9F => {
             const TABLE: [char; 32] = [
-                '€', '\u{0081}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ',
-                '\u{008D}', 'Ž', '\u{008F}', '\u{0090}', '‘', '’', '“', '”', '•', '–', '—',
-                '˜', '™', 'š', '›', 'œ', '\u{009D}', 'ž', 'Ÿ',
+                '€', '\u{0081}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{008D}',
+                'Ž', '\u{008F}', '\u{0090}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›',
+                'œ', '\u{009D}', 'ž', 'Ÿ',
             ];
             TABLE[(byte - 0x80) as usize]
         }

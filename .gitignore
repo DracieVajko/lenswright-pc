@@ -43,3 +43,6 @@ rust/target/
 # Code-health tool state (not source)
 .desloppify/
 scorecard.png
+
+# Runtime task file (created by the scheduler)
+tasks.json

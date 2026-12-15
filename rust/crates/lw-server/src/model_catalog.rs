@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 use lw_engine::{discover, ModelFile, ModelKind};
 
@@ -33,11 +33,17 @@ fn catalog_kind(file: &ModelFile) -> &'static str {
             let path = file.id.to_ascii_lowercase();
             if path.contains("whisper") || path.contains("ggml-") {
                 "audio"
-            } else if path.contains("realesrgan") || path.contains("swinir") || path.contains("upscale") {
+            } else if path.contains("realesrgan")
+                || path.contains("swinir")
+                || path.contains("upscale")
+            {
                 "upscale"
             } else if path.contains("ocr") || path.contains("docling") || path.contains("paddle") {
                 "ocr"
-            } else if path.contains("ddcolor") || path.contains("deoldify") || path.contains("colorize") {
+            } else if path.contains("ddcolor")
+                || path.contains("deoldify")
+                || path.contains("colorize")
+            {
                 "restoration"
             } else {
                 "custom"
@@ -98,10 +104,7 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
             .max_by_key(|f| f.size_bytes)
             .and_then(|f| lw_gguf::Gguf::read(&f.path).ok());
         let quant = gguf.as_ref().map(|g| g.quant()).unwrap_or("unknown");
-        let architecture = gguf
-            .as_ref()
-            .and_then(|g| g.architecture())
-            .unwrap_or("");
+        let architecture = gguf.as_ref().and_then(|g| g.architecture()).unwrap_or("");
         let context_length = gguf.as_ref().and_then(|g| g.context_length());
         let parameter_count = gguf.as_ref().map(|g| g.parameter_count()).unwrap_or(0);
         models.push(json!({
@@ -148,9 +151,15 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
             continue;
         }
         let progress = state.model_manager.progress(id);
-        let state_name = progress.as_ref().map(|p| p.state.clone()).unwrap_or_else(|| "idle".into());
+        let state_name = progress
+            .as_ref()
+            .map(|p| p.state.clone())
+            .unwrap_or_else(|| "idle".into());
         let percent = progress.as_ref().map(|p| p.percent).unwrap_or(0);
-        let error = progress.as_ref().map(|p| p.error.clone()).unwrap_or_default();
+        let error = progress
+            .as_ref()
+            .map(|p| p.error.clone())
+            .unwrap_or_default();
         let kind = entry["kind"].as_str().unwrap_or("custom");
         models.push(json!({
             "id": id,
@@ -196,13 +205,14 @@ mod tests {
             .as_nanos();
         let root = std::env::temp_dir().join(format!("lw-cat-{stamp}"));
         std::fs::create_dir_all(root.join("DreamShaper_8")).unwrap();
-        std::fs::write(root.join("DreamShaper_8").join("model.safetensors"), b"12345").unwrap();
+        std::fs::write(
+            root.join("DreamShaper_8").join("model.safetensors"),
+            b"12345",
+        )
+        .unwrap();
         std::fs::write(root.join("ggml-tiny.bin"), b"123").unwrap();
         let mut state = AppState::new(root.clone());
-        state.model_manager = Arc::new(ModelManager::new(
-            root.clone(),
-            root.join("custom.json"),
-        ));
+        state.model_manager = Arc::new(ModelManager::new(root.clone(), root.join("custom.json")));
         (state, root)
     }
 
@@ -226,7 +236,12 @@ mod tests {
         let (mut state, root) = state();
         let manager = Arc::new(ModelManager::new(root.clone(), root.join("custom.json")));
         manager
-            .add("remote", "image", "https://example.invalid/a.gguf", "Remote")
+            .add(
+                "remote",
+                "image",
+                "https://example.invalid/a.gguf",
+                "Remote",
+            )
             .unwrap();
         state.model_manager = manager;
         let value = catalog_json(&state, &CompatibilityProfile::local());

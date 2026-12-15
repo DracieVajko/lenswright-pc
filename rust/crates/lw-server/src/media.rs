@@ -70,7 +70,12 @@ impl Upload {
     }
 
     pub(crate) fn opt_f64(&self, key: &str) -> Result<Option<f64>, ApiError> {
-        match self.fields.get(key).map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        match self
+            .fields
+            .get(key)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
             Some(raw) => raw
                 .parse::<f64>()
                 .map(Some)
@@ -188,7 +193,14 @@ fn kind_for_ext(ext: &str) -> &'static str {
 
 async fn probe(state: &AppState, path: &Path) -> Value {
     let args = ffmpeg::info_args(path);
-    match run(&state.ffprobe, &args, &[], std::time::Duration::from_secs(30)).await {
+    match run(
+        &state.ffprobe,
+        &args,
+        &[],
+        std::time::Duration::from_secs(30),
+    )
+    .await
+    {
         Ok(out) if out.success() => serde_json::from_str(&out.stdout).unwrap_or_else(|_| json!({})),
         _ => json!({}),
     }
@@ -361,15 +373,14 @@ pub async fn video_upscale(
     Ok(Json(out))
 }
 
-pub async fn trim(
-    State(state): State<AppState>,
-    mp: Multipart,
-) -> Result<Json<Value>, ApiError> {
+pub async fn trim(State(state): State<AppState>, mp: Multipart) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
     let start = up.opt_f64("start")?.unwrap_or(0.0);
     let end = up.opt_f64("end")?.unwrap_or(0.0);
     if end <= start {
-        return Err(ApiError::BadRequest("end must be greater than start".into()));
+        return Err(ApiError::BadRequest(
+            "end must be greater than start".into(),
+        ));
     }
     let ext = up.suffix();
     let out = run_transform(&state, &up, &ext, |input, output| {
@@ -435,23 +446,21 @@ pub async fn compress(
     })))
 }
 
-pub async fn info(
-    State(state): State<AppState>,
-    mp: Multipart,
-) -> Result<Json<Value>, ApiError> {
+pub async fn info(State(state): State<AppState>, mp: Multipart) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
     let value = probe(&state, &up.file_path).await;
     Ok(Json(value))
 }
 
-pub async fn raw(
-    State(state): State<AppState>,
-    mp: Multipart,
-) -> Result<Json<Value>, ApiError> {
+pub async fn raw(State(state): State<AppState>, mp: Multipart) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
     let out_ext = {
         let ext = up.field("output_ext", "bin");
-        if ext.starts_with('.') { ext } else { format!(".{ext}") }
+        if ext.starts_with('.') {
+            ext
+        } else {
+            format!(".{ext}")
+        }
     };
     let out = run_transform(&state, &up, &out_ext, |input, output| {
         Ok(up

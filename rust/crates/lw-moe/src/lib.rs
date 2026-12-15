@@ -93,7 +93,9 @@ impl ExpertReader for FileReader {
         use std::os::windows::fs::FileExt;
         let mut done = 0usize;
         while done < buf.len() {
-            let n = self.file.seek_read(&mut buf[done..], offset + done as u64)?;
+            let n = self
+                .file
+                .seek_read(&mut buf[done..], offset + done as u64)?;
             if n == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -118,10 +120,7 @@ pub struct MappedReader {
 
 #[cfg(feature = "mmap")]
 impl MappedReader {
-    pub fn open(
-        path: impl AsRef<Path>,
-        strategy: lw_mmap::MapStrategy,
-    ) -> io::Result<Self> {
+    pub fn open(path: impl AsRef<Path>, strategy: lw_mmap::MapStrategy) -> io::Result<Self> {
         Ok(Self {
             model: lw_mmap::MappedModel::open(path, strategy)?,
         })
@@ -148,8 +147,9 @@ impl MappedReader {
 impl ExpertReader for MappedReader {
     fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
         let bytes = self.model.bytes();
-        let start = usize::try_from(offset)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset does not fit usize"))?;
+        let start = usize::try_from(offset).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "offset does not fit usize")
+        })?;
         let end = start
             .checked_add(buf.len())
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "range overflow"))?;
@@ -404,7 +404,11 @@ mod tests {
         }
     }
 
-    fn fixture(layers: u16, experts_per_layer: u16, expert_bytes: usize) -> (ExpertIndex, MemReader) {
+    fn fixture(
+        layers: u16,
+        experts_per_layer: u16,
+        expert_bytes: usize,
+    ) -> (ExpertIndex, MemReader) {
         let mut entries = Vec::new();
         let mut data = vec![0u8; layers as usize * experts_per_layer as usize * expert_bytes];
         for layer in 0..layers {
@@ -415,7 +419,10 @@ mod tests {
                     .iter_mut()
                     .enumerate()
                 {
-                    *byte = (layer as u8).wrapping_mul(31).wrapping_add(expert as u8).wrapping_add(i as u8);
+                    *byte = (layer as u8)
+                        .wrapping_mul(31)
+                        .wrapping_add(expert as u8)
+                        .wrapping_add(i as u8);
                 }
                 entries.push(ExpertMeta {
                     key: ExpertKey { layer, expert },
@@ -449,9 +456,13 @@ mod tests {
         })
         .unwrap();
         for expert in [0, 1] {
-            cache.ensure(key(0, expert), index.get(key(0, expert)).unwrap(), &reader).unwrap();
+            cache
+                .ensure(key(0, expert), index.get(key(0, expert)).unwrap(), &reader)
+                .unwrap();
         }
-        cache.ensure(key(0, 2), index.get(key(0, 2)).unwrap(), &reader).unwrap();
+        cache
+            .ensure(key(0, 2), index.get(key(0, 2)).unwrap(), &reader)
+            .unwrap();
         assert!(!cache.is_resident(key(0, 0)));
         assert!(cache.is_resident(key(0, 1)));
         assert!(cache.is_resident(key(0, 2)));
@@ -467,9 +478,15 @@ mod tests {
             expert_bytes: 4,
         })
         .unwrap();
-        cache.prefetch(key(1, 5), index.get(key(1, 5)).unwrap(), &reader).unwrap();
-        cache.ensure(key(1, 5), index.get(key(1, 5)).unwrap(), &reader).unwrap();
-        cache.prefetch(key(1, 5), index.get(key(1, 5)).unwrap(), &reader).unwrap();
+        cache
+            .prefetch(key(1, 5), index.get(key(1, 5)).unwrap(), &reader)
+            .unwrap();
+        cache
+            .ensure(key(1, 5), index.get(key(1, 5)).unwrap(), &reader)
+            .unwrap();
+        cache
+            .prefetch(key(1, 5), index.get(key(1, 5)).unwrap(), &reader)
+            .unwrap();
         assert_eq!(cache.stats().prefetch_loads, 1);
         assert_eq!(cache.stats().prefetch_hits, 1);
         assert_eq!(cache.stats().demand_hits, 1);
@@ -486,7 +503,9 @@ mod tests {
         })
         .unwrap();
         for expert in [0, 1] {
-            cache.ensure(key(0, expert), index.get(key(0, expert)).unwrap(), &reader).unwrap();
+            cache
+                .ensure(key(0, expert), index.get(key(0, expert)).unwrap(), &reader)
+                .unwrap();
         }
         let prefetched = cache
             .prefetch(key(0, 2), index.get(key(0, 2)).unwrap(), &reader)
@@ -496,7 +515,9 @@ mod tests {
         assert!(cache.is_resident(key(0, 0)));
         assert!(cache.is_resident(key(0, 1)));
 
-        cache.ensure(key(0, 2), index.get(key(0, 2)).unwrap(), &reader).unwrap();
+        cache
+            .ensure(key(0, 2), index.get(key(0, 2)).unwrap(), &reader)
+            .unwrap();
         assert!(cache.is_resident(key(0, 2)));
         assert_eq!(cache.stats().evictions, 1);
     }
@@ -537,7 +558,9 @@ mod tests {
         let mut buf = [0u8; 32];
         reader.read_exact_at(100, &mut buf).unwrap();
         assert_eq!(&buf[..], &data[100..132]);
-        assert!(reader.read_exact_at(data.len() as u64 - 8, &mut buf).is_err());
+        assert!(reader
+            .read_exact_at(data.len() as u64 - 8, &mut buf)
+            .is_err());
         reader.prefetch(0, 4096).unwrap();
         reader.release(0, 4096).unwrap();
         reader.read_exact_at(0, &mut buf).unwrap();

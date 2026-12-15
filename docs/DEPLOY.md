@@ -1,0 +1,181 @@
+# Deploying Lenswright PC
+
+Lenswright is a single self-contained Rust server (`lw-native`). It exposes the
+OpenAI-compatible API and the WebUI on one HTTP port (default **8101**) and can
+run as a desktop app, a background service, or a headless server 24/7.
+
+```
+lw-native --headless --models models --port 8101
+```
+
+Useful flags:
+
+| Flag | Meaning |
+|------|---------|
+| `--headless` | no window (server only) |
+| `--bind 0.0.0.0` | reachable from the LAN / phone (default 127.0.0.1) |
+| `--port N` | fixed port (0 = pick a free one) |
+| `--max-engines 1` | one inference at a time (lowest RAM) |
+| `--lazy-load-timeout 900` | unload a model after N seconds idle (default 900 = 15 min) |
+| `--no-lazy-load` | keep models loaded |
+| `--install-service` | install as a Windows service (auto-start, restart on crash) |
+| `--enable-autostart` | start at login (Windows, current user) |
+
+---
+
+## Windows
+
+### As a service (24/7, starts at boot)
+
+```cmd
+:: elevated shell
+lw-native.exe --install-service
+sc start Lenswright
+
+:: later
+sc stop Lenswright
+lw-native.exe --uninstall-service
+```
+
+Logs: `%APPDATA%\Lenswright\logs\service.log`
+
+### At login (desktop session)
+
+```cmd
+lw-native.exe --enable-autostart
+```
+
+### Firewall (to reach it from a phone)
+
+```cmd
+netsh advfirewall firewall add rule name="Lenswright" dir=in action=allow protocol=TCP localport=8101
+```
+
+---
+
+## Linux (systemd)
+
+```ini
+# /etc/systemd/system/lenswright.service
+[Unit]
+Description=Lenswright local AI server
+After=network.target
+
+[Service]
+ExecStart=/opt/lenswright/lw-native --headless --models /opt/lenswright/models --port 8101
+Restart=on-failure
+RestartSec=30
+User=lenswright
+WorkingDirectory=/opt/lenswright
+Environment=RUST_LOG=info
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now lenswright
+journalctl -u lenswright -f
+```
+
+For a per-user run without a service:
+
+```bash
+lw-native --headless &
+# or: nohup lw-native --headless > ~/.local/share/Lenswright/server.log 2>&1 &
+```
+
+---
+
+## macOS (launchd)
+
+```xml
+<!-- ~/Library/LaunchAgents/com.lenswright.server.plist -->
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.lenswright.server</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/lw-native</string>
+    <string>--headless</string>
+    <string>--models</string><string>/Users/me/Lenswright/models</string>
+    <string>--port</string><string>8101</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/Users/me/Library/Logs/Lenswright/server.log</string>
+  <key>StandardErrorPath</key><string>/Users/me/Library/Logs/Lenswright/server.err</string>
+</dict>
+</plist>
+```
+
+```bash
+launchctl load ~/Library/LaunchAgents/com.lenswright.server.plist
+```
+
+---
+
+## Android app ⇄ PC
+
+The Android app talks to the same OpenAI-compatible API, so the PC is the
+backend and the phone is a client.
+
+### Over USB with adb (no network needed)
+
+`adb reverse` makes the phone's `127.0.0.1:8101` reach the PC's `127.0.0.1:8101`:
+
+```cmd
+adb devices
+adb reverse tcp:8101 tcp:8101
+```
+
+Then point the Android app's server URL at `http://127.0.0.1:8101`.
+
+Helper script (Windows PowerShell):
+
+```powershell
+.\tools\adb-connect.ps1            # reverse + show status
+.\tools\adb-connect.ps1 -Install   # also install an APK (prompts for the file)
+```
+
+### Over Wi-Fi / LAN
+
+1. Start the PC server with `--bind 0.0.0.0 --port 8101`.
+2. Allow the port in the firewall (see above).
+3. In the Android app use `http://<PC IPv4>:8101` (find it with `ipconfig`).
+
+### Shared API surface
+
+| Endpoint | Use |
+|----------|-----|
+| `GET /v1/models` | list models the phone can use |
+| `POST /v1/chat/completions` | chat (OpenAI shape, `stream` supported) |
+| `POST /v1/images/generations` | image generation |
+| `POST /v1/audio/transcriptions` | speech-to-text (multipart) |
+| `POST /v1/audio/translations` | translate to English (multipart) |
+| `GET /healthz` | connectivity check |
+| `GET /v1/settings` | engine/capability info |
+| `GET /webui` | full browser UI |
+
+### Optional API token
+
+Set a token to keep the LAN-exposed server private:
+
+```json
+// %APPDATA%\Lenswright\settings.json -> server.api_token
+{"server": {"api_token": "change-me"}}
+```
+
+Clients then send `Authorization: Bearer change-me`.
+
+---
+
+## System requirements
+
+- Windows 10/11, Linux or macOS, x86-64
+- No Python, no runtime, no WebView required for the server
+- RAM: baseline is a few tens of MB; a model is loaded only while in use and
+  unloaded after the idle timeout (default 15 minutes)

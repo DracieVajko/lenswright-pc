@@ -27,7 +27,9 @@ fn main() {
             let target = profile_dir.join("WebView2Loader.dll");
             if !target.is_file() {
                 match std::fs::copy(&source, &target) {
-                    Ok(_) => println!("cargo:warning=WebView2Loader.dll copied next to the executable"),
+                    Ok(_) => {
+                        println!("cargo:warning=WebView2Loader.dll copied next to the executable")
+                    }
                     Err(e) => println!("cargo:warning=could not copy WebView2Loader.dll: {e}"),
                 }
             }
@@ -46,7 +48,11 @@ fn find_loader(build_dir: &Path) -> Option<PathBuf> {
         if !name.to_string_lossy().starts_with("webview2-com-sys-") {
             continue;
         }
-        let candidate = entry.path().join("out").join("x64").join("WebView2Loader.dll");
+        let candidate = entry
+            .path()
+            .join("out")
+            .join("x64")
+            .join("WebView2Loader.dll");
         if candidate.is_file() {
             return Some(candidate);
         }

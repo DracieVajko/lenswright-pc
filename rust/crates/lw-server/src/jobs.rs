@@ -54,13 +54,19 @@ fn now() -> u64 {
 impl JobRegistry {
     pub fn in_memory() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(Inner { jobs: VecDeque::new(), file: None })),
+            inner: Arc::new(Mutex::new(Inner {
+                jobs: VecDeque::new(),
+                file: None,
+            })),
         }
     }
 
     pub fn with_file(path: PathBuf) -> Self {
         let registry = Self {
-            inner: Arc::new(Mutex::new(Inner { jobs: VecDeque::new(), file: Some(path.clone()) })),
+            inner: Arc::new(Mutex::new(Inner {
+                jobs: VecDeque::new(),
+                file: Some(path.clone()),
+            })),
         };
         registry.load(&path);
         registry
@@ -171,7 +177,13 @@ impl JobRegistry {
     }
 
     pub fn get(&self, id: &str) -> Option<Job> {
-        self.inner.lock().unwrap().jobs.iter().find(|j| j.id == id).cloned()
+        self.inner
+            .lock()
+            .unwrap()
+            .jobs
+            .iter()
+            .find(|j| j.id == id)
+            .cloned()
     }
 }
 

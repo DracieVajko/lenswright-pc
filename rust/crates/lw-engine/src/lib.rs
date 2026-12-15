@@ -13,7 +13,7 @@ pub mod process;
 pub mod sd;
 
 pub use les::LesRequest;
-pub use models::{find_les_pair, find_sd_weights, discover, ModelFile, ModelKind};
+pub use models::{discover, find_les_pair, find_sd_weights, ModelFile, ModelKind};
 pub use process::{run, CommandOutput};
 pub use sd::SdRequest;
 

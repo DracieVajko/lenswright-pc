@@ -48,16 +48,30 @@ pub fn sanitize_id(name: &str) -> String {
     let clean: String = name
         .trim()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    clean.trim_start_matches(['.', '_']).chars().take(64).collect()
+    clean
+        .trim_start_matches(['.', '_'])
+        .chars()
+        .take(64)
+        .collect()
 }
 
 fn file_name_of(url: &str) -> String {
     let raw = url.split(['?', '#']).next().unwrap_or(url);
     let last = raw.rsplit('/').next().unwrap_or("");
     let clean = sanitize_id(last);
-    if clean.is_empty() { "model.bin".into() } else { clean }
+    if clean.is_empty() {
+        "model.bin".into()
+    } else {
+        clean
+    }
 }
 
 fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -103,7 +117,8 @@ impl ModelManager {
         }
         std::fs::write(
             &self.registry,
-            serde_json::to_string_pretty(&Value::Array(items.to_vec())).map_err(|e| e.to_string())?,
+            serde_json::to_string_pretty(&Value::Array(items.to_vec()))
+                .map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())
     }
@@ -120,7 +135,10 @@ impl ModelManager {
                     .map(|p| p.state.clone())
                     .unwrap_or_else(|| "idle".into());
                 let percent = progress.as_ref().map(|p| p.percent).unwrap_or(0);
-                let error = progress.as_ref().map(|p| p.error.clone()).unwrap_or_default();
+                let error = progress
+                    .as_ref()
+                    .map(|p| p.error.clone())
+                    .unwrap_or_default();
                 let size_mb = status["size_mb"].as_u64().unwrap_or(0);
                 if let Some(obj) = item.as_object_mut() {
                     obj.insert("name".into(), json!(id));
@@ -136,13 +154,7 @@ impl ModelManager {
             .collect()
     }
 
-    pub fn add(
-        &self,
-        name: &str,
-        kind: &str,
-        url: &str,
-        label: &str,
-    ) -> Result<Value, String> {
+    pub fn add(&self, name: &str, kind: &str, url: &str, label: &str) -> Result<Value, String> {
         let id = sanitize_id(name);
         if id.is_empty() {
             return Err("invalid model name".into());
@@ -271,65 +283,70 @@ impl ModelManager {
         self.state.lock().unwrap().insert(id.to_string(), state);
     }
 
-/// Pick a single-file artifact from a HuggingFace repo's `siblings` list.
-/// Sharded repos are refused: fetching one shard would produce a model that
-/// cannot load, which is worse than a clear error.
-pub fn pick_repo_file(files: &[String]) -> Result<String, String> {
-    let valid = |name: &str| {
-        !name.is_empty()
-            && !name.contains("..")
-            && !name.starts_with('/')
-            && !name.contains('\\')
-    };
-    let ggufs: Vec<&String> = files
-        .iter()
-        .filter(|f| valid(f))
-        .filter(|f| f.to_ascii_lowercase().ends_with(".gguf"))
-        .filter(|f| !f.to_ascii_lowercase().contains("mmproj"))
-        .collect();
-    if ggufs.iter().any(|f| f.contains("-00001-of-")) {
-        return Err("this repo ships a sharded GGUF; use a single-file GGUF repo or a direct URL".into());
-    }
-    for tag in ["Q4_K_M", "Q4_K", "Q5_K_M", "Q6_K", "Q8_0", "F16"] {
-        if let Some(found) = ggufs
+    /// Pick a single-file artifact from a HuggingFace repo's `siblings` list.
+    /// Sharded repos are refused: fetching one shard would produce a model that
+    /// cannot load, which is worse than a clear error.
+    pub fn pick_repo_file(files: &[String]) -> Result<String, String> {
+        let valid = |name: &str| {
+            !name.is_empty()
+                && !name.contains("..")
+                && !name.starts_with('/')
+                && !name.contains('\\')
+        };
+        let ggufs: Vec<&String> = files
             .iter()
-            .copied()
-            .find(|f| f.to_ascii_uppercase().contains(tag))
-        {
-            return Ok(found.clone());
+            .filter(|f| valid(f))
+            .filter(|f| f.to_ascii_lowercase().ends_with(".gguf"))
+            .filter(|f| !f.to_ascii_lowercase().contains("mmproj"))
+            .collect();
+        if ggufs.iter().any(|f| f.contains("-00001-of-")) {
+            return Err(
+                "this repo ships a sharded GGUF; use a single-file GGUF repo or a direct URL"
+                    .into(),
+            );
+        }
+        for tag in ["Q4_K_M", "Q4_K", "Q5_K_M", "Q6_K", "Q8_0", "F16"] {
+            if let Some(found) = ggufs
+                .iter()
+                .copied()
+                .find(|f| f.to_ascii_uppercase().contains(tag))
+            {
+                return Ok(found.clone());
+            }
+        }
+        if let Some(found) = ggufs.first() {
+            return Ok((*found).clone());
+        }
+        let st: Vec<&String> = files
+            .iter()
+            .filter(|f| valid(f))
+            .filter(|f| f.to_ascii_lowercase().ends_with(".safetensors"))
+            .filter(|f| !f.contains('/'))
+            .filter(|f| !f.contains("-0000"))
+            .collect();
+        match st.as_slice() {
+            [one] => Ok((*one).clone()),
+            [] => Err(
+                "no single-file GGUF or safetensors artifact in this repo; use a direct URL".into(),
+            ),
+            _ => Err("several safetensors artifacts; pick one file and add its direct URL".into()),
         }
     }
-    if let Some(found) = ggufs.first() {
-        return Ok((*found).clone());
-    }
-    let st: Vec<&String> = files
-        .iter()
-        .filter(|f| valid(f))
-        .filter(|f| f.to_ascii_lowercase().ends_with(".safetensors"))
-        .filter(|f| !f.contains('/'))
-        .filter(|f| !f.contains("-0000"))
-        .collect();
-    match st.as_slice() {
-        [one] => Ok((*one).clone()),
-        [] => Err("no single-file GGUF or safetensors artifact in this repo; use a direct URL".into()),
-        _ => Err("several safetensors artifacts; pick one file and add its direct URL".into()),
-    }
-}
 
-/// Percent-encode a repo path while keeping separators and common filename
-/// characters, so `Repo/Name/file with space.gguf` becomes a valid URL.
-pub fn encode_repo_path(path: &str) -> String {
-    let mut out = String::new();
-    for byte in path.bytes() {
-        let keep = byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte);
-        if keep {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
+    /// Percent-encode a repo path while keeping separators and common filename
+    /// characters, so `Repo/Name/file with space.gguf` becomes a valid URL.
+    pub fn encode_repo_path(path: &str) -> String {
+        let mut out = String::new();
+        for byte in path.bytes() {
+            let keep = byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte);
+            if keep {
+                out.push(byte as char);
+            } else {
+                out.push_str(&format!("%{byte:02X}"));
+            }
         }
+        out
     }
-    out
-}
 
     /// Remove an installed model group (a folder directly under the models
     /// root) or a loose model file at the root. Path separators are refused so
@@ -417,10 +434,20 @@ pub fn encode_repo_path(path: &str) -> String {
         }
         let safe_name: String = file_name
             .chars()
-            .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .take(128)
             .collect();
-        let safe_name = if safe_name.is_empty() { "model.bin".to_string() } else { safe_name };
+        let safe_name = if safe_name.is_empty() {
+            "model.bin".to_string()
+        } else {
+            safe_name
+        };
         let dir = self.root.join(&id);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let target = dir.join(&safe_name);
@@ -471,27 +498,40 @@ pub fn encode_repo_path(path: &str) -> String {
             .into_iter()
             .find(|i| i["id"].as_str() == Some(&safe))
             .ok_or_else(|| format!("unknown model: {safe}"))?;
-        if self.progress(&safe).map(|p| p.state == "downloading").unwrap_or(false) {
+        if self
+            .progress(&safe)
+            .map(|p| p.state == "downloading")
+            .unwrap_or(false)
+        {
             return Err("download already running".into());
         }
         if self.status(&safe)["installed"] == true {
             return Err("model is already installed".into());
         }
         let flag = Arc::new(AtomicBool::new(false));
-        self.cancel.lock().unwrap().insert(safe.clone(), flag.clone());
-        self.set_state(&safe, InstallState {
-            state: "queued".into(),
-            ..InstallState::default()
-        });
+        self.cancel
+            .lock()
+            .unwrap()
+            .insert(safe.clone(), flag.clone());
+        self.set_state(
+            &safe,
+            InstallState {
+                state: "queued".into(),
+                ..InstallState::default()
+            },
+        );
         let manager = self.clone();
         let id = safe.clone();
         tokio::spawn(async move {
             if let Err(error) = manager.download(&id, &item, flag).await {
-                manager.set_state(&id, InstallState {
-                    state: "error".into(),
-                    error,
-                    ..InstallState::default()
-                });
+                manager.set_state(
+                    &id,
+                    InstallState {
+                        state: "error".into(),
+                        error,
+                        ..InstallState::default()
+                    },
+                );
             }
         });
         Ok(json!({"id": safe, "state": "queued"}))
@@ -513,8 +553,14 @@ pub fn encode_repo_path(path: &str) -> String {
         let total = content_length(url).await.unwrap_or(0);
         let mut child = Command::new("curl")
             .args([
-                "-L", "--fail", "--retry", "5", "--retry-all-errors",
-                "-C", "-", "-o",
+                "-L",
+                "--fail",
+                "--retry",
+                "5",
+                "--retry-all-errors",
+                "-C",
+                "-",
+                "-o",
             ])
             .arg(&part)
             .arg(url)
@@ -525,20 +571,30 @@ pub fn encode_repo_path(path: &str) -> String {
             tokio::time::sleep(Duration::from_millis(500)).await;
             if cancel.load(Ordering::Relaxed) {
                 let _ = child.kill().await;
-                self.set_state(id, InstallState {
-                    state: "cancelled".into(),
-                    ..InstallState::default()
-                });
+                self.set_state(
+                    id,
+                    InstallState {
+                        state: "cancelled".into(),
+                        ..InstallState::default()
+                    },
+                );
                 return Ok(());
             }
             let done = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-            self.set_state(id, InstallState {
-                state: "downloading".into(),
-                bytes_done: done,
-                bytes_total: total,
-                percent: if total > 0 { (done * 100 / total) as u32 } else { 0 },
-                error: String::new(),
-            });
+            self.set_state(
+                id,
+                InstallState {
+                    state: "downloading".into(),
+                    bytes_done: done,
+                    bytes_total: total,
+                    percent: if total > 0 {
+                        (done * 100 / total) as u32
+                    } else {
+                        0
+                    },
+                    error: String::new(),
+                },
+            );
             match child.try_wait() {
                 Ok(Some(status)) => {
                     if !status.success() {
@@ -569,13 +625,16 @@ pub fn encode_repo_path(path: &str) -> String {
             serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        self.set_state(id, InstallState {
-            state: "done".into(),
-            bytes_done: size,
-            bytes_total: size,
-            percent: 100,
-            error: String::new(),
-        });
+        self.set_state(
+            id,
+            InstallState {
+                state: "done".into(),
+                bytes_done: size,
+                bytes_total: size,
+                percent: 100,
+                error: String::new(),
+            },
+        );
         self.cancel.lock().unwrap().remove(id);
         Ok(())
     }
@@ -628,7 +687,10 @@ mod tests {
             .as_nanos();
         let root = std::env::temp_dir().join(format!("lw-models-{stamp}"));
         std::fs::create_dir_all(&root).unwrap();
-        (ModelManager::new(&root, root.join("custom_models.json")), root)
+        (
+            ModelManager::new(&root, root.join("custom_models.json")),
+            root,
+        )
     }
 
     #[test]
@@ -642,10 +704,18 @@ mod tests {
     #[test]
     fn add_list_remove_roundtrip() {
         let (m, root) = manager();
-        m.add("my-model", "image", "https://example.invalid/a.gguf", "Mine").unwrap();
+        m.add(
+            "my-model",
+            "image",
+            "https://example.invalid/a.gguf",
+            "Mine",
+        )
+        .unwrap();
         assert_eq!(m.list_custom().len(), 1);
         assert_eq!(m.list_custom()[0]["file"], "a.gguf");
-        assert!(m.add("my-model", "image", "https://example.invalid/a.gguf", "").is_err());
+        assert!(m
+            .add("my-model", "image", "https://example.invalid/a.gguf", "")
+            .is_err());
         assert!(m.add("other", "image", "ftp://nope", "").is_err());
         assert!(m.remove("my-model"));
         assert!(m.list_custom().is_empty());
@@ -679,7 +749,13 @@ mod tests {
     fn import_writes_a_ready_manifest() {
         let (m, root) = manager();
         let entry = m
-            .import("imported", "image", "stable-diffusion.cpp", "w.gguf", b"weights")
+            .import(
+                "imported",
+                "image",
+                "stable-diffusion.cpp",
+                "w.gguf",
+                b"weights",
+            )
             .unwrap();
         assert_eq!(entry["id"], "imported");
         assert_eq!(m.status("imported")["installed"], true);
@@ -695,14 +771,22 @@ mod tests {
         let source = root.join("source.gguf");
         std::fs::write(&source, b"weights from disk").unwrap();
         let entry = m
-            .import_file("streamed", "image", "stable-diffusion.cpp", "s.gguf", &source)
+            .import_file(
+                "streamed",
+                "image",
+                "stable-diffusion.cpp",
+                "s.gguf",
+                &source,
+            )
             .unwrap();
         assert_eq!(entry["id"], "streamed");
         let status = m.status("streamed");
         assert_eq!(status["installed"], true);
         let target = root.join("streamed").join("s.gguf");
         assert_eq!(std::fs::read(&target).unwrap(), b"weights from disk");
-        assert!(m.import_file("x", "image", "", "e.gguf", &root.join("missing")).is_err());
+        assert!(m
+            .import_file("x", "image", "", "e.gguf", &root.join("missing"))
+            .is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -716,7 +800,9 @@ mod tests {
         ];
         assert_eq!(pick_repo_file(&files).unwrap(), "model-Q4_K_M.gguf");
         assert!(pick_repo_file(&["a-00001-of-00002.gguf".to_string()]).is_err());
-        assert!(pick_repo_file(&["a.safetensors".to_string(), "b.safetensors".to_string()]).is_err());
+        assert!(
+            pick_repo_file(&["a.safetensors".to_string(), "b.safetensors".to_string()]).is_err()
+        );
         assert_eq!(
             pick_repo_file(&["weights.safetensors".to_string()]).unwrap(),
             "weights.safetensors"

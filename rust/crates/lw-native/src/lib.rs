@@ -1,5 +1,5 @@
 //! Lenswright PC native Rust application.
-//! 
+//!
 //! This crate provides a native Rust application for the Lenswright local AI workbench,
 //! featuring an embedded server, Windows service support for 24/7 operation,
 //! comprehensive settings management, health monitoring, and lazy model loading
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use lazy_loader::{LazyModelManager, LazyModelConfig};
+use lazy_loader::{LazyModelConfig, LazyModelManager};
 use tokio::sync::RwLock;
 
 /// Configuration for the native application.
@@ -24,6 +24,8 @@ pub struct NativeConfig {
     pub data_dir: PathBuf,
     /// Port for the embedded HTTP server (0 = auto-assign).
     pub port: u16,
+    /// Bind address for the embedded HTTP server (127.0.0.1 = local only, 0.0.0.0 = LAN).
+    pub bind: String,
     /// Whether to run as a Windows service.
     pub run_as_service: bool,
     /// Whether to minimize to system tray on close.
@@ -60,6 +62,7 @@ impl Default for NativeConfig {
             models_dir: PathBuf::from("models"),
             data_dir: data_dir.clone(),
             port: 8101,
+            bind: "127.0.0.1".to_string(),
             run_as_service: false,
             minimize_to_tray: true,
             start_at_login: false,
@@ -139,15 +142,19 @@ pub async fn run_headless(config: NativeConfig) -> anyhow::Result<()> {
         .with_thread_ids(false)
         .with_file(false)
         .with_line_number(false)
-        .try_init().ok();
+        .try_init()
+        .ok();
 
     tracing::info!("Starting Lenswright Native v{}", env!("CARGO_PKG_VERSION"));
-    tracing::info!("Lazy load: enabled={}, idle_timeout={}s", 
-        config.lazy_load.enabled, config.lazy_load.idle_timeout_secs);
+    tracing::info!(
+        "Lazy load: enabled={}, idle_timeout={}s",
+        config.lazy_load.enabled,
+        config.lazy_load.idle_timeout_secs
+    );
 
     // Create lazy model manager
     let lazy_models = Arc::new(LazyModelManager::new(config.lazy_load.clone()));
-    
+
     // Start idle monitor if enabled
     if config.lazy_load.enabled {
         let models_clone = lazy_models.clone();
@@ -159,49 +166,54 @@ pub async fn run_headless(config: NativeConfig) -> anyhow::Result<()> {
     // Create server state with lazy model integration
     let mut server_state = create_server_state(&config).await?;
     server_state.lazy_models = Some(lazy_models.clone());
-    
-    // Start embedded server
-    let (server_addr, server_shutdown) = start_embedded_server(server_state).await?;
-    
+
+    // Start embedded server on the configured address
+    let (server_addr, server_shutdown) =
+        start_embedded_server(server_state, &config.bind, config.port).await?;
+
     tracing::info!("Lenswright Native server running on http://{}", server_addr);
     tracing::info!("Press Ctrl+C to stop");
-    
+
     // Wait for shutdown signal
     let (tx, rx) = tokio::sync::oneshot::channel();
-    
+
     // Handle Ctrl+C
     tokio::spawn(async move {
         tokio::signal::ctrl_c().await.ok();
         let _ = tx.send(());
     });
-    
+
     rx.await.ok();
     tracing::info!("Shutdown signal received");
-    
+
     // Shutdown embedded server
     let _ = server_shutdown.send(());
-    
+
     // Unload all models on shutdown
     lazy_models.unload_all().await;
-    
+
     Ok(())
 }
 
 /// Create the lw-server AppState from config.
-async fn create_server_state(
-    config: &NativeConfig,
-) -> anyhow::Result<lw_server::AppState> {
+async fn create_server_state(config: &NativeConfig) -> anyhow::Result<lw_server::AppState> {
     let mut state = lw_server::AppState::new(&config.models_dir);
     state.data_dir = config.data_dir.clone();
     state.timeout = Duration::from_secs(config.timeout_secs);
-    
+
     // Apply engine overrides
     state.sd_cli = config.sd_cli.clone();
     state.les_cli = config.les_cli.clone();
     state.whisper_cli = config.whisper_cli.clone();
-    state.ffmpeg = config.ffmpeg.clone().unwrap_or_else(|| PathBuf::from("ffmpeg"));
-    state.ffprobe = config.ffprobe.clone().unwrap_or_else(|| PathBuf::from("ffprobe"));
-    
+    state.ffmpeg = config
+        .ffmpeg
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("ffmpeg"));
+    state.ffprobe = config
+        .ffprobe
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("ffprobe"));
+
     // Set max engines to 1 for minimum RAM
     state.engine_gate = std::sync::Arc::new(tokio::sync::Semaphore::new(
         config.max_engines.clamp(1, 1), // Force 1 for minimum RAM
@@ -210,18 +222,31 @@ async fn create_server_state(
     Ok(state)
 }
 
-/// Start the embedded HTTP server.
+/// Start the embedded HTTP server on the configured address.
+///
 async fn start_embedded_server(
     state: lw_server::AppState,
+    bind: &str,
+    port: u16,
 ) -> anyhow::Result<(std::net::SocketAddr, tokio::sync::broadcast::Sender<()>)> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    // Honor --bind/--port (the Android app and the WebUI need a known port).
+    // Fall back to an ephemeral port when the requested one is taken.
+    let addr_str = format!("{bind}:{port}");
+    let listener = match tokio::net::TcpListener::bind(&addr_str).await {
+        Ok(listener) => listener,
+        Err(e) if port != 0 => {
+            tracing::warn!("cannot bind {addr_str} ({e}); using an ephemeral port");
+            tokio::net::TcpListener::bind(format!("{bind}:0")).await?
+        }
+        Err(e) => return Err(e.into()),
+    };
     let addr = listener.local_addr()?;
-    
+
     tracing::info!("Embedded server listening on http://{}", addr);
-    
+
     // Create shutdown channel
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::broadcast::channel(1);
-    
+
     // Spawn server task
     tokio::spawn(async move {
         let server_future = lw_server::serve_listener(state, listener);
@@ -236,7 +261,7 @@ async fn start_embedded_server(
             }
         }
     });
-    
+
     // Wait for server to be ready
     for _ in 0..50 {
         if tokio::net::TcpStream::connect(addr).await.is_ok() {
@@ -244,14 +269,14 @@ async fn start_embedded_server(
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    
+
     Ok((addr, shutdown_tx))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn config_defaults_are_sensible() {
         let config = NativeConfig::default();

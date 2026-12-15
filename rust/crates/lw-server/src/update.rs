@@ -93,12 +93,15 @@ pub fn check_at(root: Option<PathBuf>) -> Value {
     let latest = git(&root, &["rev-parse", &format!("origin/{branch}")]).unwrap_or_default();
     let behind = count(&root, &format!("HEAD..origin/{branch}"));
     let ahead = count(&root, &format!("origin/{branch}..HEAD"));
-    let changelog: Vec<String> = git(&root, &["log", "--oneline", &format!("HEAD..origin/{branch}")])
-        .unwrap_or_default()
-        .lines()
-        .take(20)
-        .map(|l| l.trim().to_string())
-        .collect();
+    let changelog: Vec<String> = git(
+        &root,
+        &["log", "--oneline", &format!("HEAD..origin/{branch}")],
+    )
+    .unwrap_or_default()
+    .lines()
+    .take(20)
+    .map(|l| l.trim().to_string())
+    .collect();
     let short = |sha: &str| sha.chars().take(8).collect::<String>();
     json!({
         "current_sha": short(&current),
@@ -120,14 +123,20 @@ pub fn apply() -> (bool, Value) {
 
 pub fn apply_at(root: Option<PathBuf>) -> (bool, Value) {
     let Some(root) = root else {
-        return (false, json!({
-            "success": false,
-            "message": "This copy is not a git checkout; update by cloning again.",
-        }));
+        return (
+            false,
+            json!({
+                "success": false,
+                "message": "This copy is not a git checkout; update by cloning again.",
+            }),
+        );
     };
     let branch = current_branch(&root);
     if let Err(e) = git(&root, &["fetch", "origin", &branch]) {
-        return (false, json!({"success": false, "message": format!("git fetch failed: {e}")}));
+        return (
+            false,
+            json!({"success": false, "message": format!("git fetch failed: {e}")}),
+        );
     }
     let behind = count(&root, &format!("HEAD..origin/{branch}"));
     let ahead = count(&root, &format!("origin/{branch}..HEAD"));
@@ -137,18 +146,38 @@ pub fn apply_at(root: Option<PathBuf>) -> (bool, Value) {
         } else {
             "Already up to date.".to_string()
         };
-        return (true, json!({"success": true, "message": message, "restart_required": false}));
+        return (
+            true,
+            json!({"success": true, "message": message, "restart_required": false}),
+        );
     }
     if ahead > 0 {
-        return (false, json!({
-            "success": false,
-            "message": format!("Local branch has {ahead} commit(s) not on origin/{branch}; refusing to overwrite them."),
-        }));
+        return (
+            false,
+            json!({
+                "success": false,
+                "message": format!("Local branch has {ahead} commit(s) not on origin/{branch}; refusing to overwrite them."),
+            }),
+        );
     }
     let stashed = if is_dirty(&root) {
-        match git(&root, &["stash", "push", "--include-untracked", "-m", "lenswright auto-update"]) {
+        match git(
+            &root,
+            &[
+                "stash",
+                "push",
+                "--include-untracked",
+                "-m",
+                "lenswright auto-update",
+            ],
+        ) {
             Ok(_) => true,
-            Err(e) => return (false, json!({"success": false, "message": format!("Could not stash local changes: {e}")})),
+            Err(e) => {
+                return (
+                    false,
+                    json!({"success": false, "message": format!("Could not stash local changes: {e}")}),
+                )
+            }
         }
     } else {
         false
@@ -157,21 +186,29 @@ pub fn apply_at(root: Option<PathBuf>) -> (bool, Value) {
         if stashed {
             let _ = git(&root, &["stash", "pop"]);
         }
-        return (false, json!({"success": false, "message": format!("Update failed: {e}")}));
+        return (
+            false,
+            json!({"success": false, "message": format!("Update failed: {e}")}),
+        );
     }
     let mut note = String::new();
     if stashed {
         if let Err(e) = git(&root, &["stash", "pop"]) {
-            note = format!(" Local changes are still in the stash ({e}). Resolve with 'git stash pop'.");
+            note = format!(
+                " Local changes are still in the stash ({e}). Resolve with 'git stash pop'."
+            );
         }
     }
     let new_sha = git(&root, &["rev-parse", "--short=8", "HEAD"]).unwrap_or_default();
-    (true, json!({
-        "success": true,
-        "message": format!("Updated to {new_sha} on {branch}. Rebuild and restart to apply it (cargo build --release).{note}"),
-        "new_sha": new_sha,
-        "restart_required": true,
-    }))
+    (
+        true,
+        json!({
+            "success": true,
+            "message": format!("Updated to {new_sha} on {branch}. Rebuild and restart to apply it (cargo build --release).{note}"),
+            "new_sha": new_sha,
+            "restart_required": true,
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -215,10 +252,16 @@ mod tests {
     fn missing_repository_is_reported_honestly() {
         let result = check_at(None);
         assert_eq!(result["update_available"], false);
-        assert!(result["error"].as_str().unwrap().contains("not a git checkout"));
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("not a git checkout"));
         let (ok, applied) = apply_at(None);
         assert!(!ok);
-        assert!(applied["message"].as_str().unwrap().contains("not a git checkout"));
+        assert!(applied["message"]
+            .as_str()
+            .unwrap()
+            .contains("not a git checkout"));
     }
 
     #[test]
@@ -226,15 +269,24 @@ mod tests {
         let tmp = temp_dir("update");
         std::fs::create_dir_all(&tmp).unwrap();
         let origin = tmp.join("origin.git");
-        git_in(&tmp, &["init", "--bare", "-b", "main", origin.to_str().unwrap()]);
+        git_in(
+            &tmp,
+            &["init", "--bare", "-b", "main", origin.to_str().unwrap()],
+        );
 
         let repo = tmp.join("repo");
         make_repo(&repo);
-        git_in(&repo, &["remote", "add", "origin", origin.to_str().unwrap()]);
+        git_in(
+            &repo,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
         git_in(&repo, &["push", "-u", "origin", "main"]);
 
         let other = tmp.join("other");
-        git_in(&tmp, &["clone", origin.to_str().unwrap(), other.to_str().unwrap()]);
+        git_in(
+            &tmp,
+            &["clone", origin.to_str().unwrap(), other.to_str().unwrap()],
+        );
         git_in(&other, &["config", "user.email", "test@example.com"]);
         git_in(&other, &["config", "user.name", "Test"]);
         std::fs::write(other.join("file.txt"), "two").unwrap();
@@ -250,8 +302,14 @@ mod tests {
 
         let (ok, applied) = apply_at(Some(repo.clone()));
         assert!(ok, "{applied}");
-        assert_eq!(std::fs::read_to_string(repo.join("file.txt")).unwrap(), "two");
-        assert_eq!(std::fs::read_to_string(repo.join("local.txt")).unwrap(), "mine");
+        assert_eq!(
+            std::fs::read_to_string(repo.join("file.txt")).unwrap(),
+            "two"
+        );
+        assert_eq!(
+            std::fs::read_to_string(repo.join("local.txt")).unwrap(),
+            "mine"
+        );
         std::fs::remove_dir_all(&tmp).ok();
     }
 }

@@ -50,46 +50,305 @@ pub struct ResizePreset {
 }
 
 pub const VIDEO_PRESETS: &[VideoPreset] = &[
-    VideoPreset { id: "mp4-h264", desc: "MP4 H.264 (universal, web/compatibility)", vcodec: Some("libx264"), acodec: Some("aac"), crf: Some(23), preset: Some("medium"), audio_bitrate: Some("128k"), ext: ".mp4", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "mp4-h265", desc: "MP4 H.265/HEVC (smaller files, newer devices)", vcodec: Some("libx265"), acodec: Some("aac"), crf: Some(28), preset: Some("medium"), audio_bitrate: Some("128k"), ext: ".mp4", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "mp4-small", desc: "MP4 small (CRF 32, slow, for sharing)", vcodec: Some("libx264"), acodec: Some("aac"), crf: Some(32), preset: Some("slow"), audio_bitrate: Some("96k"), ext: ".mp4", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "webm", desc: "WebM (web, VP9)", vcodec: Some("libvpx-vp9"), acodec: Some("libopus"), crf: Some(32), preset: None, audio_bitrate: Some("128k"), ext: ".webm", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "mp4-h264-hq", desc: "MP4 H.264 high quality (CRF 18, slow)", vcodec: Some("libx264"), acodec: Some("aac"), crf: Some(18), preset: Some("slow"), audio_bitrate: Some("192k"), ext: ".mp4", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "mp4-h264-fast", desc: "MP4 H.264 fast (CRF 28, veryfast)", vcodec: Some("libx264"), acodec: Some("aac"), crf: Some(28), preset: Some("veryfast"), audio_bitrate: Some("128k"), ext: ".mp4", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "mp4-h265-hq", desc: "MP4 H.265 high quality (CRF 24)", vcodec: Some("libx265"), acodec: Some("aac"), crf: Some(24), preset: Some("medium"), audio_bitrate: Some("192k"), ext: ".mp4", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "mp4-h265-fast", desc: "MP4 H.265 fast (CRF 30)", vcodec: Some("libx265"), acodec: Some("aac"), crf: Some(30), preset: Some("fast"), audio_bitrate: Some("128k"), ext: ".mp4", max_size_mb: None, max_duration: None, scale: None },
-    VideoPreset { id: "mp4-discord", desc: "MP4 for Discord (<10 MB)", vcodec: Some("libx264"), acodec: Some("aac"), crf: Some(30), preset: Some("fast"), audio_bitrate: Some("96k"), ext: ".mp4", max_size_mb: Some(10), max_duration: None, scale: None },
-    VideoPreset { id: "gif", desc: "GIF (animation, max 15s, 480px)", vcodec: Some("gif"), acodec: None, crf: None, preset: None, audio_bitrate: None, ext: ".gif", max_size_mb: None, max_duration: Some(15), scale: Some(480) },
+    VideoPreset {
+        id: "mp4-h264",
+        desc: "MP4 H.264 (universal, web/compatibility)",
+        vcodec: Some("libx264"),
+        acodec: Some("aac"),
+        crf: Some(23),
+        preset: Some("medium"),
+        audio_bitrate: Some("128k"),
+        ext: ".mp4",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "mp4-h265",
+        desc: "MP4 H.265/HEVC (smaller files, newer devices)",
+        vcodec: Some("libx265"),
+        acodec: Some("aac"),
+        crf: Some(28),
+        preset: Some("medium"),
+        audio_bitrate: Some("128k"),
+        ext: ".mp4",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "mp4-small",
+        desc: "MP4 small (CRF 32, slow, for sharing)",
+        vcodec: Some("libx264"),
+        acodec: Some("aac"),
+        crf: Some(32),
+        preset: Some("slow"),
+        audio_bitrate: Some("96k"),
+        ext: ".mp4",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "webm",
+        desc: "WebM (web, VP9)",
+        vcodec: Some("libvpx-vp9"),
+        acodec: Some("libopus"),
+        crf: Some(32),
+        preset: None,
+        audio_bitrate: Some("128k"),
+        ext: ".webm",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "mp4-h264-hq",
+        desc: "MP4 H.264 high quality (CRF 18, slow)",
+        vcodec: Some("libx264"),
+        acodec: Some("aac"),
+        crf: Some(18),
+        preset: Some("slow"),
+        audio_bitrate: Some("192k"),
+        ext: ".mp4",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "mp4-h264-fast",
+        desc: "MP4 H.264 fast (CRF 28, veryfast)",
+        vcodec: Some("libx264"),
+        acodec: Some("aac"),
+        crf: Some(28),
+        preset: Some("veryfast"),
+        audio_bitrate: Some("128k"),
+        ext: ".mp4",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "mp4-h265-hq",
+        desc: "MP4 H.265 high quality (CRF 24)",
+        vcodec: Some("libx265"),
+        acodec: Some("aac"),
+        crf: Some(24),
+        preset: Some("medium"),
+        audio_bitrate: Some("192k"),
+        ext: ".mp4",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "mp4-h265-fast",
+        desc: "MP4 H.265 fast (CRF 30)",
+        vcodec: Some("libx265"),
+        acodec: Some("aac"),
+        crf: Some(30),
+        preset: Some("fast"),
+        audio_bitrate: Some("128k"),
+        ext: ".mp4",
+        max_size_mb: None,
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "mp4-discord",
+        desc: "MP4 for Discord (<10 MB)",
+        vcodec: Some("libx264"),
+        acodec: Some("aac"),
+        crf: Some(30),
+        preset: Some("fast"),
+        audio_bitrate: Some("96k"),
+        ext: ".mp4",
+        max_size_mb: Some(10),
+        max_duration: None,
+        scale: None,
+    },
+    VideoPreset {
+        id: "gif",
+        desc: "GIF (animation, max 15s, 480px)",
+        vcodec: Some("gif"),
+        acodec: None,
+        crf: None,
+        preset: None,
+        audio_bitrate: None,
+        ext: ".gif",
+        max_size_mb: None,
+        max_duration: Some(15),
+        scale: Some(480),
+    },
 ];
 
 pub const AUDIO_PRESETS: &[AudioPreset] = &[
-    AudioPreset { id: "mp3-128", desc: "MP3 128 kbps (standard)", acodec: "libmp3lame", audio_bitrate: Some("128k"), ar: None, ac: None, ext: ".mp3" },
-    AudioPreset { id: "mp3-192", desc: "MP3 192 kbps (balanced)", acodec: "libmp3lame", audio_bitrate: Some("192k"), ar: None, ac: None, ext: ".mp3" },
-    AudioPreset { id: "mp3-320", desc: "MP3 320 kbps (high quality)", acodec: "libmp3lame", audio_bitrate: Some("320k"), ar: None, ac: None, ext: ".mp3" },
-    AudioPreset { id: "aac-128", desc: "AAC 128 kbps (Apple/Android compatible)", acodec: "aac", audio_bitrate: Some("128k"), ar: None, ac: None, ext: ".m4a" },
-    AudioPreset { id: "aac-192", desc: "AAC 192 kbps (high quality)", acodec: "aac", audio_bitrate: Some("192k"), ar: None, ac: None, ext: ".m4a" },
-    AudioPreset { id: "wav-16k", desc: "WAV 16 kHz mono (for Whisper)", acodec: "pcm_s16le", audio_bitrate: None, ar: Some(16000), ac: Some(1), ext: ".wav" },
-    AudioPreset { id: "opus", desc: "Opus (small, high quality)", acodec: "libopus", audio_bitrate: Some("96k"), ar: None, ac: None, ext: ".opus" },
-    AudioPreset { id: "flac", desc: "FLAC (lossless)", acodec: "flac", audio_bitrate: None, ar: None, ac: None, ext: ".flac" },
+    AudioPreset {
+        id: "mp3-128",
+        desc: "MP3 128 kbps (standard)",
+        acodec: "libmp3lame",
+        audio_bitrate: Some("128k"),
+        ar: None,
+        ac: None,
+        ext: ".mp3",
+    },
+    AudioPreset {
+        id: "mp3-192",
+        desc: "MP3 192 kbps (balanced)",
+        acodec: "libmp3lame",
+        audio_bitrate: Some("192k"),
+        ar: None,
+        ac: None,
+        ext: ".mp3",
+    },
+    AudioPreset {
+        id: "mp3-320",
+        desc: "MP3 320 kbps (high quality)",
+        acodec: "libmp3lame",
+        audio_bitrate: Some("320k"),
+        ar: None,
+        ac: None,
+        ext: ".mp3",
+    },
+    AudioPreset {
+        id: "aac-128",
+        desc: "AAC 128 kbps (Apple/Android compatible)",
+        acodec: "aac",
+        audio_bitrate: Some("128k"),
+        ar: None,
+        ac: None,
+        ext: ".m4a",
+    },
+    AudioPreset {
+        id: "aac-192",
+        desc: "AAC 192 kbps (high quality)",
+        acodec: "aac",
+        audio_bitrate: Some("192k"),
+        ar: None,
+        ac: None,
+        ext: ".m4a",
+    },
+    AudioPreset {
+        id: "wav-16k",
+        desc: "WAV 16 kHz mono (for Whisper)",
+        acodec: "pcm_s16le",
+        audio_bitrate: None,
+        ar: Some(16000),
+        ac: Some(1),
+        ext: ".wav",
+    },
+    AudioPreset {
+        id: "opus",
+        desc: "Opus (small, high quality)",
+        acodec: "libopus",
+        audio_bitrate: Some("96k"),
+        ar: None,
+        ac: None,
+        ext: ".opus",
+    },
+    AudioPreset {
+        id: "flac",
+        desc: "FLAC (lossless)",
+        acodec: "flac",
+        audio_bitrate: None,
+        ar: None,
+        ac: None,
+        ext: ".flac",
+    },
 ];
 
 pub const IMAGE_PRESETS: &[ImagePreset] = &[
-    ImagePreset { id: "jpg-95", desc: "JPG quality 95 (max)", vcodec: "mjpeg", qscale: Some(2), crf: None, ext: ".jpg" },
-    ImagePreset { id: "jpg-85", desc: "JPG quality 85 (smaller)", vcodec: "mjpeg", qscale: Some(4), crf: None, ext: ".jpg" },
-    ImagePreset { id: "png", desc: "PNG (lossless)", vcodec: "png", qscale: None, crf: None, ext: ".png" },
-    ImagePreset { id: "webp", desc: "WebP (small, high quality)", vcodec: "libwebp", qscale: Some(2), crf: None, ext: ".webp" },
-    ImagePreset { id: "avif", desc: "AVIF (smallest)", vcodec: "libaom-av1", qscale: None, crf: Some(30), ext: ".avif" },
+    ImagePreset {
+        id: "jpg-95",
+        desc: "JPG quality 95 (max)",
+        vcodec: "mjpeg",
+        qscale: Some(2),
+        crf: None,
+        ext: ".jpg",
+    },
+    ImagePreset {
+        id: "jpg-85",
+        desc: "JPG quality 85 (smaller)",
+        vcodec: "mjpeg",
+        qscale: Some(4),
+        crf: None,
+        ext: ".jpg",
+    },
+    ImagePreset {
+        id: "png",
+        desc: "PNG (lossless)",
+        vcodec: "png",
+        qscale: None,
+        crf: None,
+        ext: ".png",
+    },
+    ImagePreset {
+        id: "webp",
+        desc: "WebP (small, high quality)",
+        vcodec: "libwebp",
+        qscale: Some(2),
+        crf: None,
+        ext: ".webp",
+    },
+    ImagePreset {
+        id: "avif",
+        desc: "AVIF (smallest)",
+        vcodec: "libaom-av1",
+        qscale: None,
+        crf: Some(30),
+        ext: ".avif",
+    },
 ];
 
 pub const RESIZE_PRESETS: &[ResizePreset] = &[
-    ResizePreset { id: "480p", width: 854, height: 480, desc: "480p (SD)" },
-    ResizePreset { id: "720p", width: 1280, height: 720, desc: "720p (HD)" },
-    ResizePreset { id: "1080p", width: 1920, height: 1080, desc: "1080p (Full HD)" },
-    ResizePreset { id: "2k", width: 2560, height: 1440, desc: "2K (QHD)" },
-    ResizePreset { id: "4k", width: 3840, height: 2160, desc: "4K (UHD)" },
-    ResizePreset { id: "square-512", width: 512, height: 512, desc: "512x512 (AI)" },
-    ResizePreset { id: "square-768", width: 768, height: 768, desc: "768x768 (AI)" },
-    ResizePreset { id: "square-1024", width: 1024, height: 1024, desc: "1024x1024 (AI)" },
+    ResizePreset {
+        id: "480p",
+        width: 854,
+        height: 480,
+        desc: "480p (SD)",
+    },
+    ResizePreset {
+        id: "720p",
+        width: 1280,
+        height: 720,
+        desc: "720p (HD)",
+    },
+    ResizePreset {
+        id: "1080p",
+        width: 1920,
+        height: 1080,
+        desc: "1080p (Full HD)",
+    },
+    ResizePreset {
+        id: "2k",
+        width: 2560,
+        height: 1440,
+        desc: "2K (QHD)",
+    },
+    ResizePreset {
+        id: "4k",
+        width: 3840,
+        height: 2160,
+        desc: "4K (UHD)",
+    },
+    ResizePreset {
+        id: "square-512",
+        width: 512,
+        height: 512,
+        desc: "512x512 (AI)",
+    },
+    ResizePreset {
+        id: "square-768",
+        width: 768,
+        height: 768,
+        desc: "768x768 (AI)",
+    },
+    ResizePreset {
+        id: "square-1024",
+        width: 1024,
+        height: 1024,
+        desc: "1024x1024 (AI)",
+    },
 ];
 
 fn opt(v: Option<&str>) -> Value {
@@ -103,28 +362,34 @@ fn opt_num<T: Into<Value> + Copy>(v: Option<T>) -> Value {
 pub fn presets_json() -> Value {
     let video: Vec<Value> = VIDEO_PRESETS
         .iter()
-        .map(|p| json!({
-            "desc": p.desc, "vcodec": opt(p.vcodec), "acodec": opt(p.acodec),
-            "crf": opt_num(p.crf), "preset": opt(p.preset),
-            "audio_bitrate": opt(p.audio_bitrate), "ext": p.ext,
-            "max_size_mb": opt_num(p.max_size_mb),
-            "max_duration": opt_num(p.max_duration), "scale": opt_num(p.scale),
-        }))
+        .map(|p| {
+            json!({
+                "desc": p.desc, "vcodec": opt(p.vcodec), "acodec": opt(p.acodec),
+                "crf": opt_num(p.crf), "preset": opt(p.preset),
+                "audio_bitrate": opt(p.audio_bitrate), "ext": p.ext,
+                "max_size_mb": opt_num(p.max_size_mb),
+                "max_duration": opt_num(p.max_duration), "scale": opt_num(p.scale),
+            })
+        })
         .collect();
     let audio: Vec<Value> = AUDIO_PRESETS
         .iter()
-        .map(|p| json!({
-            "desc": p.desc, "acodec": p.acodec,
-            "audio_bitrate": opt(p.audio_bitrate),
-            "ar": opt_num(p.ar), "ac": opt_num(p.ac), "ext": p.ext,
-        }))
+        .map(|p| {
+            json!({
+                "desc": p.desc, "acodec": p.acodec,
+                "audio_bitrate": opt(p.audio_bitrate),
+                "ar": opt_num(p.ar), "ac": opt_num(p.ac), "ext": p.ext,
+            })
+        })
         .collect();
     let image: Vec<Value> = IMAGE_PRESETS
         .iter()
-        .map(|p| json!({
-            "desc": p.desc, "vcodec": p.vcodec,
-            "qscale": opt_num(p.qscale), "crf": opt_num(p.crf), "ext": p.ext,
-        }))
+        .map(|p| {
+            json!({
+                "desc": p.desc, "vcodec": p.vcodec,
+                "qscale": opt_num(p.qscale), "crf": opt_num(p.crf), "ext": p.ext,
+            })
+        })
         .collect();
     let resize: Vec<Value> = RESIZE_PRESETS
         .iter()
@@ -134,7 +399,12 @@ pub fn presets_json() -> Value {
 }
 
 fn base() -> Vec<String> {
-    vec!["-y".into(), "-hide_banner".into(), "-loglevel".into(), "error".into()]
+    vec![
+        "-y".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+    ]
 }
 
 pub fn convert_video_args(
@@ -190,8 +460,10 @@ pub fn convert_video_args(
             (r.width, r.height)
         } else if let Some((w, h)) = resize.to_lowercase().split_once('x') {
             (
-                w.parse::<u32>().map_err(|_| format!("bad resize width: {resize}"))?,
-                h.parse::<u32>().map_err(|_| format!("bad resize height: {resize}"))?,
+                w.parse::<u32>()
+                    .map_err(|_| format!("bad resize width: {resize}"))?,
+                h.parse::<u32>()
+                    .map_err(|_| format!("bad resize height: {resize}"))?,
             )
         } else {
             return Err(format!("bad resize: {resize}"));
@@ -269,7 +541,12 @@ pub fn convert_image_args(
     let mut args = base();
     args.push("-i".into());
     args.push(input.display().to_string());
-    args.extend(["-frames:v".into(), "1".into(), "-c:v".into(), p.vcodec.into()]);
+    args.extend([
+        "-frames:v".into(),
+        "1".into(),
+        "-c:v".into(),
+        p.vcodec.into(),
+    ]);
     if let Some(q) = p.qscale {
         args.push("-q:v".into());
         args.push(q.to_string());
@@ -289,10 +566,19 @@ pub fn extract_audio_args(input: &Path, output: &Path, format: &str) -> Vec<Stri
     args.push("-vn".into());
     match format {
         "wav" => args.extend([
-            "-ar".into(), "16000".into(), "-ac".into(), "1".into(),
-            "-c:a".into(), "pcm_s16le".into(),
+            "-ar".into(),
+            "16000".into(),
+            "-ac".into(),
+            "1".into(),
+            "-c:a".into(),
+            "pcm_s16le".into(),
         ]),
-        "mp3" => args.extend(["-c:a".into(), "libmp3lame".into(), "-b:a".into(), "128k".into()]),
+        "mp3" => args.extend([
+            "-c:a".into(),
+            "libmp3lame".into(),
+            "-b:a".into(),
+            "128k".into(),
+        ]),
         "aac" | "m4a" => args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "128k".into()]),
         "opus" => args.extend(["-c:a".into(), "libopus".into(), "-b:a".into(), "96k".into()]),
         "flac" => args.extend(["-c:a".into(), "flac".into()]),
@@ -308,12 +594,18 @@ pub fn video_scale_args(input: &Path, output: &Path, scale: u32) -> Vec<String> 
     let scale = scale.clamp(1, 4);
     let mut args = base();
     args.extend([
-        "-i".into(), input.display().to_string(),
-        "-vf".into(), format!("scale=iw*{scale}:ih*{scale}:flags=lanczos"),
-        "-c:v".into(), "libx264".into(),
-        "-crf".into(), "20".into(),
-        "-preset".into(), "medium".into(),
-        "-c:a".into(), "copy".into(),
+        "-i".into(),
+        input.display().to_string(),
+        "-vf".into(),
+        format!("scale=iw*{scale}:ih*{scale}:flags=lanczos"),
+        "-c:v".into(),
+        "libx264".into(),
+        "-crf".into(),
+        "20".into(),
+        "-preset".into(),
+        "medium".into(),
+        "-c:a".into(),
+        "copy".into(),
         output.display().to_string(),
     ]);
     args
@@ -322,10 +614,14 @@ pub fn video_scale_args(input: &Path, output: &Path, scale: u32) -> Vec<String> 
 pub fn trim_args(input: &Path, output: &Path, start: f64, end: f64) -> Vec<String> {
     let mut args = base();
     args.extend([
-        "-ss".into(), start.to_string(),
-        "-to".into(), end.to_string(),
-        "-i".into(), input.display().to_string(),
-        "-c".into(), "copy".into(),
+        "-ss".into(),
+        start.to_string(),
+        "-to".into(),
+        end.to_string(),
+        "-i".into(),
+        input.display().to_string(),
+        "-c".into(),
+        "copy".into(),
         output.display().to_string(),
     ]);
     args
@@ -333,36 +629,64 @@ pub fn trim_args(input: &Path, output: &Path, start: f64, end: f64) -> Vec<Strin
 
 pub fn info_args(input: &Path) -> Vec<String> {
     vec![
-        "-v".into(), "quiet".into(),
-        "-print_format".into(), "json".into(),
-        "-show_format".into(), "-show_streams".into(),
+        "-v".into(),
+        "quiet".into(),
+        "-print_format".into(),
+        "json".into(),
+        "-show_format".into(),
+        "-show_streams".into(),
         input.display().to_string(),
     ]
 }
 
-pub fn compress_pass1(input: &Path, passlog: &Path, video_bitrate: i64, devnull: &str) -> Vec<String> {
+pub fn compress_pass1(
+    input: &Path,
+    passlog: &Path,
+    video_bitrate: i64,
+    devnull: &str,
+) -> Vec<String> {
     let mut args = base();
     args.extend([
-        "-i".into(), input.display().to_string(),
-        "-c:v".into(), "libx264".into(),
-        "-b:v".into(), video_bitrate.to_string(),
-        "-pass".into(), "1".into(),
-        "-passlogfile".into(), passlog.display().to_string(),
-        "-an".into(), "-f".into(), "null".into(), devnull.into(),
+        "-i".into(),
+        input.display().to_string(),
+        "-c:v".into(),
+        "libx264".into(),
+        "-b:v".into(),
+        video_bitrate.to_string(),
+        "-pass".into(),
+        "1".into(),
+        "-passlogfile".into(),
+        passlog.display().to_string(),
+        "-an".into(),
+        "-f".into(),
+        "null".into(),
+        devnull.into(),
     ]);
     args
 }
 
-pub fn compress_pass2(input: &Path, output: &Path, passlog: &Path, video_bitrate: i64) -> Vec<String> {
+pub fn compress_pass2(
+    input: &Path,
+    output: &Path,
+    passlog: &Path,
+    video_bitrate: i64,
+) -> Vec<String> {
     let mut args = base();
     args.extend([
-        "-i".into(), input.display().to_string(),
-        "-c:v".into(), "libx264".into(),
-        "-b:v".into(), video_bitrate.to_string(),
-        "-c:a".into(), "aac".into(),
-        "-b:a".into(), "128k".into(),
-        "-pass".into(), "2".into(),
-        "-passlogfile".into(), passlog.display().to_string(),
+        "-i".into(),
+        input.display().to_string(),
+        "-c:v".into(),
+        "libx264".into(),
+        "-b:v".into(),
+        video_bitrate.to_string(),
+        "-c:a".into(),
+        "aac".into(),
+        "-b:a".into(),
+        "128k".into(),
+        "-pass".into(),
+        "2".into(),
+        "-passlogfile".into(),
+        passlog.display().to_string(),
         output.display().to_string(),
     ]);
     args
@@ -385,7 +709,12 @@ mod tests {
     #[test]
     fn video_preset_builds_the_expected_command() {
         let args = convert_video_args(
-            Path::new("in.mp4"), Path::new("out.mp4"), "mp4-h264", "720p", Some(1.0), Some(5.0),
+            Path::new("in.mp4"),
+            Path::new("out.mp4"),
+            "mp4-h264",
+            "720p",
+            Some(1.0),
+            Some(5.0),
         )
         .unwrap();
         assert_eq!(args[0], "-y");
@@ -399,16 +728,26 @@ mod tests {
 
     #[test]
     fn unknown_preset_is_an_error() {
-        assert!(convert_video_args(Path::new("a"), Path::new("b"), "nope", "", None, None).is_err());
+        assert!(
+            convert_video_args(Path::new("a"), Path::new("b"), "nope", "", None, None).is_err()
+        );
         assert!(convert_audio_args(Path::new("a"), Path::new("b"), "nope", None, None).is_err());
         assert!(convert_image_args(Path::new("a"), Path::new("b"), "nope").is_err());
     }
 
     #[test]
     fn audio_preset_sets_codec_and_sample_rate() {
-        let args = convert_audio_args(Path::new("a.wav"), Path::new("b.wav"), "wav-16k", None, None)
-            .unwrap();
-        assert!(args.windows(2).any(|w| w[0] == "-c:a" && w[1] == "pcm_s16le"));
+        let args = convert_audio_args(
+            Path::new("a.wav"),
+            Path::new("b.wav"),
+            "wav-16k",
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-c:a" && w[1] == "pcm_s16le"));
         assert!(args.windows(2).any(|w| w[0] == "-ar" && w[1] == "16000"));
         assert!(args.windows(2).any(|w| w[0] == "-ac" && w[1] == "1"));
         assert!(!args.iter().any(|a| a == "-t"));
@@ -416,8 +755,14 @@ mod tests {
 
     #[test]
     fn audio_trim_adds_start_and_duration_once() {
-        let args = convert_audio_args(Path::new("a.wav"), Path::new("b.mp3"), "mp3-128", Some(2.0), Some(6.0))
-            .unwrap();
+        let args = convert_audio_args(
+            Path::new("a.wav"),
+            Path::new("b.mp3"),
+            "mp3-128",
+            Some(2.0),
+            Some(6.0),
+        )
+        .unwrap();
         assert_eq!(args.iter().filter(|a| *a == "-ss").count(), 1);
         assert_eq!(args.iter().filter(|a| *a == "-t").count(), 1);
         assert!(args.windows(2).any(|w| w[0] == "-t" && w[1] == "4"));
@@ -433,20 +778,26 @@ mod tests {
     #[test]
     fn extract_audio_formats_map_to_codecs() {
         let wav = extract_audio_args(Path::new("v.mp4"), Path::new("a.wav"), "wav");
-        assert!(wav.windows(2).any(|w| w[0] == "-c:a" && w[1] == "pcm_s16le"));
+        assert!(wav
+            .windows(2)
+            .any(|w| w[0] == "-c:a" && w[1] == "pcm_s16le"));
         let mp3 = extract_audio_args(Path::new("v.mp4"), Path::new("a.mp3"), "mp3");
-        assert!(mp3.windows(2).any(|w| w[0] == "-c:a" && w[1] == "libmp3lame"));
+        assert!(mp3
+            .windows(2)
+            .any(|w| w[0] == "-c:a" && w[1] == "libmp3lame"));
         assert!(mp3.iter().any(|a| a == "-vn"));
     }
 
     #[test]
     fn video_scale_is_bounded_and_uses_lanczos() {
         let args = video_scale_args(Path::new("in.mp4"), Path::new("out.mp4"), 2);
-        assert!(args.windows(2).any(|w| w[0] == "-vf"
-            && w[1] == "scale=iw*2:ih*2:flags=lanczos"));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-vf" && w[1] == "scale=iw*2:ih*2:flags=lanczos"));
         let clamped = video_scale_args(Path::new("in.mp4"), Path::new("out.mp4"), 99);
-        assert!(clamped.windows(2).any(|w| w[0] == "-vf"
-            && w[1] == "scale=iw*4:ih*4:flags=lanczos"));
+        assert!(clamped
+            .windows(2)
+            .any(|w| w[0] == "-vf" && w[1] == "scale=iw*4:ih*4:flags=lanczos"));
     }
 
     #[test]
@@ -460,7 +811,10 @@ mod tests {
     fn presets_json_has_every_group() {
         let json = presets_json();
         for key in ["video", "audio", "image", "resize"] {
-            assert!(json[key].as_array().map(|a| !a.is_empty()).unwrap_or(false), "{key}");
+            assert!(
+                json[key].as_array().map(|a| !a.is_empty()).unwrap_or(false),
+                "{key}"
+            );
         }
     }
 }
