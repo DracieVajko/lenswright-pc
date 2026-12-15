@@ -9,7 +9,8 @@ plan and `docs/DEPLOY.md` for deployment.
 | Crate | What it does |
 |---|---|
 | `lw-server` | Axum server: OpenAI-shaped API + the WebUI. Also owns the unified model catalogue, the lazy model manager, the scheduler and the job registry. |
-| `lw-native` | The native PC app: config, settings, lazy-loading integration, headless server mode, Windows service and autostart installers. |
+| `lw-native` | The headless server binary: config, settings, lazy-loading integration, headless server mode, Windows service and autostart installers. |
+| `lw-gui` | The native desktop app (`lenswright`): egui UI for Windows, macOS and Linux (Overview, Generate, Chat, Transcribe, Upscale, Caption, Edit, Models, Tasks, Outputs, Settings). Embeds `lw-server` on loopback - no WebView, no browser. |
 | `lw-engine` | Model discovery (GGUF/ONNX/safetensors/NCNN/...), LES model + mmproj pairing (chat projector preferred over the OCR 4x one), command builders for `sd-cli`, `llama-mtmd-cli` and whisper.cpp, a PATH-resolving process runner with timeout and kill-on-drop, FFmpeg presets/builders, and output parsing (assistant-only text, think-block removal, decode tok/s). |
 | `lw-gguf` | Bounded GGUF header/metadata/tensor-directory reader. It never reads tensor data, so it is safe on multi-gigabyte files. Used for quant, architecture, context length and parameter count, and dequantizes F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0 rows (K-quants are parsed, not decoded yet). |
 | `lw-mmap` | Read-only model mapping with standard (populated) or low-memory (demand-paged) strategies and ranged prefetch/release advice. `lw-moe` uses it behind the optional `mmap` feature (`MappedReader`). |
@@ -92,6 +93,9 @@ platforms.
 ## Run
 
 ```bash
+# Native desktop app (Windows: lenswright.exe, macOS/Linux: lenswright)
+./target/release/lenswright --models /path/to/models
+
 # Server (headless) with a fixed port
 ./target/release/lw-native --headless --models /path/to/models --port 8101
 

@@ -4,6 +4,37 @@ Lenswright is a single self-contained Rust server (`lw-native`). It exposes the
 OpenAI-compatible API and the WebUI on one HTTP port (default **8101**) and can
 run as a desktop app, a background service, or a headless server 24/7.
 
+## Native desktop app (Windows, macOS, Linux)
+
+The native app is `lenswright` (crate `lw-gui`): one Rust process that embeds
+`lw-server` on loopback and draws the UI with egui (OpenGL). No WebView, no
+browser, ~15 MB binary. It is the same design language as the Android app and
+covers Overview, Generate, Chat, Transcribe, Upscale, Caption, Edit & Inpaint,
+Models, Tasks, Outputs and Settings (fade/slide tab transitions, drag & drop
+files, save image dialogs).
+
+```bash
+# Windows / Linux / macOS
+cargo build --release -p lw-gui
+./target/release/lenswright --models ./models
+# Windows: rust\target\release\lenswright.exe
+```
+
+Useful flags: `--models <dir>`, `--data-dir <dir>`, `--port 8101` (falls back
+to a free port), `--headless` (embedded server only, no window).
+
+Platform build requirements:
+
+- **Windows**: Rust stable + MSVC Build Tools (or run from a VS Developer Prompt).
+- **macOS**: Rust stable + Xcode Command Line Tools.
+- **Linux**: Rust stable plus the X11/Wayland/GL headers:
+  `libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+  libgl1-mesa-dev libegl1-mesa-dev libwayland-dev`.
+
+CI (`.github/workflows/rust.yml`) builds `lw-gui` on Windows, macOS and Linux.
+
+## Server (headless)
+
 ```
 lw-native --headless --models models --port 8101
 ```

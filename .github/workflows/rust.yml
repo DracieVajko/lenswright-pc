@@ -34,7 +34,7 @@ jobs:
         run: cargo fmt --all -- --check
       # Core crates only: lw-desktop needs a system WebView (webkit2gtk on Linux).
       - name: cargo clippy
-        run: cargo clippy -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-cli -p lw-native
+        run: cargo clippy -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-cli -p lw-native -p lw-gui
 
   # The same tests and a release build on every supported OS.
   test:
@@ -53,10 +53,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+      # lw-gui uses egui (glow) + winit; Linux needs X11/Wayland/GL headers.
+      - name: Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libx11-dev libxcursor-dev \
+            libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev
       - name: cargo test
         run: cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native
       - name: cargo build (release)
-        run: cargo build --release -p lw-server -p lw-cli -p lw-native
+        run: cargo build --release -p lw-server -p lw-cli -p lw-native -p lw-gui
 
   audit:
     name: cargo audit

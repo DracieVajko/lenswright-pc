@@ -279,7 +279,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/outputs", get(list_outputs))
         .route("/v1/outputs/open", post(open_output))
         .route("/v1/outputs/{*rel}", get(get_output).delete(delete_output))
-        .layer(axum::middleware::from_fn(origin::reject_cross_origin_writes))
+        .layer(axum::middleware::from_fn(
+            origin::reject_cross_origin_writes,
+        ))
         .with_state(state)
 }
 
@@ -2121,7 +2123,11 @@ mod tests {
                 .body(Body::from("{}"))
                 .unwrap()
         };
-        let blocked = app.clone().oneshot(request("https://evil.example")).await.unwrap();
+        let blocked = app
+            .clone()
+            .oneshot(request("https://evil.example"))
+            .await
+            .unwrap();
         assert_eq!(blocked.status(), StatusCode::FORBIDDEN);
         let allowed = app.oneshot(request("http://127.0.0.1:8102")).await.unwrap();
         assert_ne!(allowed.status(), StatusCode::FORBIDDEN);
