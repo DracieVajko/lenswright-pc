@@ -33,6 +33,17 @@ pub enum Msg {
         id: String,
         value: Value,
     },
+    /// Catalogue download started (server model id known).
+    CatStarted {
+        cat_id: String,
+        model_id: String,
+    },
+    /// Catalogue download could not start.
+    CatFailed {
+        cat_id: String,
+        error: String,
+    },
+    HfResults(Vec<Value>),
     Toast(String),
 }
 

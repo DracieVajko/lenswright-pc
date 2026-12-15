@@ -1,4 +1,4 @@
-//! Lenswright native desktop app (egui).
+//! Lenswright native desktop app (egui), mirroring the WebUI.
 //!
 //! One Rust process: the embedded `lw-server` runs on loopback in a background
 //! thread and this window is the UI. No WebView, no browser.
@@ -9,7 +9,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
-use egui::TextureHandle;
+use egui::{Color32, TextureHandle};
+use native_dialog::Dialog;
 use serde_json::Value;
 
 use crate::api::{Api, Msg};
@@ -19,61 +20,45 @@ use crate::theme::{self, Palette};
 pub enum Tab {
     Overview,
     Generate,
-    Chat,
     Transcribe,
     Upscale,
     Caption,
     Edit,
-    Models,
-    Tasks,
+    Tools,
     Outputs,
+    Models,
     Settings,
+    Tasks,
 }
 
 impl Tab {
     pub const ALL: [Tab; 11] = [
         Tab::Overview,
         Tab::Generate,
-        Tab::Chat,
         Tab::Transcribe,
         Tab::Upscale,
         Tab::Caption,
         Tab::Edit,
-        Tab::Models,
-        Tab::Tasks,
+        Tab::Tools,
         Tab::Outputs,
+        Tab::Models,
         Tab::Settings,
+        Tab::Tasks,
     ];
 
     pub fn label(self) -> &'static str {
         match self {
             Tab::Overview => "Overview",
             Tab::Generate => "Generate",
-            Tab::Chat => "Chat",
             Tab::Transcribe => "Transcribe",
             Tab::Upscale => "Upscale",
             Tab::Caption => "Caption",
             Tab::Edit => "Edit & Inpaint",
-            Tab::Models => "Models",
-            Tab::Tasks => "Tasks",
+            Tab::Tools => "Tools",
             Tab::Outputs => "Outputs",
+            Tab::Models => "Models",
             Tab::Settings => "Settings",
-        }
-    }
-
-    pub fn subtitle(self) -> &'static str {
-        match self {
-            Tab::Overview => "System snapshot",
-            Tab::Generate => "Generate images",
-            Tab::Chat => "Chat with a local model",
-            Tab::Transcribe => "Transcribe audio",
-            Tab::Upscale => "Upscale images",
-            Tab::Caption => "Caption images",
-            Tab::Edit => "Edit and inpaint",
-            Tab::Models => "Installed and available models",
-            Tab::Tasks => "Scheduled tasks",
-            Tab::Outputs => "Generated files",
-            Tab::Settings => "Theme and server info",
+            Tab::Tasks => "Tasks",
         }
     }
 
@@ -81,15 +66,15 @@ impl Tab {
         match self {
             Tab::Overview => "🏠",
             Tab::Generate => "🎨",
-            Tab::Chat => "💬",
             Tab::Transcribe => "🎤",
             Tab::Upscale => "↗",
             Tab::Caption => "📝",
             Tab::Edit => "🖼",
-            Tab::Models => "📦",
-            Tab::Tasks => "⏱",
+            Tab::Tools => "🔧",
             Tab::Outputs => "📁",
+            Tab::Models => "📦",
             Tab::Settings => "⚙",
+            Tab::Tasks => "⏱",
         }
     }
 }
@@ -115,10 +100,12 @@ pub struct App {
     pub tab: Tab,
     pub dark: bool,
     pub pal: Palette,
-    /// When the current tab was entered (drives the fade/slide animation).
+    /// When the current tab was entered (drives the fade animation).
     pub tab_started: Instant,
+    /// Console lines (the WebUI "CONSOLE · EVERY ACTION" panel).
+    pub log_lines: Vec<String>,
 
-    // overview / settings
+    // overview
     pub settings: Option<Value>,
     pub server_ok: bool,
 
@@ -140,7 +127,7 @@ pub struct App {
     pub gen_result: Option<ImageOut>,
     pub gen_error: Option<String>,
 
-    // chat
+    // chat (Tools tab)
     pub chat_model: String,
     pub chat_input: String,
     pub chat_max_tokens: u32,
@@ -187,9 +174,17 @@ pub struct App {
 
     // models
     pub cat_filter: String,
+    pub cat_tier: String,
+    pub cat_category: String,
     pub add_repo: String,
     pub add_kind: String,
     pub progress: HashMap<String, Value>,
+    /// Catalogue download status by catalogue id (e.g. "queued", "downloading 45%").
+    pub cat_status: HashMap<String, String>,
+    /// Hugging Face search results (/v1/models/find).
+    pub hf_query: String,
+    pub hf_results: Vec<Value>,
+    pub hf_busy: bool,
 
     // toast
     pub toast: Option<(String, Instant)>,
@@ -197,16 +192,17 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, base: String, rt: tokio::runtime::Handle) -> Self {
+        // WebUI defaults to the light theme; dark is a toggle.
         let dark = cc
             .storage
-            .and_then(|s| s.get_string("theme"))
-            .map(|t| t != "light")
-            .unwrap_or(true);
+            .and_then(|s| s.get_string("theme_v2"))
+            .map(|t| t == "dark")
+            .unwrap_or(false);
         let pal = theme::palette(dark);
         theme::apply(&cc.egui_ctx, &pal);
         let (tx, rx) = channel();
         let api = Api::new(base.clone());
-        let app = Self {
+        let mut app = Self {
             rt,
             api,
             tx,
@@ -216,6 +212,7 @@ impl App {
             dark,
             pal,
             tab_started: Instant::now(),
+            log_lines: Vec::new(),
             settings: None,
             server_ok: true,
             models: Vec::new(),
@@ -226,7 +223,7 @@ impl App {
             gen_prompt: String::new(),
             gen_negative: String::new(),
             gen_size: "512x512".into(),
-            gen_steps: 20,
+            gen_steps: 6,
             gen_cfg: 7.0,
             gen_seed: 42,
             gen_busy: false,
@@ -268,19 +265,44 @@ impl App {
             edit_result: None,
             edit_error: None,
             cat_filter: String::new(),
+            cat_tier: String::new(),
+            cat_category: String::new(),
             add_repo: String::new(),
             add_kind: "image".into(),
             progress: HashMap::new(),
+            cat_status: HashMap::new(),
+            hf_query: String::new(),
+            hf_results: Vec::new(),
+            hf_busy: false,
             toast: None,
         };
+        app.log("INFO", "app", "WebUI loaded (native)");
         app.refresh();
         app
+    }
+
+    /// Append a console line like the WebUI's `log(level, tag, msg)`.
+    pub fn log(&mut self, level: &str, tag: &str, msg: &str) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let h = (now / 3600) % 24;
+        let m = (now / 60) % 60;
+        let s = now % 60;
+        self.log_lines
+            .push(format!("[{h:02}:{m:02}:{s:02} {level}] [{tag}] {msg}"));
+        if self.log_lines.len() > 300 {
+            let drop = self.log_lines.len() - 300;
+            self.log_lines.drain(0..drop);
+        }
     }
 
     pub fn switch_tab(&mut self, tab: Tab) {
         if self.tab != tab {
             self.tab = tab;
             self.tab_started = Instant::now();
+            self.log("BTN", "tab", tab.label());
             if tab == Tab::Outputs {
                 self.refresh_outputs();
             } else if tab == Tab::Tasks {
@@ -317,7 +339,9 @@ impl App {
     }
 
     pub fn toast(&mut self, msg: impl Into<String>) {
-        self.toast = Some((msg.into(), Instant::now()));
+        let m = msg.into();
+        self.log("WARN", "app", &m);
+        self.toast = Some((m, Instant::now()));
     }
 
     pub fn set_theme(&mut self, dark: bool, ctx: &egui::Context) {
@@ -392,7 +416,7 @@ impl App {
         });
     }
 
-    /// Models of a given kind (e.g. "image", "audio", "les").
+    /// Installed models of the given kinds as (id, label).
     pub fn models_of_kind(&self, kinds: &[&str]) -> Vec<(String, String)> {
         self.models
             .iter()
@@ -412,11 +436,16 @@ impl App {
         match msg {
             Msg::Overview(v) => {
                 self.server_ok = true;
+                self.log("INFO", "http", "GET /v1/settings -> 200");
                 self.settings = Some(v);
             }
             Msg::Models(rows) => {
+                self.log(
+                    "INFO",
+                    "http",
+                    &format!("GET /v1/models -> {} model(s)", rows.len()),
+                );
                 self.models = rows;
-                // Pick sensible defaults for the model pickers.
                 let first = |kinds: &[&str]| {
                     self.models
                         .iter()
@@ -427,40 +456,29 @@ impl App {
                         .and_then(|m| m["id"].as_str().map(str::to_string))
                         .unwrap_or_default()
                 };
-                if self.gen_model.is_empty()
-                    || !self
-                        .models
-                        .iter()
-                        .any(|m| m["id"] == self.gen_model.as_str())
-                {
+                let still_exists =
+                    |m: &str, models: &[Value]| models.iter().any(|x| x["id"].as_str() == Some(m));
+                if self.gen_model.is_empty() || !still_exists(&self.gen_model, &self.models) {
                     self.gen_model = first(&["image"]);
                 }
-                if self.chat_model.is_empty()
-                    || !self
-                        .models
-                        .iter()
-                        .any(|m| m["id"] == self.chat_model.as_str())
-                {
+                if self.chat_model.is_empty() || !still_exists(&self.chat_model, &self.models) {
                     self.chat_model = first(&["les", "vlm", "chat"]);
                 }
-                if self.tr_model.is_empty()
-                    || !self
-                        .models
-                        .iter()
-                        .any(|m| m["id"] == self.tr_model.as_str())
-                {
+                if self.tr_model.is_empty() || !still_exists(&self.tr_model, &self.models) {
                     self.tr_model = first(&["audio"]);
                 }
-                if self.up_model.is_empty()
-                    || !self
-                        .models
-                        .iter()
-                        .any(|m| m["id"] == self.up_model.as_str())
-                {
+                if self.up_model.is_empty() || !still_exists(&self.up_model, &self.models) {
                     self.up_model = first(&["image"]);
                 }
             }
-            Msg::Catalogue(rows) => self.catalogue = rows,
+            Msg::Catalogue(rows) => {
+                self.log(
+                    "INFO",
+                    "http",
+                    &format!("GET /v1/catalogue/models -> {} model(s)", rows.len()),
+                );
+                self.catalogue = rows;
+            }
             Msg::Outputs(rows) => self.outputs = rows,
             Msg::Tasks(rows) => self.tasks = rows,
             Msg::Image { tag, image, info } => {
@@ -468,7 +486,7 @@ impl App {
                     Some(tex) => {
                         let out = ImageOut {
                             tex,
-                            info,
+                            info: info.clone(),
                             b64: image,
                         };
                         match tag {
@@ -486,80 +504,130 @@ impl App {
                             }
                             _ => {}
                         }
+                        self.log("SUCCESS", "image", &format!("{tag} done · {info}"));
                     }
                     None => {
                         let err = "server returned an image that could not be decoded".to_string();
                         match tag {
                             "generate" => {
                                 self.gen_busy = false;
-                                self.gen_error = Some(err);
+                                self.gen_error = Some(err.clone());
                             }
                             "upscale" => {
                                 self.up_busy = false;
-                                self.up_error = Some(err);
+                                self.up_error = Some(err.clone());
                             }
                             "edit" => {
                                 self.edit_busy = false;
-                                self.edit_error = Some(err);
+                                self.edit_error = Some(err.clone());
                             }
                             _ => {}
                         }
+                        self.log("ERROR", tag, &err);
                     }
                 }
                 self.refresh_outputs();
             }
-            Msg::ImageErr { tag, error } => match tag {
-                "generate" => {
-                    self.gen_busy = false;
-                    self.gen_error = Some(error);
+            Msg::ImageErr { tag, error } => {
+                self.log("ERROR", tag, &error);
+                match tag {
+                    "generate" => {
+                        self.gen_busy = false;
+                        self.gen_error = Some(error);
+                    }
+                    "upscale" => {
+                        self.up_busy = false;
+                        self.up_error = Some(error);
+                    }
+                    "edit" => {
+                        self.edit_busy = false;
+                        self.edit_error = Some(error);
+                    }
+                    _ => {}
                 }
-                "upscale" => {
-                    self.up_busy = false;
-                    self.up_error = Some(error);
-                }
-                "edit" => {
-                    self.edit_busy = false;
-                    self.edit_error = Some(error);
-                }
-                _ => {}
-            },
+            }
             Msg::Text { tag, text } => match tag {
                 "chat" => {
                     self.chat_busy = false;
+                    self.log("SUCCESS", "chat", &format!("reply ({} chars)", text.len()));
                     self.chat_log.push((false, text));
                 }
                 "transcribe" => {
                     self.tr_busy = false;
+                    self.log("SUCCESS", "transcribe", &format!("{} chars", text.len()));
                     self.tr_result = text;
                 }
                 "caption" => {
                     self.cap_busy = false;
+                    self.log("SUCCESS", "caption", &format!("{} chars", text.len()));
                     self.cap_result = Some(text);
                 }
                 _ => {}
             },
-            Msg::TextErr { tag, error } => match tag {
-                "chat" => {
-                    self.chat_busy = false;
-                    self.chat_log.push((false, format!("Error: {error}")));
+            Msg::TextErr { tag, error } => {
+                self.log("ERROR", tag, &error);
+                match tag {
+                    "chat" => {
+                        self.chat_busy = false;
+                        self.chat_log.push((false, format!("Error: {error}")));
+                    }
+                    "transcribe" => {
+                        self.tr_busy = false;
+                        self.tr_error = Some(error);
+                    }
+                    "caption" => {
+                        self.cap_busy = false;
+                        self.cap_error = Some(error);
+                    }
+                    _ => {}
                 }
-                "transcribe" => {
-                    self.tr_busy = false;
-                    self.tr_error = Some(error);
-                }
-                "caption" => {
-                    self.cap_busy = false;
-                    self.cap_error = Some(error);
-                }
-                _ => {}
-            },
+            }
             Msg::Progress { id, value } => {
                 let state = value["state"].as_str().unwrap_or("").to_string();
-                self.progress.insert(id.clone(), value.clone());
-                if state == "done" || state == "error" || state == "cancelled" {
-                    self.refresh_models();
-                    self.refresh();
+                let pct = value["percent"].as_u64().unwrap_or(0);
+                // Update catalogue status rows that point at this download id.
+                for (_, st) in self.cat_status.iter_mut() {
+                    if st.ends_with(&format!("|{id}")) || st == &id {
+                        *st = format!("{state} {pct}%|{id}");
+                    }
                 }
+                self.progress.insert(id.clone(), value.clone());
+                if state == "error" {
+                    let err = value["error"]
+                        .as_str()
+                        .unwrap_or("download failed")
+                        .to_string();
+                    self.log("ERROR", "models", &format!("{id} failed: {err}"));
+                }
+                if state == "done" || state == "error" || state == "cancelled" {
+                    self.log("INFO", "models", &format!("{id} {state}"));
+                    self.refresh_models();
+                }
+            }
+            Msg::CatStarted { cat_id, model_id } => {
+                self.log(
+                    "INFO",
+                    "models",
+                    &format!("{cat_id} -> downloading {model_id}"),
+                );
+                self.cat_status.insert(cat_id, format!("queued|{model_id}"));
+            }
+            Msg::CatFailed { cat_id, error } => {
+                self.log(
+                    "ERROR",
+                    "models",
+                    &format!("{cat_id} download failed: {error}"),
+                );
+                self.cat_status.insert(cat_id, format!("failed: {error}"));
+            }
+            Msg::HfResults(rows) => {
+                self.hf_busy = false;
+                self.log(
+                    "INFO",
+                    "http",
+                    &format!("GET /v1/models/find -> {} repo(s)", rows.len()),
+                );
+                self.hf_results = rows;
             }
             Msg::Toast(text) => self.toast(text),
         }
@@ -577,6 +645,14 @@ impl App {
         }
         self.gen_busy = true;
         self.gen_error = None;
+        self.log(
+            "INFO",
+            "generate",
+            &format!(
+                "POST /v1/images/generations model={} size={} steps={}",
+                self.gen_model, self.gen_size, self.gen_steps
+            ),
+        );
         let api = self.api.clone();
         let tx = self.tx.clone();
         let body = serde_json::json!({
@@ -628,17 +704,19 @@ impl App {
             return;
         }
         let text = self.chat_input.trim().to_string();
-        self.chat_log.push((true, text.clone()));
+        self.chat_log.push((true, text));
         self.chat_input.clear();
         self.chat_busy = true;
         self.chat_error = None;
+        self.log(
+            "INFO",
+            "chat",
+            &format!("POST /v1/chat/completions model={}", self.chat_model),
+        );
         let api = self.api.clone();
         let tx = self.tx.clone();
         let mut messages: Vec<Value> = Vec::new();
         for (is_user, text) in &self.chat_log {
-            if text.starts_with("Error: ") && !*is_user {
-                continue;
-            }
             messages.push(serde_json::json!({
                 "role": if *is_user { "user" } else { "assistant" },
                 "content": text,
@@ -681,6 +759,16 @@ impl App {
         self.tr_busy = true;
         self.tr_error = None;
         self.tr_result.clear();
+        self.log(
+            "INFO",
+            "transcribe",
+            &format!(
+                "POST /v1/audio/transcriptions model={} lang={} file={}",
+                self.tr_model,
+                self.tr_lang,
+                file.file_name().and_then(|n| n.to_str()).unwrap_or("")
+            ),
+        );
         let api = self.api.clone();
         let tx = self.tx.clone();
         let model = self.tr_model.clone();
@@ -728,6 +816,11 @@ impl App {
         let out_h = (h * self.up_scale).clamp(256, 1024);
         self.up_busy = true;
         self.up_error = None;
+        self.log(
+            "INFO",
+            "upscale",
+            &format!("POST /v1/images/upscale {}x{} → {}x{}", w, h, out_w, out_h),
+        );
         let api = self.api.clone();
         let tx = self.tx.clone();
         let body = serde_json::json!({
@@ -784,6 +877,7 @@ impl App {
         let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
         self.cap_busy = true;
         self.cap_error = None;
+        self.log("INFO", "caption", "POST /v1/images/caption");
         let api = self.api.clone();
         let tx = self.tx.clone();
         let body = serde_json::json!({
@@ -836,6 +930,15 @@ impl App {
         }
         self.edit_busy = true;
         self.edit_error = None;
+        self.log(
+            "INFO",
+            "edit",
+            if inpaint {
+                "POST /v1/images/inpaint"
+            } else {
+                "POST /v1/images/edits"
+            },
+        );
         let api = self.api.clone();
         let tx = self.tx.clone();
         let body = serde_json::json!({
@@ -907,15 +1010,27 @@ impl App {
         let tx = self.tx.clone();
         let rt = self.rt.clone();
         self.add_repo.clear();
+        self.log(
+            "INFO",
+            "models",
+            &format!(
+                "POST /v1/models/add {}",
+                serde_json::to_string(&body).unwrap_or_default()
+            ),
+        );
         rt.spawn(async move {
             match api.post_json("/v1/models/add", &body).await {
                 Ok(v) => {
                     let id = v["id"].as_str().unwrap_or("").to_string();
+                    let state = v["state"].as_str().unwrap_or("");
                     let _ = tx.send(Msg::Toast(format!("Added {id}; starting download")));
-                    // Start the download (repo flow may already have started it).
-                    let _ = api
-                        .post_json("/v1/models/install", &serde_json::json!({"id": id}))
-                        .await;
+                    // The repo flow starts the download inside /add; only the
+                    // URL flow needs a separate /install call.
+                    if state != "queued" && state != "downloading" {
+                        let _ = api
+                            .post_json("/v1/models/install", &serde_json::json!({"id": id}))
+                            .await;
+                    }
                     poll_progress(api, tx, id).await;
                 }
                 Err(e) => {
@@ -926,12 +1041,101 @@ impl App {
         self.refresh_models();
     }
 
+    /// Search Hugging Face through the server's /v1/models/find proxy.
+    pub fn search_hf(&mut self) {
+        let q = self.hf_query.trim().to_string();
+        if q.is_empty() {
+            return;
+        }
+        self.hf_busy = true;
+        self.log("INFO", "models", &format!("GET /v1/models/find?q={q}"));
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api
+                .get_json(&format!("/v1/models/find?q={}&limit=12", urlenc(&q)))
+                .await
+            {
+                Ok(v) => {
+                    let rows = v["models"].as_array().cloned().unwrap_or_default();
+                    let _ = tx.send(Msg::HfResults(rows));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::Toast(e));
+                }
+            }
+        });
+    }
+
+    /// Download a catalogue entry through /v1/models/add (HF repo derived from
+    /// the catalogue's download_url).
+    pub fn download_catalogue(&mut self, cat_id: String) {
+        let Some(entry) = self
+            .catalogue
+            .iter()
+            .find(|c| c["id"].as_str() == Some(cat_id.as_str()))
+            .cloned()
+        else {
+            return;
+        };
+        let Some(repo) = hf_repo(&entry) else {
+            self.toast("This catalogue entry has no Hugging Face repo to download; use Source");
+            return;
+        };
+        let kind = cat_kind(entry["category"].as_str().unwrap_or(""));
+        self.cat_status
+            .insert(cat_id.clone(), format!("adding…|{repo}"));
+        self.log(
+            "INFO",
+            "models",
+            &format!("POST /v1/models/add repo={repo} kind={kind}"),
+        );
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let cat_clone = cat_id.clone();
+        self.rt.spawn(async move {
+            match api
+                .post_json(
+                    "/v1/models/add",
+                    &serde_json::json!({"repo_id": repo, "kind": kind}),
+                )
+                .await
+            {
+                Ok(v) => {
+                    let id = v["id"].as_str().unwrap_or("").to_string();
+                    let state = v["state"].as_str().unwrap_or("");
+                    let _ = tx.send(Msg::CatStarted {
+                        cat_id: cat_clone,
+                        model_id: id.clone(),
+                    });
+                    if state != "queued" && state != "downloading" {
+                        let _ = api
+                            .post_json("/v1/models/install", &serde_json::json!({"id": id}))
+                            .await;
+                    }
+                    poll_progress(api, tx, id).await;
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::CatFailed {
+                        cat_id: cat_id.clone(),
+                        error: e,
+                    });
+                }
+            }
+        });
+    }
+
     pub fn model_action(&mut self, id: String, action: &'static str) {
         let api = self.api.clone();
         let tx = self.tx.clone();
         let rt = self.rt.clone();
         match action {
             "install" => {
+                self.log(
+                    "INFO",
+                    "models",
+                    &format!("POST /v1/models/install id={id}"),
+                );
                 rt.spawn(async move {
                     if let Err(e) = api
                         .post_json("/v1/models/install", &serde_json::json!({"id": id}))
@@ -943,6 +1147,11 @@ impl App {
                 });
             }
             "uninstall" => {
+                self.log(
+                    "INFO",
+                    "models",
+                    &format!("POST /v1/models/uninstall id={id}"),
+                );
                 rt.spawn(async move {
                     if let Err(e) = api
                         .post_json("/v1/models/uninstall", &serde_json::json!({"id": id}))
@@ -1055,6 +1264,36 @@ impl App {
     }
 }
 
+/// Derive a Hugging Face `owner/repo` from a catalogue entry's download_url.
+pub fn hf_repo(entry: &Value) -> Option<String> {
+    let url = entry["download_url"].as_str()?.trim();
+    let rest = url
+        .strip_prefix("https://huggingface.co/")
+        .or_else(|| url.strip_prefix("http://huggingface.co/"))?;
+    let mut parts = rest.split('/');
+    let owner = parts.next()?;
+    let repo = parts.next()?;
+    if owner.is_empty() || repo.is_empty() {
+        return None;
+    }
+    Some(format!("{owner}/{repo}"))
+}
+
+/// Map a catalogue category to a server model kind.
+pub fn cat_kind(category: &str) -> &'static str {
+    match category {
+        c if c.starts_with("image") => "image",
+        "transcription" | "text_to_speech" => "audio",
+        "upscaling_restoration" => "upscale",
+        "ocr" | "ocr_document_ai" => "ocr",
+        "colorization" | "face_restoration" | "background_removal" | "segmentation" => {
+            "restoration"
+        }
+        c if c.starts_with("vision_language") => "vlm",
+        _ => "custom",
+    }
+}
+
 pub async fn poll_progress(api: Api, tx: Sender<Msg>, id: String) {
     loop {
         match api.get_json(&format!("/v1/models/progress/{id}")).await {
@@ -1078,6 +1317,18 @@ pub async fn poll_progress(api: Api, tx: Sender<Msg>, id: String) {
     }
 }
 
+fn urlenc(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 pub fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1096,4 +1347,9 @@ pub fn decode_texture(ctx: &egui::Context, name: &str, b64: &str) -> Option<Text
         color,
         egui::TextureOptions::LINEAR,
     ))
+}
+
+#[allow(dead_code)]
+pub fn accent_text(pal: &Palette) -> Color32 {
+    pal.accent
 }
