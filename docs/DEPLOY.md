@@ -178,19 +178,37 @@ Clients then send `Authorization: Bearer change-me`.
 The Android app source is the separate `Lenswright` repository. On this PC the
 toolchain is installed and `assembleDebug` succeeds:
 
-- JDK 17: `D:\AI\tools\jdk17\jdk-17.0.21.1+2`
+- JDK 17: `%USERPROFILE%\.jdks\jdk17\jdk-17.0.21.1+2`
 - Android SDK: `%LOCALAPPDATA%\Android\Sdk` (platform-tools,
-  platforms;android-34, build-tools;34.0.0)
+  platforms;android-34, build-tools;34.0.0, **ndk;27.3.13750724**, cmake;3.22.1)
 - Gradle 8.10.2 through the project's `gradlew`
 
+Install the NDK and CMake once (without them Gradle logs
+`NDK not found -> Kotlin-only build` and the APK ships without
+`libwhisper_jni.so`, so audio fails with "[stub] libwhisper_jni.so is not in
+the APK"):
+
 ```cmd
-set JAVA_HOME=D:\AI\tools\jdk17\jdk-17.0.21.1+2
+sdkmanager "ndk;27.3.13750724" "cmake;3.22.1"
+```
+
+Check `android\local.properties`: `sdk.dir` must point at **this** machine's
+SDK (`C:\\Users\\<you>\\AppData\\Local\\Android\\Sdk`). If it still names another
+user's path, `findNdkDir()` falls back to `null` and native code is skipped
+even when the NDK is installed.
+
+```cmd
+set JAVA_HOME=%USERPROFILE%\.jdks\jdk17\jdk-17.0.21.1+2
 set ANDROID_HOME=%LOCALAPPDATA%\Android\Sdk
 set PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%PATH%
 cd /d D:\AI\LensWright\Lenswright\android
 .\gradlew.bat assembleDebug --no-daemon
 :: output: app\build\outputs\apk\debug\app-debug.apk
 ```
+
+The debug APK includes `libwhisper_jni.so`, `libwhisper.so`, `libggml*.so`,
+`librealesrgan_jni.so`, `libncnn.so`, `libsd.so`, `libllamomni.so`,
+`liblw_native.so` under `lib/arm64-v8a/`.
 
 With the phone attached, install and debug it:
 
@@ -201,7 +219,9 @@ With the phone attached, install and debug it:
 
 The Android app also exposes its own API on the phone (`http://<phone>:8101`,
 see its `contract-compat.md`), so PC and phone can be server or client of the
-same contract.
+same contract. Verified on a vivo V2415: whisper-tiny-q8_0 transcribed
+`jfk.wav` in ~1 s and realesrgan-x4plus-ncnn upscaled 128x128 to 256x256 in
+~1.7 s, both through `/v1/audio/transcriptions` and `/v1/images/upscale`.
 
 ## System requirements
 
