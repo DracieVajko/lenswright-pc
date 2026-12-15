@@ -1,10 +1,31 @@
+//! Model catalogue: one unified list for PC and Android.
+//!
+//! The curated metadata lives in `data/catalogue/` as JSON snapshots
+//! (`pc_catalogue.json`, `android_catalogue.json`), an `additions.json`
+//! overlay and `aliases.json`. This module embeds those files at build time,
+//! merges them by id and exposes the union through `/v1/catalogue/models`, so
+//! the PC server and the Android app describe the same models with the same
+//! ids, sizes, licences and download links.
+//!
+//! Each entry is rated against the current machine with
+//! [`CompatibilityProfile`]: RAM, free disk and the runtime it needs, so a
+//! model shows whether it fits *this* device instead of claiming it always
+//! runs.
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde_json::{json, Value};
 
 use crate::AppState;
 use lw_engine::{discover, ModelFile, ModelKind};
+
+/// Curated catalogue snapshots, merged at runtime.
+const PC_CATALOGUE: &str = include_str!("../../../../data/catalogue/pc_catalogue.json");
+const ANDROID_CATALOGUE: &str = include_str!("../../../../data/catalogue/android_catalogue.json");
+const ADDITIONS: &str = include_str!("../../../../data/catalogue/additions.json");
+const ALIASES: &str = include_str!("../../../../data/catalogue/aliases.json");
 
 #[derive(Clone, Debug, Default)]
 pub struct CompatibilityProfile {
@@ -112,108 +133,368 @@ impl CompatibilityProfile {
     }
 }
 
+/// One record as stored in the catalogue JSON files. Every field except `id`
+/// is optional because the PC and Android snapshots carry different keys.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct RawRecord {
+    id: String,
+    name: Option<String>,
+    category: Option<String>,
+    tier: Option<String>,
+    role: Option<String>,
+    params: Option<String>,
+    download_gb: Option<f64>,
+    download_note: Option<String>,
+    ram_min_gb: Option<f64>,
+    ram_recommended_gb: Option<f64>,
+    vram_min_gb: Option<f64>,
+    vram_recommended_gb: Option<f64>,
+    free_ram_target_gb: Option<f64>,
+    total_ram_class: Option<String>,
+    runtime: Option<String>,
+    license: Option<String>,
+    source: Option<String>,
+    download_url: Option<String>,
+    code_url: Option<String>,
+    compatibility: Option<String>,
+    recommendation: Option<String>,
+    platform: Option<String>,
+    installable: Option<bool>,
+    catalogue_only: Option<bool>,
+    runtime_state: Option<String>,
+    verified: Option<Value>,
+    verified_bool: Option<bool>,
+    verified_date: Option<String>,
+    pc_fit: Option<String>,
+    android_fit: Option<String>,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct CatalogueFile {
+    records: Vec<RawRecord>,
+    updated: Option<String>,
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct AliasFile {
+    aliases: Vec<AliasRecord>,
+}
+
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default)]
+struct AliasRecord {
+    local_id: String,
+    catalogue_id: String,
+    platform: Option<String>,
+    relation: Option<String>,
+}
+
+/// A merged catalogue entry with the fields the API exposes.
 #[derive(Clone, Debug)]
 pub struct CatalogueEntry {
     pub id: String,
     pub name: String,
     pub category: String,
     pub tier: String,
+    pub role: Option<String>,
+    pub params: Option<String>,
     pub size_gb: Option<f64>,
+    pub download_note: Option<String>,
+    pub ram_min_gb: Option<f64>,
+    pub ram_recommended_gb: Option<f64>,
+    pub vram_min_gb: Option<f64>,
+    pub vram_recommended_gb: Option<f64>,
     pub free_ram_target_gb: Option<f64>,
+    pub total_ram_class: Option<String>,
     pub runtime: String,
     pub license: String,
     pub source: String,
+    pub download_url: Option<String>,
+    pub code_url: Option<String>,
+    /// "pc", "android" or both.
+    pub platforms: Vec<String>,
+    pub compatibility_text: Option<String>,
+    pub recommendation: Option<String>,
+    pub runtime_state: Option<String>,
+    pub verified: Option<Value>,
+    pub verified_date: Option<String>,
+    pub pc_fit: Option<String>,
+    pub android_fit: Option<String>,
+    pub installable: bool,
+    pub catalogue_only: bool,
+    /// Installed model folder linked through `aliases.json`.
     pub local_id: Option<String>,
+    pub local_relation: Option<String>,
 }
 
 impl CatalogueEntry {
     pub fn to_json(&self, profile: &CompatibilityProfile) -> Value {
-        let fit = profile.evaluate(self.size_gb, self.free_ram_target_gb, &self.runtime);
+        let fit = profile.evaluate(self.size_gb, self.need_ram_gb(), &self.runtime);
+        let runs_on_pc = self.platforms.iter().any(|p| p == "pc");
+        let runs_on_android = self.platforms.iter().any(|p| p == "android");
         json!({
             "id": self.id,
             "model_id": self.id,
             "name": self.name,
             "category": self.category,
             "tier": self.tier,
+            "role": self.role,
+            "params": self.params,
             "download_gb": self.size_gb,
+            "download_note": self.download_note,
             "free_ram_target_gb": self.free_ram_target_gb,
+            "ram_min_gb": self.ram_min_gb,
+            "ram_recommended_gb": self.ram_recommended_gb,
+            "vram_min_gb": self.vram_min_gb,
+            "vram_recommended_gb": self.vram_recommended_gb,
+            "total_ram_class": self.total_ram_class,
             "runtime": self.runtime,
+            "runtime_state": self.runtime_state,
             "license": self.license,
             "source": self.source,
-            "local_id": self.local_id,
-            "catalogue_only": true,
-            "installable": false,
+            "download_url": self.download_url,
+            "code_url": self.code_url,
+            "platforms": self.platforms,
+            "runs_on_pc": runs_on_pc,
+            "runs_on_android": runs_on_android,
+            "compatibility_note": self.compatibility_text,
+            "recommendation": self.recommendation,
+            "pc_fit": self.pc_fit,
+            "android_fit": self.android_fit,
+            "verified": self.verified,
+            "verified_date": self.verified_date,
+            "installable": self.installable && self.download_url.is_some(),
+            "catalogue_only": self.catalogue_only,
             "installed": false,
+            "local_id": self.local_id,
+            "local_relation": self.local_relation,
+            "runs_on_this_device": fit["status"] == "READY",
             "compatibility": fit,
         })
     }
+
+    /// RAM to plan for: the catalogue's free-RAM target, else the minimum.
+    fn need_ram_gb(&self) -> Option<f64> {
+        self.free_ram_target_gb.or(self.ram_min_gb)
+    }
 }
 
+/// The merged catalogue, loaded once.
+struct Catalogue {
+    entries: Vec<CatalogueEntry>,
+    aliases: Vec<AliasRecord>,
+    updated: Option<String>,
+}
+
+impl Catalogue {
+    fn load() -> Self {
+        let pc: CatalogueFile = serde_json::from_str(PC_CATALOGUE).unwrap_or_default();
+        let android: CatalogueFile = serde_json::from_str(ANDROID_CATALOGUE).unwrap_or_default();
+        let additions: CatalogueFile = serde_json::from_str(ADDITIONS).unwrap_or_default();
+        let aliases: AliasFile = serde_json::from_str(ALIASES).unwrap_or_default();
+
+        let mut by_id: HashMap<String, CatalogueEntry> = HashMap::new();
+        let mut order: Vec<String> = Vec::new();
+
+        // PC first, then Android (fills gaps), then the additions overlay.
+        let sources = [
+            (&pc.records, "pc"),
+            (&android.records, "android"),
+            (&additions.records, "both"),
+        ];
+        for (records, platform) in sources {
+            for record in records {
+                if record.id.trim().is_empty() {
+                    continue;
+                }
+                let platform_tag = record
+                    .platform
+                    .clone()
+                    .filter(|p| !p.trim().is_empty())
+                    .unwrap_or_else(|| platform.to_string());
+                let platforms: Vec<&str> = match platform_tag.as_str() {
+                    "both" | "all" => vec!["pc", "android"],
+                    "android" => vec!["android"],
+                    _ => vec!["pc"],
+                };
+                match by_id.get_mut(&record.id) {
+                    Some(existing) => {
+                        for p in platforms {
+                            if !existing.platforms.iter().any(|x| x == p) {
+                                existing.platforms.push(p.to_string());
+                            }
+                        }
+                        existing.fill_from(record);
+                    }
+                    None => {
+                        order.push(record.id.clone());
+                        by_id.insert(
+                            record.id.clone(),
+                            CatalogueEntry::from_record(record, platforms),
+                        );
+                    }
+                }
+            }
+        }
+
+        let updated = [pc.updated, android.updated, additions.updated]
+            .into_iter()
+            .flatten()
+            .max();
+
+        let mut entries: Vec<CatalogueEntry> = order
+            .into_iter()
+            .filter_map(|id| by_id.remove(&id))
+            .collect();
+        for entry in &mut entries {
+            entry.platforms.sort();
+            entry.platforms.dedup();
+        }
+
+        Self {
+            entries,
+            aliases: aliases.aliases,
+            updated,
+        }
+    }
+}
+
+impl CatalogueEntry {
+    fn from_record(record: &RawRecord, platforms: Vec<&str>) -> Self {
+        Self {
+            id: record.id.clone(),
+            name: record.name.clone().unwrap_or_else(|| record.id.clone()),
+            category: record.category.clone().unwrap_or_else(|| "custom".into()),
+            tier: record.tier.clone().unwrap_or_default(),
+            role: record.role.clone(),
+            params: record.params.clone(),
+            size_gb: record.download_gb,
+            download_note: record.download_note.clone(),
+            ram_min_gb: record.ram_min_gb,
+            ram_recommended_gb: record.ram_recommended_gb,
+            vram_min_gb: record.vram_min_gb,
+            vram_recommended_gb: record.vram_recommended_gb,
+            free_ram_target_gb: record.free_ram_target_gb,
+            total_ram_class: record.total_ram_class.clone(),
+            runtime: record.runtime.clone().unwrap_or_default(),
+            license: record.license.clone().unwrap_or_default(),
+            source: record.source.clone().unwrap_or_default(),
+            download_url: record.download_url.clone(),
+            code_url: record.code_url.clone(),
+            platforms: platforms.into_iter().map(str::to_string).collect(),
+            compatibility_text: record.compatibility.clone(),
+            recommendation: record.recommendation.clone(),
+            runtime_state: record.runtime_state.clone(),
+            verified: record
+                .verified
+                .clone()
+                .or_else(|| record.verified_bool.map(Value::Bool)),
+            verified_date: record.verified_date.clone(),
+            pc_fit: record.pc_fit.clone(),
+            android_fit: record.android_fit.clone(),
+            installable: record.installable.unwrap_or(record.download_url.is_some()),
+            catalogue_only: record
+                .catalogue_only
+                .unwrap_or(record.download_url.is_none()),
+            local_id: None,
+            local_relation: None,
+        }
+    }
+
+    /// Fill missing fields from a later snapshot/overlay record.
+    fn fill_from(&mut self, record: &RawRecord) {
+        macro_rules! fill {
+            ($($field:ident),* $(,)?) => {$(
+                if self.$field.is_none() { self.$field = record.$field.clone(); }
+            )*};
+        }
+        fill!(
+            role,
+            params,
+            download_note,
+            ram_min_gb,
+            ram_recommended_gb,
+            vram_min_gb,
+            vram_recommended_gb,
+            free_ram_target_gb,
+            total_ram_class,
+            download_url,
+            code_url,
+            recommendation,
+            runtime_state,
+            verified,
+            verified_date,
+            pc_fit,
+            android_fit,
+        );
+        if self.size_gb.is_none() {
+            self.size_gb = record.download_gb;
+        }
+        if self.compatibility_text.is_none() {
+            self.compatibility_text = record.compatibility.clone();
+        }
+        if let Some(runtime) = &record.runtime {
+            if self.runtime.is_empty() {
+                self.runtime = runtime.clone();
+            }
+        }
+        if let Some(license) = &record.license {
+            if self.license.is_empty() {
+                self.license = license.clone();
+            }
+        }
+        if let Some(source) = &record.source {
+            if self.source.is_empty() {
+                self.source = source.clone();
+            }
+        }
+        if let Some(installable) = record.installable {
+            self.installable = installable;
+        }
+        if let Some(catalogue_only) = record.catalogue_only {
+            self.catalogue_only = catalogue_only;
+        }
+    }
+}
+
+fn catalogue() -> &'static Catalogue {
+    static CATALOGUE: OnceLock<Catalogue> = OnceLock::new();
+    CATALOGUE.get_or_init(Catalogue::load)
+}
+
+/// The unified catalogue, linked to whatever is installed under the models
+/// root through `aliases.json`.
 pub fn builtin(installed: &[ModelFile]) -> Vec<CatalogueEntry> {
-    let ids: HashMap<&str, &ModelFile> = installed.iter().map(|m| (m.id.as_str(), m)).collect();
-    let link = |id: &str| ids.get(id).map(|m| m.id.clone());
-    vec![
-        CatalogueEntry {
-            id: "sd15-mobile".into(),
-            name: "Stable Diffusion 1.5 (mobile)".into(),
-            category: "image_generation".into(),
-            tier: "A".into(),
-            size_gb: Some(2.0),
-            free_ram_target_gb: Some(4.0),
-            runtime: "stable-diffusion.cpp".into(),
-            license: "CreativeML OpenRAIL-M".into(),
-            source: "OpenBMB snapshot".into(),
-            local_id: link("lcm-sd15-onnx"),
-        },
-        CatalogueEntry {
-            id: "sdxl-mobile".into(),
-            name: "SDXL (mobile experimental)".into(),
-            category: "image_generation".into(),
-            tier: "C".into(),
-            size_gb: Some(6.9),
-            free_ram_target_gb: Some(10.0),
-            runtime: "stable-diffusion.cpp".into(),
-            license: "CreativeML OpenRAIL-M".into(),
-            source: "OpenBMB snapshot".into(),
-            local_id: link("minicpm-v47-35b-les"),
-        },
-        CatalogueEntry {
-            id: "minicpm-v47-35b-a3b".into(),
-            name: "MiniCPM-V 4.7 35B-A3B (LES)".into(),
-            category: "vision_language".into(),
-            tier: "A".into(),
-            size_gb: Some(16.6),
-            free_ram_target_gb: Some(12.0),
-            runtime: "llama.cpp-omni".into(),
-            license: "Apache-2.0".into(),
-            source: "LComni/LCO-MiniCPM-V-4.7-35B-A3B-gguf".into(),
-            local_id: link("minicpm-v47-35b-les"),
-        },
-        CatalogueEntry {
-            id: "qwen4-35b-a3b".into(),
-            name: "Qwen4-35B-A3B NVFP4 (research)".into(),
-            category: "vision_language".into(),
-            tier: "C".into(),
-            size_gb: Some(46.9),
-            free_ram_target_gb: Some(12.0),
-            runtime: "llama.cpp-omni".into(),
-            license: "Apache-2.0".into(),
-            source: "RadixArk/Qwen4-35B-A3B-NVFP4".into(),
-            local_id: None,
-        },
-        CatalogueEntry {
-            id: "qwythos-9b-1m".into(),
-            name: "Qwythos-9B 1M (research)".into(),
-            category: "vision_language".into(),
-            tier: "B".into(),
-            size_gb: Some(5.5),
-            free_ram_target_gb: Some(8.0),
-            runtime: "llama.cpp-omni".into(),
-            license: "Apache-2.0".into(),
-            source: "empero-ai/Qwythos-9B-Claude-Mythos-5-1M".into(),
-            local_id: None,
-        },
-    ]
+    let cat = catalogue();
+    let installed_groups: HashSet<String> = installed
+        .iter()
+        .filter_map(|m| m.id.split('/').next().map(str::to_string))
+        .chain(installed.iter().map(|m| m.id.clone()))
+        .collect();
+
+    cat.entries
+        .iter()
+        .map(|entry| {
+            let mut entry = entry.clone();
+            if let Some(alias) = cat
+                .aliases
+                .iter()
+                .find(|a| a.catalogue_id == entry.id && installed_groups.contains(&a.local_id))
+            {
+                entry.local_id = Some(alias.local_id.clone());
+                entry.local_relation = alias.relation.clone();
+            }
+            entry
+        })
+        .collect()
+}
+
+/// Look up one entry by id.
+pub fn find(id: &str) -> Option<CatalogueEntry> {
+    catalogue().entries.iter().find(|e| e.id == id).cloned()
 }
 
 pub fn device_profile(profile: &CompatibilityProfile) -> Value {
@@ -233,11 +514,18 @@ pub fn catalogue_json(state: &AppState, profile: &CompatibilityProfile) -> Value
         .iter()
         .map(|e| e.to_json(profile))
         .collect();
+    let mut categories: Vec<String> = builtin(&[]).iter().map(|e| e.category.clone()).collect();
+    categories.sort();
+    categories.dedup();
+    let updated = catalogue().updated.clone();
     json!({
         "object": "list",
         "data": entries,
-        "categories": ["image_generation", "vision_language"],
-        "snapshot_date": "2026-12-09",
+        "count": entries.len(),
+        "categories": categories,
+        "platforms": ["pc", "android"],
+        "snapshot_date": updated,
+        "source": "data/catalogue (pc + android + additions, aliases)",
     })
 }
 
@@ -338,19 +626,79 @@ mod tests {
     }
 
     #[test]
-    fn catalogue_links_to_installed_models() {
+    fn catalogue_merges_pc_android_and_additions() {
+        let entries = builtin(&[]);
+        // 31 PC + 19 Android + 20 additions, merged by id.
+        assert!(entries.len() >= 60, "got {}", entries.len());
+        // No duplicate ids after the merge.
+        let ids: HashSet<&str> = entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids.len(), entries.len());
+
+        let sd15 = entries.iter().find(|e| e.id == "sd15-mobile").unwrap();
+        assert!(sd15.platforms.contains(&"android".to_string()));
+
+        let flux = entries.iter().find(|e| e.id == "flux2-klein-4b").unwrap();
+        assert!(flux.platforms.contains(&"pc".to_string()));
+
+        let liquid = entries
+            .iter()
+            .find(|e| e.id == "liquid-fusion-vl-2b")
+            .unwrap();
+        assert_eq!(
+            liquid.platforms,
+            vec!["android".to_string(), "pc".to_string()]
+        );
+    }
+
+    #[test]
+    fn entries_carry_download_and_fit_fields() {
+        let value = catalogue_json_for_test();
+        let data = value["data"].as_array().unwrap();
+        let with_url = data
+            .iter()
+            .filter(|e| e["download_url"].as_str().is_some())
+            .count();
+        assert!(
+            with_url >= 10,
+            "only {with_url} entries have a download URL"
+        );
+        for entry in data {
+            assert!(entry["id"].as_str().is_some());
+            assert!(entry["name"].as_str().is_some());
+            assert!(entry["compatibility"]["status"].as_str().is_some());
+            assert!(entry["platforms"].as_array().unwrap().len() >= 1);
+        }
+        let categories = value["categories"].as_array().unwrap();
+        assert!(categories.len() >= 3);
+    }
+
+    fn catalogue_json_for_test() -> Value {
+        let dir = std::env::temp_dir().join("lw-catalogue-empty-models");
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = AppState::new(&dir);
+        let value = catalogue_json(&state, &profile());
+        let _ = std::fs::remove_dir_all(&dir);
+        value
+    }
+
+    #[test]
+    fn aliases_link_installed_models() {
         let installed = vec![ModelFile {
-            id: "lcm-sd15-onnx".into(),
+            id: "DreamShaper_8/model.safetensors".into(),
             path: PathBuf::from("x"),
             kind: ModelKind::Diffusion,
             size_bytes: 100,
         }];
         let entries = builtin(&installed);
-        let sd15 = entries.iter().find(|e| e.id == "sd15-mobile").unwrap();
-        assert_eq!(sd15.local_id.as_deref(), Some("lcm-sd15-onnx"));
-        let research = entries.iter().find(|e| e.id == "qwen4-35b-a3b").unwrap();
-        assert!(research.local_id.is_none());
-        assert_eq!(research.size_gb, Some(46.9));
+        let sd15 = entries.iter().find(|e| e.id == "sd15").unwrap();
+        assert_eq!(sd15.local_id.as_deref(), Some("DreamShaper_8"));
+        assert_eq!(sd15.local_relation.as_deref(), Some("finetune"));
+    }
+
+    #[test]
+    fn find_returns_known_ids() {
+        assert!(find("sd15-mobile").is_some());
+        assert!(find("does-not-exist").is_none());
     }
 
     #[test]
@@ -383,6 +731,7 @@ mod tests {
         assert!(find_path(&dir, "../secret").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
+
     #[test]
     fn verbatim_windows_paths_keep_their_drive() {
         let verbatim = std::path::PathBuf::from(r"\\?\E:\models\x.gguf");

@@ -1,5 +1,10 @@
 # Installation matrix
 
+> Current PC product: the Rust server and native app (`lw-native`). Install it
+> from [`../README.md`](../README.md); deployment (Windows service, systemd,
+> launchd) is in [`DEPLOY.md`](DEPLOY.md). The matrix below records the
+> legacy Python backends and their evidence level.
+
 This matrix records **candidate** backends and the evidence level. A cell marked
 `documented` means the vendor/runtime documents the path; it does **not** mean
 Lenswright has initialized or validated it. Only `VALIDATED` evidence from this
