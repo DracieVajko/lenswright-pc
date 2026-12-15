@@ -10,8 +10,33 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Less disk and time on CI runners (the Windows runner runs out of space
+  # with incremental artifacts from ~470 dependencies).
+  CARGO_INCREMENTAL: 0
 
 jobs:
+  # Formatting and lints are platform-independent: run them once.
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+      # Core crates only: lw-desktop needs a system WebView (webkit2gtk on Linux).
+      - name: cargo clippy
+        run: cargo clippy -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-cli -p lw-native
+
+  # The same tests and a release build on every supported OS.
   test:
     name: test (${{ matrix.os }})
     strategy:
@@ -23,27 +48,13 @@ jobs:
       run:
         working-directory: rust
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-
-      # Core crates only: lw-desktop needs a system WebView (webkit2gtk on Linux)
-      # and is not part of the headless server or the native app.
-      - name: cargo fmt --check
-        run: cargo fmt --all -- --check
-
-      - name: cargo clippy
-        run: cargo clippy -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-cli -p lw-native
-
       - name: cargo test
         run: cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native
-
       - name: cargo build (release)
         run: cargo build --release -p lw-server -p lw-cli -p lw-native
 
@@ -54,12 +65,14 @@ jobs:
       run:
         working-directory: rust
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
       - name: install cargo-audit
         run: cargo install cargo-audit --locked
+      # These two are "unmaintained" advisories for transitive crates,
+      # not vulnerabilities (see cargo audit output in the README).
       - name: cargo audit
         run: cargo audit --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0192
