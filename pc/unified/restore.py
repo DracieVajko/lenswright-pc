@@ -7,6 +7,7 @@ understands the full image context and can perform targeted restoration.
 
 Model: timbrooks/instruct-pix2pix (~5.8 GB, SD 1.5 based, MIT license)
 """
+
 import base64
 import io
 import logging
@@ -14,6 +15,7 @@ import time
 from pathlib import Path
 
 from PIL import Image
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +71,8 @@ def release() -> bool:
         import torch
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "release", exc)
     return had
 
 

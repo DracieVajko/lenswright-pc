@@ -7,6 +7,8 @@ import logging
 import threading
 from pathlib import Path
 
+from unified.audio_codec import encode_audio, wav_bytes
+
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent.parent
@@ -67,21 +69,11 @@ def synthesize(text: str, voice: str = "Jasper", speed: float = 1.0):
     return list(audio), 24000
 
 
-def synthesize_bytes(text: str, voice: str = "Jasper",
-                     speed: float = 1.0) -> bytes:
-    """Return 16-bit mono WAV bytes. KittenTTS always emits WAV."""
+def synthesize_bytes(text: str, voice: str = "Jasper", speed: float = 1.0,
+                     fmt: str = "wav") -> tuple[bytes, str]:
+    """Return (audio_bytes, content_type), same contract as tts_engine."""
     samples, sr = synthesize(text, voice, speed)
-    import array, io, wave
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        pcm = array.array("h")
-        for s in samples:
-            pcm.append(int(max(-1.0, min(1.0, s)) * 32767))
-        w.writeframes(pcm.tobytes())
-    return buf.getvalue()
+    return encode_audio(wav_bytes(samples, sr), fmt)
 
 
 def release() -> bool:

@@ -12,54 +12,25 @@ model" case without refusing loads that would have fit.
 from __future__ import annotations
 
 import logging
+import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+GIB = 1024 ** 3
 
 # Files a checkpoint loader actually materialises.
 WEIGHT_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".gguf", ".ckpt")
 
 
-def free_ram_gb() -> float | None:
-    """Free physical memory in GB, or None when it cannot be measured."""
-    try:
-        import ctypes
-
-        class _MemStatus(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong),
-                        ("dwMemoryLoad", ctypes.c_ulong),
-                        ("ullTotalPhys", ctypes.c_ulonglong),
-                        ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong),
-                        ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong),
-                        ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-        st = _MemStatus()
-        st.dwLength = ctypes.sizeof(_MemStatus)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
-            return st.ullAvailPhys / (1024 ** 3)
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
-    try:
-        with open("/proc/meminfo") as f:
-            for line in f:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) / (1024 ** 2)
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
-    return None
-
-
-def total_ram_gb() -> float | None:
-    """Installed RAM in GB, or None when it cannot be measured."""
-    free = free_ram_gb()
-    if free is None:
+def _windows_memory_bytes() -> tuple[int, int] | None:
+    """(total, available) physical memory in bytes on Windows, else None."""
+    if not sys.platform.startswith("win"):
         return None
     try:
         import ctypes
 
-        class _MemStatus(ctypes.Structure):
+        class MEMORYSTATUSEX(ctypes.Structure):
             _fields_ = [("dwLength", ctypes.c_ulong),
                         ("dwMemoryLoad", ctypes.c_ulong),
                         ("ullTotalPhys", ctypes.c_ulonglong),
@@ -69,20 +40,71 @@ def total_ram_gb() -> float | None:
                         ("ullTotalVirtual", ctypes.c_ulonglong),
                         ("ullAvailVirtual", ctypes.c_ulonglong),
                         ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-        st = _MemStatus()
-        st.dwLength = ctypes.sizeof(_MemStatus)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
-            return st.ullTotalPhys / (1024 ** 3)
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+        status = MEMORYSTATUSEX()
+        status.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return int(status.ullTotalPhys), int(status.ullAvailPhys)
+        logger.debug("GlobalMemoryStatusEx returned 0")
+    except Exception as e:
+        logger.debug("Windows memory probe failed: %s", e)
+    return None
+
+
+def _meminfo_bytes() -> dict[str, int]:
     try:
+        values: dict[str, int] = {}
         with open("/proc/meminfo") as f:
             for line in f:
-                if line.startswith("MemTotal:"):
-                    return int(line.split()[1]) / (1024 ** 2)
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
-    return None
+                key, _, rest = line.partition(":")
+                parts = rest.strip().split()
+                if parts and parts[0].isdigit():
+                    values[key] = int(parts[0]) * 1024
+        return values
+    except OSError as e:
+        logger.debug("cannot read /proc/meminfo: %s", e)
+        return {}
+
+
+def _darwin_total_bytes() -> int | None:
+    try:
+        import subprocess
+        out = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True,
+                             text=True, timeout=4, check=False).stdout.strip()
+        return int(out) if out else None
+    except Exception as e:
+        logger.debug("sysctl hw.memsize failed: %s", e)
+        return None
+
+
+def system_memory_gb() -> tuple[float | None, float | None]:
+    """(total, available) physical memory in GB, ``(None, None)`` when unknown.
+
+    One probe for the whole codebase: Windows uses GlobalMemoryStatusEx,
+    Linux reads /proc/meminfo, macOS asks sysctl for the installed size.
+    """
+    mem = _windows_memory_bytes()
+    if mem is not None:
+        return mem[0] / GIB, mem[1] / GIB
+    meminfo = _meminfo_bytes()
+    if meminfo:
+        total = meminfo.get("MemTotal")
+        avail = meminfo.get("MemAvailable")
+        return (total / GIB if total else None,
+                avail / GIB if avail else None)
+    if sys.platform == "darwin":
+        total = _darwin_total_bytes()
+        return (total / GIB if total else None), None
+    return None, None
+
+
+def free_ram_gb() -> float | None:
+    """Free physical memory in GB, or None when it cannot be measured."""
+    return system_memory_gb()[1]
+
+
+def total_ram_gb() -> float | None:
+    """Installed RAM in GB, or None when it cannot be measured."""
+    return system_memory_gb()[0]
 
 
 def checkpoint_gb(path) -> float:

@@ -4,6 +4,7 @@ Used by /v1/documents/extract. PDF text extraction uses pdfminer when the PDF
 has a text layer; scanned (image-only) PDFs fall back to rendering each page
 with pypdfium2 and running the installed OCR engine on it.
 """
+
 import logging
 logger = logging.getLogger(__name__)
 import os
@@ -11,6 +12,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from unified.error_log import suppressed
 
 HERE = Path(__file__).resolve().parent.parent
 
@@ -119,13 +121,13 @@ def _extract_pdf(path: Path, password: str = "", language: str = "auto"):
             if ocr_parts:
                 text = "\n\n".join(ocr_parts)
                 method = "ocr"
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "_extract_pdf", exc)
     try:
         if pdf is not None:
             pdf.close()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_extract_pdf", exc)
     return text, method, page_count
 
 
@@ -165,5 +167,5 @@ def extract_bytes(data: bytes, filename: str, password: str = "",
             time.sleep(0.5)
             try:
                 tmp.unlink(missing_ok=True)
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "extract_bytes", exc)

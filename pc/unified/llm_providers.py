@@ -23,12 +23,14 @@ Default prompts per operation (overridable via env vars LENSWRIGHT_PROMPT_<OPERA
                   decisions, action items, and open questions.
 """
 
+
 import logging
 import os
 
 import httpx
 
 from unified.llm_monitor import acquire, loaded_models, release_model
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -221,8 +223,8 @@ def process_with_external_llm(
         if acquired and not before_loaded:
             try:
                 release_model(model)
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "process_with_external_llm", exc)
 
 
 def _build_raw_payload(provider: str, model: str, prompt: str,

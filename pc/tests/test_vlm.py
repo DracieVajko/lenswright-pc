@@ -70,3 +70,28 @@ def test_chat_completions_vision_no_model_503(monkeypatch):
     assert r.status_code == 503, r.text[:200]
     body = r.json()
     assert body["error"] == "will not load"
+
+
+def test_caption_artifact_stores_returned_text(monkeypatch, tmp_path):
+    # The endpoint reads the VLM result key; a stored artifact must contain the
+    # caption text, not an empty file from a mismatched field name.
+    monkeypatch.delenv("UNIFIED_NO_ENGINE", raising=False)
+    import unified_server as us
+    from unified import media_routes as mr
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(us, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(us._manager, "ensure", lambda *a, **k: None)
+    from dataclasses import replace
+    monkeypatch.setattr(mr, "_ctx", replace(mr._ctx, release_sd=lambda: None))
+    monkeypatch.setattr(
+        mr, "caption_image_b64",
+        lambda *a, **k: {"text": "A red dot on white.", "elapsed": 0.0, "engine": "test"})
+
+    r = TestClient(us.app).post("/v1/images/caption", json={"image": _red_dot_b64()})
+    assert r.status_code == 200, r.text[:200]
+    body = r.json()
+    assert body["text"] == "A red dot on white."
+    assert body["outputs"], "caption must leave an artifact behind"
+    saved = tmp_path / "text" / body["outputs"][0]["name"]
+    assert saved.read_text(encoding="utf-8") == "A red dot on white."

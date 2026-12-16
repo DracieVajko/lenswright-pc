@@ -283,12 +283,20 @@ def convert_audio(
     return output_path, info
 
 
+AUDIO_EXTRACT_FORMATS = ("wav", "mp3", "aac", "m4a", "opus", "flac")
+
+
 def extract_audio(
     input_path: Path,
     output_path: Path | None = None,
     audio_format: str = "wav",
 ) -> tuple[Path, dict]:
     """Extract audio from video file."""
+    audio_format = (audio_format or "wav").strip().lower()
+    if audio_format not in AUDIO_EXTRACT_FORMATS:
+        raise ValueError(
+            f"Unknown audio format: {audio_format} "
+            f"(supported: {', '.join(AUDIO_EXTRACT_FORMATS)})")
     if output_path is None:
         output_path = input_path.parent / f"{input_path.stem}_audio.{audio_format}"
 
@@ -320,18 +328,11 @@ def extract_audio(
             "-vn", "-c:a", "libopus", "-b:a", "96k",
             str(output_path)
         ]
-    elif audio_format == "flac":
+    else:  # flac
         cmd = [
             "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
             "-i", str(input_path),
             "-vn", "-c:a", "flac",
-            str(output_path)
-        ]
-    else:
-        cmd = [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(input_path),
-            "-vn", "-c:a", "pcm_s16le",
             str(output_path)
         ]
 

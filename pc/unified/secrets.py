@@ -11,11 +11,13 @@ value is set and its last four characters.
 """
 from __future__ import annotations
 
+
 import json
 import logging
 import os
 import threading
 from pathlib import Path
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -152,8 +154,8 @@ def save(updates: dict) -> dict:
         SETTINGS_PATH.write_text(json.dumps(data, indent=4), encoding="utf-8")
         try:
             os.chmod(SETTINGS_PATH, 0o600)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "save", exc)
     _apply_env(current)
     logger.info("Settings saved (secrets redacted)")
     return public_view()

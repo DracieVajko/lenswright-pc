@@ -16,6 +16,7 @@ or the WebUI catalog.
 """
 from __future__ import annotations
 
+
 import logging
 import os
 import threading
@@ -24,6 +25,7 @@ from pathlib import Path
 
 from unified import ram as _ram
 from unified.ram import free_ram_gb as _free_ram_gb
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 _HERE = Path(__file__).resolve().parent.parent  # pc/
@@ -250,8 +252,8 @@ class OCREngine:
             import torch
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "release", exc)
         return had
 
     def _prompt(self, task: str, language: str) -> str:
@@ -380,8 +382,8 @@ class OCREngine:
             try:
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "_run_once", exc)
             return text.strip()
 
         try:

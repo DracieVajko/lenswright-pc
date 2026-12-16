@@ -6,7 +6,7 @@ commands are fixed, read-only probes with a short timeout.
 """
 from __future__ import annotations
 
-import ctypes
+
 import json
 import logging
 import os
@@ -17,6 +17,9 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from unified.ram import system_memory_gb
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -42,63 +45,16 @@ def _platform_name() -> str:
     return "linux"
 
 
-def _windows_memory() -> tuple[int | None, int | None]:
-    class MEMORYSTATUSEX(ctypes.Structure):
-        _fields_ = [
-            ("dwLength", ctypes.c_ulong),
-            ("dwMemoryLoad", ctypes.c_ulong),
-            ("ullTotalPhys", ctypes.c_ulonglong),
-            ("ullAvailPhys", ctypes.c_ulonglong),
-            ("ullTotalPageFile", ctypes.c_ulonglong),
-            ("ullAvailPageFile", ctypes.c_ulonglong),
-            ("ullTotalVirtual", ctypes.c_ulonglong),
-            ("ullAvailVirtual", ctypes.c_ulonglong),
-            ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-        ]
-
-    status = MEMORYSTATUSEX()
-    status.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-    try:
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return int(status.ullTotalPhys), int(status.ullAvailPhys)
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
-    return None, None
-
-
-def _unix_memory() -> tuple[int | None, int | None]:
-    meminfo = Path("/proc/meminfo")
-    if meminfo.is_file():
-        values: dict[str, int] = {}
-        try:
-            for line in meminfo.read_text(encoding="utf-8", errors="replace").splitlines():
-                key, _, rest = line.partition(":")
-                parts = rest.strip().split()
-                if parts and parts[0].isdigit():
-                    values[key] = int(parts[0]) * 1024
-            return values.get("MemTotal"), values.get("MemAvailable")
-        except Exception:
-            return None, None
-    if sys.platform == "darwin":
-        total = _run(["sysctl", "-n", "hw.memsize"])
-        try:
-            return int(total), None
-        except Exception:
-            return None, None
-    try:
-        page = os.sysconf("SC_PAGE_SIZE")
-        total = os.sysconf("SC_PHYS_PAGES") * page
-        avail = os.sysconf("SC_AVPHYS_PAGES") * page
-        return int(total), int(avail)
-    except Exception:
-        return None, None
+def _system_memory() -> tuple[int | None, int | None]:
+    """(total, available) physical memory in bytes, from the shared probe."""
+    total_gb, avail_gb = system_memory_gb()
+    gib = 1024 ** 3
+    return (int(total_gb * gib) if total_gb else None,
+            int(avail_gb * gib) if avail_gb else None)
 
 
 def memory_profile() -> dict[str, Any]:
-    if sys.platform.startswith("win"):
-        total, available = _windows_memory()
-    else:
-        total, available = _unix_memory()
+    total, available = _system_memory()
     return {
         "total_gb": round(total / 1e9, 1) if total else None,
         "available_gb": round(available / 1e9, 1) if available else None,
@@ -114,8 +70,8 @@ def _cpu_flags() -> list[str]:
                     encoding="utf-8", errors="replace").splitlines():
                 if line.lower().startswith("flags"):
                     return line.split(":", 1)[1].split()
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "_cpu_flags", exc)
     if sys.platform == "darwin":
         raw = _run(["sysctl", "-n", "machdep.cpu.features"])
         if raw:
@@ -235,8 +191,8 @@ def accelerator_profile() -> dict[str, Any]:
     try:
         import onnxruntime  # noqa: F401
         onnx_providers = list(onnxruntime.get_available_providers())
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "accelerator_profile", exc)
     return {
         "cuda_driver": bool(shutil.which("nvidia-smi")),
         "vulkan_loader": bool(shutil.which("vulkaninfo")

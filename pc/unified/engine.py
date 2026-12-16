@@ -48,8 +48,8 @@ def _is_engine_ready() -> bool:
     if not _inited or not _have_torch():
         return False
     try:
-        import diffusion_server as ds
-        return getattr(ds, "_pipe", None) is not None or bool(getattr(ds, "_REGISTRY", {}))
+        from unified import diffusion_engine
+        return diffusion_engine.is_ready()
     except Exception:
         return False
 
@@ -68,16 +68,10 @@ def try_real_inpaint(image_b64, mask_b64, prompt, model_id,
         if force_engine:
             raise RuntimeError("diffusion engine not initialized")
         return None
-    import uuid
-
-    import diffusion_server as ds
-    ds.ensure_model_loaded(model_id)
-    req = ds.InpaintRequest(
-        image=image_b64, mask=mask_b64, prompt=prompt or "",
-        strength=float(strength or 0.75), steps=int(steps or 0),
-        model=model_id or "", request_id=f"unified-{uuid.uuid4().hex[:8]}",
-    )
-    out = ds._inpaint_locked(req)
+    from unified import diffusion_engine
+    out = diffusion_engine.inpaint(
+        model_id, image_b64, mask_b64, prompt or "",
+        strength=strength, steps=steps)
     if isinstance(out, dict) and out.get("image"):
         return out["image"]
     return None

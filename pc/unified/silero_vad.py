@@ -7,9 +7,11 @@ saves time and improves transcript quality.
 Model: silero-vad/v5.onnx (ONNX Runtime compatible)
 """
 
+
 import logging
 import os
 from pathlib import Path
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -166,7 +168,7 @@ def transcribe_with_vad(
             try:
                 os.remove(tmp_path)
                 os.rmdir(tmp_dir)
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "transcribe_with_vad", exc)
 
     return " ".join(all_text_parts), detected or language or "unknown", speech_segments

@@ -41,8 +41,8 @@ def _disk_reason() -> str | None:
         free = shutil.disk_usage(target).free
         if free < 2 * 1024 ** 3:
             return f"Less than 2 GB free on {target.drive or target}; downloads may fail."
-    except OSError:
-        logger.debug("ignored exception", exc_info=True)
+    except OSError as exc:
+        logger.debug("disk space check failed: %s", exc)
     return None
 
 

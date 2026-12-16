@@ -8,6 +8,7 @@ Available models:
 - ddcolor-full: convnext-l, ~435 MB, photorealistic
 - ddcolor-artistic: ~980 MB, more artistic chroma
 """
+
 import base64
 import io
 import logging
@@ -16,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from unified.error_log import suppressed
 
 try:
     import cv2
@@ -75,8 +77,8 @@ def _ensure_nvidia_dlls():
     try:
         from unified.onnx_env import register_nvidia_dlls
         register_nvidia_dlls()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_ensure_nvidia_dlls", exc)
 
 
 def _get_session(model_id: str = _DEFAULT_MODEL):

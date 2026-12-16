@@ -38,8 +38,8 @@ def detect_gpu_vendor() -> str:
             name = r.stdout.strip().lower()
             if "nvidia" in name or "geforce" in name or "rtx" in name or "quadro" in name:
                 return "nvidia"
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        logger.debug("ignored exception", exc_info=True)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        logger.debug("nvidia-smi probe failed: %s", exc)
 
     # Check via WMIC (Windows)
     try:
@@ -55,8 +55,8 @@ def detect_gpu_vendor() -> str:
                 return "amd"
             if "intel" in names or "iris" in names or "arc" in names:
                 return "intel"
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        logger.debug("ignored exception", exc_info=True)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        logger.debug("wmic GPU probe failed: %s", exc)
 
     # Check via lspci (Linux)
     try:
@@ -69,8 +69,8 @@ def detect_gpu_vendor() -> str:
                 return "amd"
             if "intel" in out:
                 return "intel"
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        logger.debug("ignored exception", exc_info=True)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        logger.debug("lspci GPU probe failed: %s", exc)
 
     return "unknown"
 
@@ -123,8 +123,8 @@ def has_ffmpeg_filter(filter_name: str, ffmpeg_path: str = "ffmpeg") -> bool:
                     capture_output=True, text=True, timeout=10)
                 if filter_name in r.stdout:
                     return True
-            except (FileNotFoundError, subprocess.TimeoutExpired):
-                logger.debug("ignored exception", exc_info=True)
+            except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+                logger.debug("nvidia filter probe failed: %s", exc)
     try:
         r = subprocess.run(
             [ffmpeg_path, "-filters"],
