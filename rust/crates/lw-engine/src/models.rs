@@ -62,6 +62,30 @@ pub fn classify(path: &Path) -> ModelKind {
     {
         return ModelKind::Les;
     }
+    // OCR / VLM / speech checkpoints share the gguf/safetensors extension with
+    // diffusion models; they must not be offered as image generation models.
+    const NOT_DIFFUSION: &[&str] = &[
+        "docling",
+        "ocr",
+        "whisper",
+        "ggml-",
+        "smolvlm",
+        "moondream",
+        "llava",
+        "qwen2-vl",
+        "qwen2.5-vl",
+        "qwen3-vl",
+        "gemma-3",
+        "granite-vision",
+        "phi-3-vision",
+        "pixtral",
+        "internvl",
+        "vlm",
+        "granite-speech",
+    ];
+    if NOT_DIFFUSION.iter().any(|needle| whole.contains(needle)) {
+        return ModelKind::Other;
+    }
     match path
         .extension()
         .and_then(|e| e.to_str())
@@ -261,6 +285,20 @@ mod tests {
         assert_eq!(
             classify(Path::new("models/lcm-dreamshaper/unet/model.onnx")),
             ModelKind::Diffusion
+        );
+        assert_eq!(
+            classify(Path::new(
+                "granite-docling-gguf/granite-docling-258M-BF16.gguf"
+            )),
+            ModelKind::Other
+        );
+        assert_eq!(
+            classify(Path::new("smolvlm-256m/SmolVLM-256M-Instruct-Q8_0.gguf")),
+            ModelKind::Other
+        );
+        assert_eq!(
+            classify(Path::new("ibm-granite/granite-speech-3.3-2b.gguf")),
+            ModelKind::Other
         );
     }
 

@@ -80,6 +80,19 @@ fn fmt_size(bytes: u64) -> String {
     }
 }
 
+/// Human generation time: "37.2 s" under a minute, "1m 24s" above.
+pub fn fmt_elapsed(secs: f64) -> String {
+    if !(secs > 0.0) {
+        return String::new();
+    }
+    if secs < 60.0 {
+        format!("{secs:.1} s")
+    } else {
+        let total = secs.round() as u64;
+        format!("{}m {:02}s", total / 60, total % 60)
+    }
+}
+
 fn image_result_ui(ui: &mut Ui, pal: &Palette, tex: &TextureHandle, info: &str, b64: &str) -> bool {
     let size = tex.size_vec2();
     let avail_w = ui.available_width().min(512.0);
@@ -394,7 +407,7 @@ impl App {
             });
         } else {
             // WebUI uses the sage pill for the Generate CTA.
-            if theme::wide(ui, &pal, "🎨  Generate", BtnKind::GoSage).clicked() {
+            if theme::wide(ui, &pal, "Generate", BtnKind::GoSage).clicked() {
                 self.run_generate();
             }
         }
@@ -610,7 +623,7 @@ impl App {
                 .hint_text("Describe the image in detail."),
         );
         theme::field_label(ui, &pal, "Model");
-        let models = self.models_of_kind(&["les", "vlm"]);
+        let models = self.models_of_kind(&["les", "vlm", "ocr"]);
         let selected = if self.cap_model.is_empty() {
             "(default vision model)".to_string()
         } else {
@@ -764,7 +777,7 @@ impl App {
         );
         ui.add_space(8.0);
 
-        let models = self.models_of_kind(&["les", "vlm", "chat", "llm"]);
+        let models = self.models_of_kind(&["les", "vlm", "ocr", "chat", "llm"]);
         ui.horizontal(|ui| {
             let selected = if self.chat_model.is_empty() {
                 "(no chat model installed)".to_string()
@@ -1285,6 +1298,13 @@ impl App {
             let name = o["name"].as_str().unwrap_or("").to_string();
             let kind = o["kind"].as_str().unwrap_or("").to_string();
             let size = o["size"].as_u64().unwrap_or(0);
+            let elapsed = fmt_elapsed(o["elapsed"].as_f64().unwrap_or(0.0));
+            let prompt = o["prompt"].as_str().unwrap_or("").to_string();
+            let meta_txt = if elapsed.is_empty() {
+                fmt_size(size)
+            } else {
+                format!("{} · {}", fmt_size(size), elapsed)
+            };
             let tex = self.thumbs.get(&path);
             ui.horizontal(|ui| {
                 theme::output_tile(ui, &pal, tex, &kind, 44.0);
@@ -1296,7 +1316,10 @@ impl App {
                             .family(egui::FontFamily::Monospace)
                             .color(pal.muted),
                     );
-                    ui.label(RichText::new(name).size(13.0).color(pal.text));
+                    let label = ui.label(RichText::new(name).size(13.0).color(pal.text));
+                    if !prompt.is_empty() {
+                        label.on_hover_text(&prompt);
+                    }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if theme::btn(ui, &pal, "Delete", BtnKind::Small).clicked() {
@@ -1305,7 +1328,7 @@ impl App {
                     if theme::btn(ui, &pal, "Open", BtnKind::Small).clicked() {
                         pending.push((path.clone(), "open"));
                     }
-                    theme::hint(ui, &pal, &fmt_size(size));
+                    theme::hint(ui, &pal, &meta_txt);
                 });
             });
             ui.separator();

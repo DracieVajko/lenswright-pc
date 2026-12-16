@@ -81,12 +81,34 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
     let mut models = Vec::new();
     for (id, group) in &groups {
         let entry = custom.iter().find(|c| c["id"].as_str() == Some(id));
-        let file_kind = catalog_kind(group[0]);
+        let has_projector = group.iter().any(|f| {
+            f.id.to_ascii_lowercase().contains("mmproj") || matches!(f.kind, ModelKind::Les)
+        });
+        let file_kind = if has_projector {
+            // A GGUF + mmproj pair runs on llama.cpp-omni (LES): OCR/VLM, never
+            // an image generation model.
+            let lower = group
+                .iter()
+                .map(|f| f.id.to_ascii_lowercase())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if lower.contains("docling") || lower.contains("ocr") || lower.contains("paddle") {
+                "ocr"
+            } else {
+                "vlm"
+            }
+        } else {
+            catalog_kind(group[0])
+        };
         let kind = entry
             .and_then(|e| e["kind"].as_str())
             .filter(|k| !k.is_empty())
             .unwrap_or(file_kind);
-        let engine = engine_for(kind);
+        let engine = if has_projector {
+            "llama.cpp-omni"
+        } else {
+            engine_for(kind)
+        };
         let bytes: u64 = group.iter().map(|f| f.size_bytes).sum();
         let size_gb = bytes as f64 / 1_000_000_000.0;
         // Weights plus a fixed runtime overhead, not a blanket constant: a
@@ -211,6 +233,10 @@ mod tests {
         )
         .unwrap();
         std::fs::write(root.join("ggml-tiny.bin"), b"123").unwrap();
+        let pair = root.join("granite-docling-gguf");
+        std::fs::create_dir_all(&pair).unwrap();
+        std::fs::write(pair.join("granite-docling-258M-BF16.gguf"), b"1234").unwrap();
+        std::fs::write(pair.join("mmproj-model-f16.gguf"), b"12").unwrap();
         let mut state = AppState::new(root.clone());
         state.model_manager = Arc::new(ModelManager::new(root.clone(), root.join("custom.json")));
         (state, root)
@@ -221,12 +247,17 @@ mod tests {
         let (state, root) = state();
         let value = catalog_json(&state, &CompatibilityProfile::local());
         let models = value["models"].as_array().unwrap();
-        assert_eq!(models.len(), 2);
+        assert_eq!(models.len(), 3);
         let dream = models.iter().find(|m| m["id"] == "DreamShaper_8").unwrap();
         assert_eq!(dream["kind"], "image");
         assert_eq!(dream["installed"], true);
         let whisper = models.iter().find(|m| m["id"] == "ggml-tiny.bin").unwrap();
         assert_eq!(whisper["kind"], "audio");
+        let docling = models
+            .iter()
+            .find(|m| m["id"] == "granite-docling-gguf")
+            .unwrap();
+        assert_eq!(docling["kind"], "ocr");
         assert_eq!(value["kinds"].as_array().unwrap().len(), 7);
         std::fs::remove_dir_all(root).unwrap();
     }
