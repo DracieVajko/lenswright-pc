@@ -9,6 +9,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from _client import auth_headers
+
 PORT = sys.argv[1] if len(sys.argv) > 1 else "8101"
 MODEL = sys.argv[2] if len(sys.argv) > 2 else "DreamShaper_8"
 BASE = f"http://127.0.0.1:{PORT}"
@@ -38,7 +40,7 @@ def main():
               "strength": "0.75", "response_format": "b64_json", "request_id": ""}
     data = multipart(fields, {"image": ("ref.png", buf.getvalue(), "image/png")})
     req = urllib.request.Request(BASE + "/v1/images/edits", data=data,
-                                 headers={"Content-Type": f"multipart/form-data; boundary={BOUND}"},
+                                 headers={"Content-Type": f"multipart/form-data; boundary={BOUND}", **auth_headers()},
                                  method="POST")
     t0 = time.time()
     try:

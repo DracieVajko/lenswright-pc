@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 
 BASE = "http://127.0.0.1:8200"
-c = httpx.Client(base_url=BASE, timeout=600.0)
+c = httpx.Client(base_url=BASE, timeout=600.0, headers=auth_headers())
 TD = Path(__file__).resolve().parents[2] / "testdata"
 VIDEO = (TD / "video" / "test_5s.mp4").read_bytes()
 AUDIO = (TD / "audio" / "tone_3s.wav").read_bytes()

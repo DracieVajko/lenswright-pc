@@ -15,17 +15,21 @@ import time
 import urllib.error
 import urllib.request
 
+from _client import auth_headers
+
 SERVER_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SERVER_DIR)
 
 def http_json(url, data=None, timeout=600):
     body = json.dumps(data).encode() if data is not None else None
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(url, data=body,
+                                 headers={"Content-Type": "application/json", **auth_headers()})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
 
 def http_get(url, timeout=15):
-    with urllib.request.urlopen(url, timeout=timeout) as r:
+    req = urllib.request.Request(url, headers=auth_headers())
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
 
 def nvidia_mem():
@@ -121,7 +125,8 @@ def main():
     body.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"input.png\"\r\nContent-Type: image/png\r\n\r\n".encode())
     body.write(png_bytes + f"\r\n--{boundary}--\r\n".encode())
     req = urllib.request.Request(base + "/v1/images/edits", data=body.getvalue(),
-                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
+                                          **auth_headers()})
     t0 = time.time()
     with urllib.request.urlopen(req, timeout=600) as r:
         edit_res = json.loads(r.read().decode())

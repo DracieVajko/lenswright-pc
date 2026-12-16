@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 
 BASE = "http://127.0.0.1:8200"
-c = httpx.Client(base_url=BASE, timeout=900.0)
+c = httpx.Client(base_url=BASE, timeout=900.0, headers=auth_headers())
 TD = Path(__file__).resolve().parents[2] / "testdata"
 OUT = Path(tempfile.mkdtemp(prefix="lenswright_pc_test_"))
 results = []

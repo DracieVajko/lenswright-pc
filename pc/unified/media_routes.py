@@ -2808,34 +2808,55 @@ async def ffmpeg_run_endpoint(
                 suppressed(logger, "ffmpeg_run_endpoint", exc)
 
 
+class CleanupRequest(BaseModel):
+    dry_run: bool = False
+    include_cache: bool = True
+    request_id: str = ""
+
+
 @router.post("/v1/cleanup")
-async def cleanup_endpoint(
-    include_cache: bool = Form(default=True),
-    request_id: str = Form(default=""),
-):
-    rid = request_id or "req-" + uuid.uuid4().hex[:8]
-    deleted = 0
-    # Remove all produced outputs.
+async def cleanup_endpoint(req: CleanupRequest | None = None):
+    """Delete produced outputs (or only report what a delete would remove).
+
+    The WebUI's "Preview cleanup" sends {"dry_run": true}; it must never
+    delete anything.
+    """
+    opts = req or CleanupRequest()
+    rid = opts.request_id or "req-" + uuid.uuid4().hex[:8]
+    dry = opts.dry_run
+    removed = 0
+    freed = 0
+    root = _context().output_dir()
     try:
-        if _context().output_dir().exists():
-            for p in _context().output_dir().rglob("*"):
-                if p.is_file():
-                    try:
-                        p.unlink()
-                        deleted += 1
-                    except Exception as exc:
-                        suppressed(logger, "cleanup_endpoint", exc)
-            # Remove empty dirs.
-            for d in sorted(_context().output_dir().rglob("*"), reverse=True):
-                if d.is_dir():
-                    try:
-                        d.rmdir()
-                    except Exception as exc:
-                        suppressed(logger, "cleanup_endpoint", exc)
+        if root.exists():
+            for p in root.rglob("*"):
+                if not p.is_file():
+                    continue
+                try:
+                    size = p.stat().st_size
+                except OSError:
+                    size = 0
+                if dry:
+                    removed += 1
+                    freed += size
+                    continue
+                try:
+                    p.unlink()
+                    removed += 1
+                    freed += size
+                except OSError as exc:
+                    suppressed(logger, "cleanup_endpoint", exc)
+            if not dry:
+                for d in sorted(root.rglob("*"), reverse=True):
+                    if d.is_dir():
+                        try:
+                            d.rmdir()
+                        except OSError:
+                            pass  # not empty or already gone
     except Exception as e:
         logger.warning("cleanup outputs failed: %s", e)
-    # Whisper / model caches (best-effort).
-    if include_cache:
+    # Model caches are only released by a real cleanup, never by a preview.
+    if opts.include_cache and not dry:
         try:
             import gc
             _WHISPER_CACHE.clear()
@@ -2864,13 +2885,18 @@ async def cleanup_endpoint(
                     ctypes.windll.kernel32.SetProcessWorkingSetSize(
                         ctypes.windll.kernel32.GetCurrentProcess(), -1, -1)
                 else:
-                    import ctypes
                     ctypes.CDLL("libc.so.6").malloc_trim(0)
             except Exception as exc:
                 suppressed(logger, "cleanup_endpoint", exc)
         except Exception as exc:
             suppressed(logger, "cleanup_endpoint", exc)
-    return {"deleted": deleted, "request_id": rid, "engine": "cleanup"}
+    result = {"request_id": rid, "engine": "cleanup", "bytes": freed,
+              "dry_run": dry, "deleted": 0 if dry else removed}
+    if dry:
+        result["would_remove"] = removed
+    else:
+        result["removed"] = removed
+    return result
 
 
 # ---------- jobs (progress / cancel) ----------

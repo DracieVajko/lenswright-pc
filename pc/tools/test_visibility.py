@@ -13,6 +13,8 @@ import time
 import urllib.error
 import urllib.request
 
+from _client import auth_headers
+
 BASE = "http://127.0.0.1:8101"
 PASS, FAIL = [], []
 
@@ -23,13 +25,14 @@ def check(name, cond, extra=""):
 
 
 def get(path):
-    with urllib.request.urlopen(BASE + path, timeout=15) as r:
+    req = urllib.request.Request(BASE + path, headers=auth_headers())
+    with urllib.request.urlopen(req, timeout=15) as r:
         return r.status, json.loads(r.read().decode())
 
 
 def post_json(path, payload, timeout=600):
     req = urllib.request.Request(BASE + path, data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json"}, method="POST")
+                                 headers={"Content-Type": "application/json", **auth_headers()}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read().decode())
@@ -50,7 +53,7 @@ def post_multipart(path, fields, files, timeout=600):
                  f"Content-Type: {ctype}\r\n\r\n").encode() + data + b"\r\n"
     body += f"--{bound}--\r\n".encode()
     req = urllib.request.Request(BASE + path, data=body,
-                                 headers={"Content-Type": f"multipart/form-data; boundary={bound}"},
+                                 headers={"Content-Type": f"multipart/form-data; boundary={bound}", **auth_headers()},
                                  method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
