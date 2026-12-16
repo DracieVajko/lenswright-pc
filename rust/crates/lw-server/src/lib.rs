@@ -798,14 +798,28 @@ async fn cleanup_temp(Json(body): Json<CleanupBody>) -> Json<Value> {
     }))
 }
 
-async fn resident_models() -> Json<Value> {
-    // Every engine on PC runs as a short-lived child process, so nothing stays
-    // loaded between requests. The Android app does keep engines resident and
-    // has its own release path.
-    Json(json!({
-        "resident": [],
-        "note": "engines run as short-lived child processes; nothing stays loaded between requests",
-    }))
+async fn resident_models(State(state): State<AppState>) -> Json<Value> {
+    let mut resident: Vec<Value> = Vec::new();
+    if let Some(lazy) = &state.lazy_models {
+        for e in lazy.loaded_entries() {
+            resident.push(json!({
+                "id": e.id,
+                "model": e.model,
+                "memory_mb": e.memory_mb,
+                "loaded_secs": e.loaded_secs,
+                "idle_secs": e.idle_secs,
+            }));
+        }
+    }
+    let loaded = !resident.is_empty();
+    let note = if loaded {
+        "A model is resident and ready; it unloads after the idle timeout."
+    } else if state.lazy_models.is_some() {
+        "No model is loaded. The next job loads one on demand."
+    } else {
+        "No model is loaded. Engines run as child processes and exit after each job."
+    };
+    Json(json!({"loaded": loaded, "resident": resident, "note": note}))
 }
 
 async fn curl_json(args: &[&str]) -> Result<Value, String> {
@@ -1016,11 +1030,24 @@ async fn uninstall_model(
     Ok(Json(json!({"id": body.id, "removed": removed})))
 }
 
-async fn release_model(Json(body): Json<WarmBody>) -> Json<Value> {
+async fn release_model(State(state): State<AppState>, Json(body): Json<WarmBody>) -> Json<Value> {
+    let mut released = false;
+    if let Some(lazy) = &state.lazy_models {
+        let id = body.model.trim();
+        if !id.is_empty() {
+            released = lazy.unload_model(id).await;
+        }
+    }
     Json(json!({
         "model": body.model,
-        "released": false,
-        "reason": "engines are process-backed; the model is released when its child process exits",
+        "released": released,
+        "reason": if released {
+            "unloaded from the resident set"
+        } else if state.lazy_models.is_some() {
+            "no resident model with that id"
+        } else {
+            "engines are process-backed; no resident model is tracked"
+        },
     }))
 }
 
@@ -2108,7 +2135,15 @@ fn resolve_sd_model_lazy(state: &AppState, requested: &str) -> Option<PathBuf> {
     let model_path = resolve_sd_model(state, requested)?;
     if let Some(lazy_models) = &state.lazy_models {
         let lazy = lazy_models.clone();
-        let model_id = requested.to_string();
+        let model_id = if requested.trim().is_empty() {
+            model_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("model")
+                .to_string()
+        } else {
+            requested.to_string()
+        };
         let path = model_path.clone();
         tokio::spawn(async move {
             if let Err(e) = lazy.get_model(&model_id, path).await {
@@ -2125,7 +2160,15 @@ fn resolve_les_pair_lazy(state: &AppState, requested: &str) -> Option<(PathBuf, 
     let pair = resolve_les_pair(state, requested)?;
     if let Some(lazy_models) = &state.lazy_models {
         let lazy = lazy_models.clone();
-        let model_id = requested.to_string();
+        let model_id = if requested.trim().is_empty() {
+            pair.0
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("model")
+                .to_string()
+        } else {
+            requested.to_string()
+        };
         let path = pair.0.clone();
         tokio::spawn(async move {
             if let Err(e) = lazy.get_model(&model_id, path).await {

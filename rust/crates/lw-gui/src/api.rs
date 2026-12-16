@@ -9,6 +9,8 @@ pub enum Msg {
     Models(Vec<Value>),
     Catalogue(Vec<Value>),
     Outputs(Vec<Value>),
+    /// `/v1/models/resident` payload (currently loaded model, or none).
+    Resident(Value),
     Tasks(Vec<Value>),
     /// Image result for a screen tag ("generate", "upscale", "edit").
     Image {

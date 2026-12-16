@@ -346,7 +346,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div class="stat-grid" style="margin-top:var(--space-5);grid-template-columns:repeat(2,minmax(0,1fr))">
 <div class="stat-card"><span class="k">Image models available</span><span class="v" id="ov-image-count">—</span><span class="d">Ready to generate images</span></div>
 <div class="stat-card"><span class="k">Model for the next render</span><span class="v" id="ov-loaded-model" style="font-size:var(--text-lg)">—</span><span class="d">Loaded when a job starts</span></div>
-<div class="stat-card"><span class="k">Transcription model</span><span class="v" id="ov-audio-model" style="font-size:var(--text-lg)">—</span><span class="d" id="ov-audio-state">Installation and load state</span></div>
+<div class="stat-card"><span class="k">Loaded now</span><span class="v" id="ov-resident-model" style="font-size:var(--text-lg)">—</span><span class="d" id="ov-resident-state">No model loaded</span></div>
 <div class="stat-card"><span class="k">API address</span><span class="v" style="font-size:var(--text-lg)">127.0.0.1:8101</span><span class="d">For other apps and the phone</span></div>
 </div>
 <p class="hint">This panel explains what is ready to use. Other tabs keep the header clear.</p>
@@ -1222,25 +1222,27 @@ async function refresh(){
     const w = document.getElementById('warn');
     if (miss.length && !localStorage.getItem('hideMissing')) { w.style.display='block'; w.innerHTML = 'Missing model files: '+esc(miss.join(', '))+' <button onclick="localStorage.setItem(\'hideMissing\',\'1\');document.getElementById(\'warn\').style.display=\'none\'" style="background:none;border:none;color:var(--accent);cursor:pointer;font-size:11px">hide</button>'; }
     else { w.style.display='none'; }
-    const configuredAudio = h.audio_model || m.default_audio_model || '?';
-    const audioEntry = MODELS.find(x => x.id === configuredAudio);
-    const audioState = audioEntry ? (audioEntry.installed ? 'installed' : 'NOT INSTALLED')
-      : 'install state unknown';
-    const audioLoaded = h.audio_loaded ? (h.audio_model || configuredAudio) : 'none';
     const loadedModel = h.current_model || h.model || '';
-    let audioLine;
-    if (audioState === 'NOT INSTALLED') audioLine = 'Transcription model '+configuredAudio+' is not installed — download it in Models before transcribing.';
-    else if (h.audio_loaded) audioLine = 'Transcription model '+configuredAudio+' is loaded and ready.';
-    else audioLine = 'Transcription model '+configuredAudio+' is installed and loads on first use.';
+    // What is loaded right now (lazy loader resident set) — or none.
+    let resident = {resident: []};
+    try { resident = await (await fetch('/v1/models/resident')).json(); } catch(e) {}
+    const residentRows = resident.resident || [];
+    const residentFirst = residentRows[0];
+    const residentName = residentFirst
+      ? (residentFirst.model || residentFirst.id || 'model') + (residentRows.length > 1 ? ' (+' + (residentRows.length - 1) + ')' : '')
+      : 'None';
+    const residentDetail = residentFirst
+      ? ('Resident' + (residentFirst.memory_mb ? ' · ~' + residentFirst.memory_mb + ' MB' : ''))
+      : (resident.note || 'No model loaded');
     st.textContent = 'Server is online. '+installedImageModels.length+' image models are ready.'
       + (loadedModel ? ' The next render uses '+loadedModel+'.' : ' A model is chosen when the render starts.')
-      + ' ' + audioLine + (h.busy ? ' The server is busy ('+(h.queue||0)+' jobs waiting).' : '');
+      + (h.busy ? ' The server is busy ('+(h.queue||0)+' jobs waiting).' : '');
     st.classList.remove('skeleton');
     const ovState = document.getElementById('ov-state'); if (ovState) { ovState.textContent = 'Online'; ovState.dataset.state = 'running'; }
     const oi = document.getElementById('ov-image-count'); if (oi) oi.textContent = installedImageModels.length;
     const olm = document.getElementById('ov-loaded-model'); if (olm) olm.textContent = loadedModel || 'On demand';
-    const oa = document.getElementById('ov-audio-model'); if (oa) oa.textContent = configuredAudio;
-    const oast = document.getElementById('ov-audio-state'); if (oast) oast.textContent = audioState + ' · ' + (h.audio_loaded ? 'loaded and ready' : 'idle');
+    const orm = document.getElementById('ov-resident-model'); if (orm) orm.textContent = residentName;
+    const ors = document.getElementById('ov-resident-state'); if (ors) ors.textContent = residentDetail;
     const sb = document.getElementById('sidebar-status'); if (sb) sb.textContent = 'Server connected';
     const sd = document.getElementById('sidebar-dot'); if (sd) sd.className = 'dot';
     const hm = document.getElementById('hero-models');
@@ -1256,10 +1258,10 @@ async function refresh(){
     st.textContent = 'Server is unreachable. Start the PC server, then press Refresh to check again.';
     st.classList.remove('skeleton');
     const ovState = document.getElementById('ov-state'); if (ovState) { ovState.textContent = 'Offline'; ovState.dataset.state = 'error'; }
-    ['ov-image-count','ov-loaded-model','ov-audio-model'].forEach(function(id){
+    ['ov-image-count','ov-loaded-model','ov-resident-model'].forEach(function(id){
       const el = document.getElementById(id); if (el) el.textContent = '—';
     });
-    const oast = document.getElementById('ov-audio-state'); if (oast) oast.textContent = 'Not available while offline';
+    const ors = document.getElementById('ov-resident-state'); if (ors) ors.textContent = 'Not available while offline';
     const sb = document.getElementById('sidebar-status'); if (sb) sb.textContent = 'Server unreachable';
     const sd = document.getElementById('sidebar-dot'); if (sd) sd.className = 'dot bad';
     document.querySelectorAll('.ep-status').forEach(function(el){
@@ -3147,7 +3149,7 @@ async function loadResident(){
       const row = document.createElement('div');
       row.className = 'resident-row';
       const label = document.createElement('span');
-      label.textContent = (m.id || m.model || 'model') + (m.kind ? ' · ' + m.kind : '') + (m.size_mb ? ' · ' + sizeLabel(m) : '');
+      label.textContent = (m.model || m.id || 'model') + (m.memory_mb ? ' · ~' + m.memory_mb + ' MB' : '') + (m.idle_secs ? ' · idle ' + Math.round(m.idle_secs) + 's' : '');
       const btn = document.createElement('button');
       btn.className = 'secondary';
       btn.type = 'button';

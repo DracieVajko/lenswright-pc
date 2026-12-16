@@ -179,6 +179,15 @@ async fn transcribe_impl(
     }
 
     let language = up.field("language", "auto");
+    if let Some(lazy) = &state.lazy_models {
+        let id = model
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("whisper")
+            .to_string();
+        let _ = lazy.get_model(&id, model.clone()).await;
+        lazy.record_access(&id);
+    }
     let args = whisper_args(&model, &wav, &language, translate, &prefix);
     let result = run(&cli, &args, &[], state.timeout)
         .await
