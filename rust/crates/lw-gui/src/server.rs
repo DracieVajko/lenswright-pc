@@ -14,6 +14,7 @@ pub fn start(
     models_dir: PathBuf,
     data_dir: PathBuf,
     port: u16,
+    listen_lan: bool,
 ) -> anyhow::Result<(SocketAddr, tokio::runtime::Runtime)> {
     // AppState::new() reads LW_DATA_DIR to place outputs/jobs/tasks, so set it
     // before constructing the state.
@@ -24,6 +25,14 @@ pub fn start(
     let addr = rt.block_on(async move {
         let mut state = lw_server::AppState::new(&models_dir);
         state.data_dir = data_dir.clone();
+        // Login autostart runs with the system cwd, so pass absolute paths.
+        state.autostart_args = vec![
+            "--minimized".to_string(),
+            "--models".to_string(),
+            models_dir.display().to_string(),
+            "--data-dir".to_string(),
+            data_dir.display().to_string(),
+        ];
         // Track which model is loaded (one at a time, off after the idle
         // timeout) so the Overview "Loaded now" card and /v1/models/resident
         // are live, matching the headless lw-native service.
@@ -37,9 +46,11 @@ pub fn start(
                 lazy.idle_monitor().await;
             });
         }
-        let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+        let ip = if listen_lan { "0.0.0.0" } else { "127.0.0.1" };
+        let listener = match tokio::net::TcpListener::bind((ip, port)).await {
             Ok(l) => l,
-            Err(_) => tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?,
+            // A taken port must not keep the app from opening.
+            Err(_) => tokio::net::TcpListener::bind((ip, 0)).await?,
         };
         let addr = listener.local_addr()?;
         tokio::spawn(async move {
@@ -50,9 +61,11 @@ pub fn start(
         Ok::<_, anyhow::Error>(addr)
     })?;
 
+    // 0.0.0.0 is a bind address, not a connect address: probe loopback.
+    let probe = SocketAddr::from(([127, 0, 0, 1], addr.port()));
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
-        if std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
+        if std::net::TcpStream::connect_timeout(&probe, Duration::from_millis(200)).is_ok() {
             break;
         }
         std::thread::sleep(Duration::from_millis(50));
