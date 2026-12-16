@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 
 BASE = "http://127.0.0.1:8199"
-client = httpx.Client(base_url=BASE, timeout=900.0)
+client = httpx.Client(base_url=BASE, timeout=900.0, headers=auth_headers())
 
 results = []
 

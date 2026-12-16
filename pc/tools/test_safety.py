@@ -13,6 +13,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from _client import auth_headers
+
 PORT = sys.argv[1] if len(sys.argv) > 1 else "8101"
 BASE = f"http://127.0.0.1:{PORT}"
 OUT = str(Path(tempfile.mkdtemp(prefix="lenswright_safetytest_")) / "out.png")
@@ -23,7 +25,7 @@ def main():
                "size": "512x512", "quality": "high", "n": 1}
     req = urllib.request.Request(BASE + "/v1/images/generations",
                                  data=json.dumps(payload).encode(),
-                                 headers={"Content-Type": "application/json"},
+                                 headers={"Content-Type": "application/json", **auth_headers()},
                                  method="POST")
     t0 = time.time()
     with urllib.request.urlopen(req, timeout=600) as r:

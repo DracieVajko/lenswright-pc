@@ -51,6 +51,7 @@ apply_env_alias()
 from unified.engine import init_diffusion_engine, try_real_inpaint
 from unified import catalogue as catalogue_mod
 from unified.compatibility import evaluate as evaluate_compatibility
+from unified import diffusion_engine
 from unified.device_profile import device_profile
 from unified import doctor as doctor_mod
 from unified import benchmarks as benchmarks_mod
@@ -92,48 +93,34 @@ _START_TS = time.time()
 IDLE_UNLOAD_SECONDS = int(os.getenv("UNIFIED_IDLE_UNLOAD_SECONDS", "900"))
 
 
+def _release_one(what: str, release) -> None:
+    """Best-effort release: one failing engine must not stop the others."""
+    try:
+        release()
+    except Exception as exc:
+        logger.debug("releasing %s failed: %s", what, exc, exc_info=True)
+
+
+def _module_release(module_name: str):
+    def release() -> None:
+        import importlib
+        getattr(importlib.import_module(module_name), "release")()
+    return release
+
+
 def _release_engines(reason: str = ""):
     """Release real weights on switch/idle (the manager keeps bookkeeping only)."""
-    try:
-        import diffusion_server as ds
-        if getattr(ds, "_pipe", None) is not None:
-            ds.unload_current_model()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
-    try:
-        from unified.lcm_onnx_numpy import release as release_pipeline
-        release_pipeline()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
-    try:
-        from unified.upscale import release as release_upscale
-        release_upscale()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
-    try:
-        from unified.zimage import release as release_zimage
-        release_zimage()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
-    try:
-        from unified.colorize import release as release_colorize
-        release_colorize()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
-    try:
-        from unified.swinir import release as release_swinir
-        release_swinir()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
-    try:
+    _release_one("diffusion pipeline", diffusion_engine.unload)
+    for module_name in ("unified.lcm_onnx_numpy", "unified.upscale",
+                        "unified.zimage", "unified.colorize", "unified.swinir"):
+        _release_one(module_name, _module_release(module_name))
+
+    def _release_whisper() -> None:
         from unified import media_routes as _mr
         _mr.release_whisper_cache()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
-    try:
-        release_vlm()
-    except Exception as exc:
-        suppressed(logger, "_release_engines", exc)
+
+    _release_one("whisper cache", _release_whisper)
+    _release_one("vlm", release_vlm)
 
 
 def should_idle_unload(mm, limit: int) -> bool:

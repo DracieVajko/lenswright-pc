@@ -31,6 +31,13 @@ def loaded_model_id() -> str:
     return getattr(_ds(), "_model_id", "") if is_ready() else ""
 
 
+def unload() -> None:
+    """Free the resident pipeline, if any (idle unload / engine switch)."""
+    ds = _ds()
+    if getattr(ds, "_pipe", None) is not None:
+        ds.unload_current_model()
+
+
 def registry() -> dict:
     return _ds().ensure_registry()
 
