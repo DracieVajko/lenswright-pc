@@ -243,10 +243,27 @@ pub(crate) async fn run_image_op(
         .map_err(|e| ApiError::Internal(format!("sd-cli wrote no image: {e}")))?;
     let _ = tokio::fs::remove_file(&output).await;
     state.jobs.finish(&job, "done", "");
+    let elapsed = started.elapsed().as_secs_f64();
+    let model_name = sd
+        .model
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
     let rid = rid_of(&req);
+    let extra = json!({
+        "elapsed": elapsed,
+        "prompt": sd.prompt,
+        "model": model_name,
+        "seed": sd.seed,
+        "steps": sd.steps,
+        "engine": "sd.cpp",
+        "operation": op.name(),
+        "dims": format!("{width}x{height}"),
+    });
     let meta = state
         .outputs
-        .store("image", ".png", &bytes, &rid)
+        .store_with_meta("image", ".png", &bytes, &rid, &extra)
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(json!({
         "created": std::time::SystemTime::now()
@@ -257,7 +274,7 @@ pub(crate) async fn run_image_op(
         "request_id": rid,
         "engine": "sd.cpp",
         "operation": op.name(),
-        "elapsed": started.elapsed().as_secs_f64(),
+        "elapsed": elapsed,
     }))
 }
 

@@ -40,6 +40,37 @@ impl OutputStore {
     }
 
     pub fn store(&self, kind: &str, ext: &str, data: &[u8], rid: &str) -> io::Result<Value> {
+        self.store_with_meta(kind, ext, data, rid, &Value::Null)
+    }
+
+    /// Sidecar metadata path, mirroring the Android store: `.meta/<kind>/<name>.json`.
+    fn meta_path(&self, kind: &str, name: &str) -> PathBuf {
+        self.root
+            .join(".meta")
+            .join(kind)
+            .join(format!("{name}.json"))
+    }
+
+    fn read_meta(&self, kind: &str, name: &str) -> Option<serde_json::Map<String, Value>> {
+        let text = fs::read_to_string(self.meta_path(kind, name)).ok()?;
+        match serde_json::from_str::<Value>(&text).ok()? {
+            Value::Object(map) => Some(map),
+            _ => None,
+        }
+    }
+
+    /// Store an output plus generation metadata (elapsed, prompt, seed, steps,
+    /// model, engine...). Metadata is merged into the returned descriptor and
+    /// listed with the output; a `size` key in the metadata (image dimensions)
+    /// never overrides the byte size.
+    pub fn store_with_meta(
+        &self,
+        kind: &str,
+        ext: &str,
+        data: &[u8],
+        rid: &str,
+        extra: &Value,
+    ) -> io::Result<Value> {
         let kind = if KINDS.contains(&kind) { kind } else { "text" };
         let ext = if ext.starts_with('.') {
             ext.to_string()
@@ -66,13 +97,31 @@ impl OutputStore {
             n += 1;
         }
         fs::write(dir.join(&name), data)?;
-        Ok(json!({
+        let mut out = json!({
             "name": name,
             "kind": kind,
             "size": data.len(),
             "path": format!("{kind}/{name}"),
             "url": format!("/v1/outputs/{kind}/{name}"),
-        }))
+        });
+        if let Some(obj) = extra.as_object().filter(|o| !o.is_empty()) {
+            let meta_path = self.meta_path(kind, &name);
+            if let Some(parent) = meta_path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Ok(bytes) = serde_json::to_vec(obj) {
+                let _ = fs::write(&meta_path, bytes);
+            }
+            if let Some(map) = out.as_object_mut() {
+                for (key, value) in obj {
+                    if key == "size" || map.contains_key(key) {
+                        continue;
+                    }
+                    map.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Resolve a client-supplied relative path, rejecting `..` and absolute
@@ -119,7 +168,7 @@ impl OutputStore {
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map(|d| d.as_secs())
                     .unwrap_or(0);
-                out.push(json!({
+                let mut row = json!({
                     "name": name,
                     "kind": k,
                     "size": size,
@@ -127,7 +176,18 @@ impl OutputStore {
                     "mtime": modified,
                     "path": format!("{k}/{name}"),
                     "url": format!("/v1/outputs/{k}/{name}"),
-                }));
+                });
+                if let Some(extra) = self.read_meta(k, &name) {
+                    if let Some(map) = row.as_object_mut() {
+                        for (key, value) in extra {
+                            if key == "size" || map.contains_key(&key) {
+                                continue;
+                            }
+                            map.insert(key, value);
+                        }
+                    }
+                }
+                out.push(row);
             }
         }
         out.sort_by(|a, b| b["modified"].as_u64().cmp(&a["modified"].as_u64()));
@@ -136,8 +196,19 @@ impl OutputStore {
     }
 
     pub fn delete(&self, rel: &str) -> bool {
+        let clean = rel.trim_start_matches('/').replace('\\', "/");
         match self.path_for(rel) {
-            Some(path) => fs::remove_file(path).is_ok(),
+            Some(path) => {
+                let ok = fs::remove_file(&path).is_ok();
+                if ok {
+                    if let Some((kind, name)) = clean.split_once('/') {
+                        if !name.contains('/') {
+                            let _ = fs::remove_file(self.meta_path(kind, name));
+                        }
+                    }
+                }
+                ok
+            }
             None => false,
         }
     }
@@ -187,6 +258,34 @@ mod tests {
         assert_eq!(listed[0]["size"], 9);
         assert!(store.delete(rel));
         assert!(store.list(None, 10).is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stores_and_lists_generation_metadata() {
+        let dir = tmp();
+        let store = OutputStore::new(&dir);
+        let extra = json!({
+            "elapsed": 37.25, "prompt": "a red apple", "seed": 42,
+            "steps": 8, "model": "sd15.gguf", "size": "512x512",
+        });
+        let stored = store
+            .store_with_meta("image", ".png", b"img", "req-2", &extra)
+            .unwrap();
+        assert_eq!(stored["elapsed"], 37.25);
+        let rel = stored["path"].as_str().unwrap().to_string();
+        let listed = store.list(Some("image"), 10);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["elapsed"], 37.25);
+        assert_eq!(listed[0]["prompt"], "a red apple");
+        assert_eq!(listed[0]["seed"], 42);
+        assert_eq!(listed[0]["size"], 3); // bytes size wins over dims meta
+        assert_eq!(store.list(None, 50).len(), 1); // .meta is never listed
+        let name = listed[0]["name"].as_str().unwrap().to_string();
+        assert!(store.meta_path("image", &name).is_file());
+        assert!(store.delete(&rel));
+        assert!(!store.meta_path("image", &name).exists());
+        assert!(store.list(None, 50).is_empty());
         fs::remove_dir_all(dir).unwrap();
     }
 

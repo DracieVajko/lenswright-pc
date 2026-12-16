@@ -138,7 +138,13 @@ async fn document_svg(
     };
     let stored = state
         .outputs
-        .store("image", "svg", clean.as_bytes(), rid)
+        .store_with_meta(
+            "image",
+            "svg",
+            clean.as_bytes(),
+            rid,
+            &json!({"elapsed": 0.0, "engine": "svg-sanitizer"}),
+        )
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(json!({"sanitized": clean, "output": stored})))
 }
@@ -1533,17 +1539,37 @@ pub(crate) async fn generate_image_value(
         .await
         .map_err(|e| ApiError::Internal(format!("sd-cli wrote no image: {e}")))?;
     let _ = tokio::fs::remove_file(&out).await;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let elapsed = started.elapsed().as_secs_f64();
+    let model_name = model
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    let extra = json!({
+        "elapsed": elapsed,
+        "prompt": sd.prompt,
+        "model": model_name,
+        "seed": sd.seed,
+        "steps": sd.steps,
+        "engine": "sd.cpp",
+        "dims": format!("{width}x{height}"),
+    });
+    let stored = state
+        .outputs
+        .store_with_meta("image", ".png", &bytes, "", &extra)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     Ok(json!({
         "created": std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         "data": [{"b64_json": b64}],
+        "outputs": [stored],
         "engine": "sd.cpp",
-        "model": model.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+        "model": model_name,
         "size": format!("{width}x{height}"),
         "steps": sd.steps,
         "seed": sd.seed,
-        "elapsed": started.elapsed().as_secs_f64(),
+        "elapsed": elapsed,
     }))
 }
 
@@ -1800,11 +1826,22 @@ async fn vision_generate(
     let _ = tokio::fs::remove_file(&image).await;
     finish_job(state, &job, &result);
     let outcome = result?;
+    let extra = json!({
+        "elapsed": outcome.elapsed,
+        "engine": "llama.cpp-omni-les",
+        "kind": kind,
+        "model": outcome.model_name,
+    });
+    let stored = state
+        .outputs
+        .store_with_meta("text", ".txt", outcome.text.as_bytes(), "", &extra)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(json!({
         "text": outcome.text,
         "engine": "llama.cpp-omni-les",
         "kind": kind,
         "elapsed": outcome.elapsed,
+        "outputs": [stored],
     })))
 }
 

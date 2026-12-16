@@ -234,6 +234,7 @@ where
             return Err(ApiError::BadRequest(message));
         }
     };
+    let started = std::time::Instant::now();
     let result = run(&state.ffmpeg, &args, &[], state.timeout)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
@@ -247,9 +248,10 @@ where
     let info = probe(state, &output).await;
     let _ = tokio::fs::remove_file(&output).await;
     let rid = up.rid();
+    let extra = json!({"elapsed": started.elapsed().as_secs_f64(), "engine": "ffmpeg"});
     let meta = state
         .outputs
-        .store(kind_for_ext(out_ext), out_ext, &data, &rid)
+        .store_with_meta(kind_for_ext(out_ext), out_ext, &data, &rid, &extra)
         .map_err(|e| ApiError::Internal(format!("cannot store output: {e}")))?;
     let b64 = base64::engine::general_purpose::STANDARD.encode(&data);
     let name = Path::new(&up.filename)
@@ -395,6 +397,7 @@ pub async fn compress(
     mp: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
+    let started = std::time::Instant::now();
     let target: f64 = up
         .field("target_size_mb", "10")
         .parse()
@@ -434,9 +437,10 @@ pub async fn compress(
         .map_err(|e| ApiError::Internal(format!("ffmpeg wrote no output: {e}")))?;
     let _ = tokio::fs::remove_file(&output).await;
     let rid = up.rid();
+    let extra = json!({"elapsed": started.elapsed().as_secs_f64(), "engine": "ffmpeg"});
     let meta = state
         .outputs
-        .store("video", ".mp4", &data, &rid)
+        .store_with_meta("video", ".mp4", &data, &rid, &extra)
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(json!({
         "file": base64::engine::general_purpose::STANDARD.encode(&data),

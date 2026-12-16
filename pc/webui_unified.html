@@ -1325,11 +1325,12 @@ function addCard(src, caption, fname, meta){
 async function loadRecentGallery(){
   try {
     const j = await (await fetch('/v1/outputs?limit=12')).json();
-    const files = (j.files || []).filter(function(f){ return f.kind === 'image'; }).slice(0, 8);
+    const files = (j.outputs || j.files || []).filter(function(f){ return f.kind === 'image'; }).slice(0, 8);
     for (const f of files.slice().reverse()) {
       const name = f.name || '';
       if (name && document.querySelector('#gallery figure[data-name="'+CSS.escape(name)+'"]')) continue;
-      addCard(f.url, name, name, null);
+      const _el = fmtElapsed(f.elapsed);
+      addCard(f.url, name + (_el ? ' · ' + _el : ''), name, {prompt: f.prompt, seed: f.seed, size: f.dims});
     }
   } catch(e) { /* the Outputs tab is the authoritative library */ }
 }
@@ -2387,6 +2388,13 @@ function fmtSize(n){
   if(n > 1024) return Math.round(n/1024)+' KB';
   return n+' B';
 }
+function fmtElapsed(v){
+  const n = Number(v);
+  if(!isFinite(n) || n <= 0) return '';
+  if(n < 60) return n.toFixed(1)+' s';
+  const total = Math.round(n);
+  return Math.floor(total/60)+'m '+String(total%60).padStart(2,'0')+'s';
+}
 function fmtDate(ts){
   try { return new Date(ts*1000).toLocaleString(); } catch(e){ return ''; }
 }
@@ -2460,7 +2468,8 @@ async function loadOutputs(){
       link.title = f.path || ''; link.textContent = f.name;
       const meta = document.createElement('div');
       meta.className = 'hint'; meta.style.margin = '0';
-      meta.textContent = (f.kind||'')+' · '+fmtSize(f.size)+' · '+fmtDate(f.modified || f.mtime);
+      const _el = fmtElapsed(f.elapsed);
+      meta.textContent = (f.kind||'')+' · '+fmtSize(f.size)+(_el ? ' · '+_el : '')+' · '+fmtDate(f.modified || f.mtime);
       info.appendChild(link); info.appendChild(meta);
       const actions = document.createElement('div');
       actions.className = 'output-actions';
@@ -2545,7 +2554,9 @@ function openOutputPreview(f){
   document.getElementById('outputPreviewKind').textContent = f.kind || 'output';
   const _metaBits = [f.kind || 'output'];
   if (f.size) _metaBits.push(fmtSize(f.size));
-  if (f.mtime) _metaBits.push(fmtDate(f.mtime));
+  const _el = fmtElapsed(f.elapsed);
+  if (_el) _metaBits.push(_el);
+  if (f.mtime || f.modified) _metaBits.push(fmtDate(f.mtime || f.modified));
   document.getElementById('outputPreviewMeta').textContent = _metaBits.join(' · ');
   const dl = document.getElementById('outputPreviewDownload'); if (dl) { dl.href = f.url; }
   const body = document.getElementById('outputPreviewBody'); body.innerHTML = '';

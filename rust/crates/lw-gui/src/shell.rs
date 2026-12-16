@@ -4,6 +4,7 @@
 use egui::{Color32, RichText, Ui};
 
 use crate::app::{App, Tab};
+use crate::screens::fmt_elapsed;
 use crate::theme::{self, BtnKind, Palette};
 
 impl App {
@@ -90,6 +91,7 @@ impl App {
                     let name = o["name"].as_str().unwrap_or("").to_string();
                     let kind = o["kind"].as_str().unwrap_or("").to_string();
                     let path = o["path"].as_str().unwrap_or("");
+                    let elapsed = fmt_elapsed(o["elapsed"].as_f64().unwrap_or(0.0));
                     let tex = self.thumbs.get(path);
                     ui.horizontal(|ui| {
                         theme::output_tile(ui, &pal, tex, &kind, 28.0);
@@ -100,6 +102,9 @@ impl App {
                                 .color(pal.muted),
                         );
                         ui.label(RichText::new(name).size(13.0).color(pal.text));
+                        if !elapsed.is_empty() {
+                            theme::hint(ui, &pal, &elapsed);
+                        }
                     });
                 }
             }

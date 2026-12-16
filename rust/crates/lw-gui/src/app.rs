@@ -468,7 +468,7 @@ impl App {
                     self.gen_model = first(&["image"]);
                 }
                 if self.chat_model.is_empty() || !still_exists(&self.chat_model, &self.models) {
-                    self.chat_model = first(&["les", "vlm", "chat"]);
+                    self.chat_model = first(&["les", "vlm", "ocr", "chat"]);
                 }
                 if self.tr_model.is_empty() || !still_exists(&self.tr_model, &self.models) {
                     self.tr_model = first(&["audio"]);

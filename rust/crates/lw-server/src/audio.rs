@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use axum::extract::{Multipart, State};
 use axum::http::header;
@@ -132,6 +133,7 @@ async fn transcribe_impl(
     translate: bool,
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
+    let started = Instant::now();
     let _permit = state
         .engine_gate
         .acquire()
@@ -191,11 +193,30 @@ async fn transcribe_impl(
     if text.trim().is_empty() {
         return Err(ApiError::Unavailable("engine returned no text".into()));
     }
+    let elapsed = started.elapsed().as_secs_f64();
+    let model_name = model
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    let extra = json!({
+        "elapsed": elapsed,
+        "engine": "whisper.cpp",
+        "model": model_name,
+        "language": language,
+        "task": if translate { "translate" } else { "transcribe" },
+    });
+    let stored = state
+        .outputs
+        .store_with_meta("text", ".txt", text.trim().as_bytes(), &up.rid(), &extra)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(json!({
         "text": text.trim(),
         "engine": "whisper.cpp",
-        "model": model.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+        "model": model_name,
         "language": language,
+        "elapsed": elapsed,
+        "outputs": [stored],
     })))
 }
 
