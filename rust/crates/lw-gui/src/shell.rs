@@ -126,13 +126,16 @@ fn minimize_own_window(_ctx: &egui::Context) {
     unsafe {
         let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
         if !hwnd.is_null() {
-            ShowWindow(hwnd, 6); // SW_MINIMIZE
+            // The window starts hidden, so show it already minimized instead
+            // of minimizing a visible one (that flashed open first).
+            ShowWindow(hwnd, 7); // SW_SHOWMINNOACTIVE
         }
     }
 }
 
 #[cfg(not(windows))]
 fn minimize_own_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
 }
 

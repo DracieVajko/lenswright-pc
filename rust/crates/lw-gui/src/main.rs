@@ -1,3 +1,5 @@
+#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
+
 //! Lenswright native desktop app (Windows, macOS, Linux).
 //!
 //! One Rust process: the embedded `lw-server` runs on loopback in a background
@@ -5,6 +7,7 @@
 
 mod api;
 mod app;
+mod native_settings;
 mod screens;
 mod server;
 mod shell;
@@ -23,9 +26,10 @@ struct Args {
     /// Data directory (outputs, jobs, tasks).
     #[arg(long)]
     data_dir: Option<PathBuf>,
-    /// Preferred HTTP port on 127.0.0.1 (falls back to an ephemeral port).
-    #[arg(long, default_value_t = 8101)]
-    port: u16,
+    /// Preferred HTTP port (overrides the saved setting; falls back to an
+    /// ephemeral port when it is taken).
+    #[arg(long)]
+    port: Option<u16>,
     /// Run the embedded server only, without opening a window.
     #[arg(long)]
     headless: bool,
@@ -49,8 +53,20 @@ fn main() -> anyhow::Result<()> {
         .clone()
         .unwrap_or_else(server::default_data_dir);
     std::fs::create_dir_all(&data_dir).ok();
+    let mut native = native_settings::NativeSettings::load(&data_dir);
 
-    let (addr, rt) = server::start(args.models.clone(), data_dir, args.port)?;
+    // The login autostart entry starts the app with the system cwd, so a
+    // relative "models" would point into C:\Windows\System32. Prefer the
+    // last models root that worked, then a models folder beside the exe.
+    let models = resolve_models(&args.models, &native);
+    if models.is_absolute() && native.models_dir.as_deref() != Some(models.as_path()) {
+        native.models_dir = Some(models.clone());
+        let _ = native.save(&data_dir);
+    }
+    let start_minimized = args.minimized || native.start_minimized;
+    let port = args.port.unwrap_or(native.port);
+
+    let (addr, rt) = server::start(models, data_dir.clone(), port, native.listen_lan)?;
     let base = format!("http://{addr}");
     eprintln!("Lenswright native: server on {base}");
 
@@ -60,16 +76,19 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    let viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1180.0, 820.0])
+        .with_min_inner_size([860.0, 560.0])
+        .with_title("Lenswright")
+        // Minimized start: stay invisible until the shell minimizes us, so
+        // the window never flashes open first.
+        .with_visible(!start_minimized);
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 820.0])
-            .with_min_inner_size([860.0, 560.0])
-            .with_title("Lenswright"),
+        viewport,
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
     let handle = rt.handle().clone();
-    let start_minimized = args.minimized;
     eframe::run_native(
         "Lenswright",
         options,
@@ -79,9 +98,45 @@ fn main() -> anyhow::Result<()> {
                 base.clone(),
                 handle.clone(),
                 start_minimized,
+                native.clone(),
+                data_dir.clone(),
             )))
         }),
     )
     .map_err(|e| anyhow::anyhow!("ui error: {e}"))?;
     Ok(())
+}
+
+/// Models root: explicit `--models` first, then the last one that worked,
+/// then `models` beside the executable, then the plain relative default.
+fn resolve_models(
+    requested: &std::path::Path,
+    native: &native_settings::NativeSettings,
+) -> PathBuf {
+    let absolute = |p: &std::path::Path| -> PathBuf {
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|d| d.join(p))
+                .unwrap_or_else(|_| p.to_path_buf())
+        }
+    };
+    if requested.exists() || requested.is_absolute() {
+        return absolute(requested);
+    }
+    if let Some(saved) = &native.models_dir {
+        if saved.is_dir() {
+            return saved.clone();
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let beside = dir.join("models");
+            if beside.is_dir() {
+                return beside;
+            }
+        }
+    }
+    absolute(requested)
 }

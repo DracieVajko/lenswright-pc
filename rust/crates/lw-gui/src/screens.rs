@@ -1349,6 +1349,7 @@ impl App {
     pub fn settings_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let pal = self.pal;
         let mut set_dark: Option<bool> = None;
+        let mut save_native = false;
         theme::eyebrow(ui, &pal, "General");
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -1390,10 +1391,58 @@ impl App {
         } else {
             theme::hint(ui, &pal, "Checking autostart…");
         }
+        let mut minimized = self.native.start_minimized;
+        if ui
+            .checkbox(&mut minimized, RichText::new("Open minimized").size(13.0))
+            .changed()
+        {
+            self.native.start_minimized = minimized;
+            save_native = true;
+        }
+        theme::hint(
+            ui,
+            &pal,
+            "Login autostart always opens minimized; this also applies to manual launches.",
+        );
         ui.add_space(12.0);
 
         theme::eyebrow(ui, &pal, "Server");
         ui.add_space(4.0);
+        let mut lan = self.native.listen_lan;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Listen on").size(13.0).color(pal.muted));
+            if ui.radio_value(&mut lan, false, "This PC only").changed()
+                || ui.radio_value(&mut lan, true, "Local network").changed()
+            {
+                self.native.listen_lan = lan;
+                save_native = true;
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Port").size(13.0).color(pal.muted));
+            let mut port = self.native.port;
+            if ui
+                .add(
+                    egui::DragValue::new(&mut port)
+                        .range(1024..=65535)
+                        .speed(1.0),
+                )
+                .changed()
+            {
+                self.native.port = port;
+                save_native = true;
+            }
+            theme::hint(ui, &pal, "applies after restart");
+        });
+        theme::hint(
+            ui,
+            &pal,
+            if self.native.listen_lan {
+                "Other devices on this network can reach the API and WebUI."
+            } else {
+                "Only this computer can reach the API and WebUI (127.0.0.1)."
+            },
+        );
         if let Some(s) = &self.settings {
             let rows = [
                 ("engine", s["engine"].as_str().unwrap_or("").to_string()),
@@ -1450,6 +1499,12 @@ impl App {
         });
         if let Some(dark) = set_dark {
             self.set_theme(dark, ctx);
+        }
+        if save_native {
+            match self.native.save(&self.data_dir) {
+                Ok(()) => self.toast("Settings saved"),
+                Err(e) => self.toast(&format!("Settings not saved: {e}")),
+            }
         }
     }
 

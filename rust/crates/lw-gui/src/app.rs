@@ -14,6 +14,7 @@ use native_dialog::Dialog;
 use serde_json::Value;
 
 use crate::api::{Api, Msg};
+use crate::native_settings::NativeSettings;
 use crate::theme::{self, Palette};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,9 +103,11 @@ pub struct App {
     pub pal: Palette,
     /// When the current tab was entered (drives the fade animation).
     pub tab_started: Instant,
-    /// When to minimize the window (login autostart with --minimized); set
-    /// shortly after startup so the window is shown first.
+    /// When to minimize the window (login autostart / start-minimized).
     pub minimize_at: Option<Instant>,
+    /// Desktop preferences edited on the Settings screen.
+    pub native: NativeSettings,
+    pub data_dir: PathBuf,
     /// Console lines (the WebUI "CONSOLE · EVERY ACTION" panel).
     pub log_lines: Vec<String>,
 
@@ -207,6 +210,8 @@ impl App {
         base: String,
         rt: tokio::runtime::Handle,
         start_minimized: bool,
+        native: NativeSettings,
+        data_dir: PathBuf,
     ) -> Self {
         // The app opens in the dark theme (the reference look); light stays a toggle.
         let dark = cc
@@ -229,10 +234,12 @@ impl App {
             pal,
             tab_started: Instant::now(),
             minimize_at: if start_minimized {
-                Some(Instant::now() + Duration::from_millis(700))
+                Some(Instant::now() + Duration::from_millis(250))
             } else {
                 None
             },
+            native,
+            data_dir,
             log_lines: Vec::new(),
             settings: None,
             server_ok: true,
