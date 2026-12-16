@@ -1,172 +1,33 @@
 {
- "base": "http://127.0.0.1:8765/webui",
- "axe": {
-  "chromium-375x812-light": [],
-  "chromium-375x812-dark": [
-   {
-    "id": "color-contrast",
-    "impact": "serious",
-    "nodes": 1,
-    "help": "Elements must meet minimum color contrast ratio thresholds",
-    "targets": [
-     ".console-panel > .row-between > .eyebrow"
-    ]
-   }
-  ],
-  "chromium-768x1024-light": [],
-  "chromium-768x1024-dark": [
-   {
-    "id": "color-contrast",
-    "impact": "serious",
-    "nodes": 1,
-    "help": "Elements must meet minimum color contrast ratio thresholds",
-    "targets": [
-     ".console-panel > .row-between > .eyebrow"
-    ]
-   }
-  ],
-  "chromium-1280x800-light": [],
-  "chromium-1280x800-dark": [
-   {
-    "id": "color-contrast",
-    "impact": "serious",
-    "nodes": 1,
-    "help": "Elements must meet minimum color contrast ratio thresholds",
-    "targets": [
-     ".console-panel > .row-between > .eyebrow"
-    ]
-   }
-  ],
-  "chromium-1920x1080-light": [],
-  "chromium-1920x1080-dark": [
-   {
-    "id": "color-contrast",
-    "impact": "serious",
-    "nodes": 1,
-    "help": "Elements must meet minimum color contrast ratio thresholds",
-    "targets": [
-     ".console-panel > .row-between > .eyebrow"
-    ]
-   }
-  ],
-  "firefox-1280x800-light": [],
-  "firefox-1280x800-dark": [
-   {
-    "id": "color-contrast",
-    "impact": "serious",
-    "nodes": 1,
-    "help": "Elements must meet minimum color contrast ratio thresholds",
-    "targets": [
-     ".console-panel > .row-between > .eyebrow"
-    ]
-   }
-  ],
-  "webkit-1280x800-light": [],
-  "webkit-1280x800-dark": [
-   {
-    "id": "color-contrast",
-    "impact": "serious",
-    "nodes": 1,
-    "help": "Elements must meet minimum color contrast ratio thresholds",
-    "targets": [
-     ".console-panel > .row-between > .eyebrow"
-    ]
-   }
-  ]
- },
- "screens": [
-  "chromium-375x812-light",
-  "chromium-375x812-dark",
-  "chromium-768x1024-light",
-  "chromium-768x1024-dark",
-  "chromium-1280x800-light",
-  "chromium-1280x800-dark",
-  "chromium-1920x1080-light",
-  "chromium-1920x1080-dark",
-  "firefox-1280x800-light",
-  "firefox-1280x800-dark",
-  "webkit-1280x800-light",
-  "webkit-1280x800-dark"
- ],
- "journey": [
-  {
-   "tab": "Overview",
-   "panel": "#formOverview",
-   "visible": true
+  "screens": 22,
+  "errors": [],
+  "journey": [],
+  "axe": {
+    "light-overview": [],
+    "dark-overview": [],
+    "light-txt": [],
+    "dark-txt": [],
+    "light-tr": [],
+    "dark-tr": [],
+    "light-up": [],
+    "dark-up": [],
+    "light-cap": [],
+    "dark-cap": [],
+    "light-img": [],
+    "dark-img": [],
+    "light-tools": [],
+    "dark-tools": [],
+    "light-outputs": [],
+    "dark-outputs": [],
+    "light-models": [],
+    "dark-models": [],
+    "light-settings": [],
+    "dark-settings": [],
+    "light-tasks": [],
+    "dark-tasks": []
   },
-  {
-   "tab": "Txt",
-   "panel": "#formTxt",
-   "visible": true
-  },
-  {
-   "tab": "Tr",
-   "panel": "#formTr",
-   "visible": true
-  },
-  {
-   "tab": "Up",
-   "panel": "#formUp",
-   "visible": true
-  },
-  {
-   "tab": "Cap",
-   "panel": "#formCap",
-   "visible": true
-  },
-  {
-   "tab": "Img",
-   "panel": "#formImg",
-   "visible": true
-  },
-  {
-   "tab": "Tools",
-   "panel": "#formTools",
-   "visible": true
-  },
-  {
-   "tab": "Outputs",
-   "panel": "#formOutputs",
-   "visible": true
-  },
-  {
-   "tab": "Models",
-   "panel": "#formModels",
-   "visible": true
-  },
-  {
-   "tab": "Settings",
-   "panel": "#formSettings",
-   "visible": true
-  },
-  {
-   "tab": "Tasks",
-   "panel": "#formTasks",
-   "visible": true
-  }
- ],
- "keyboard": {
-  "tab_order": [
-   "BUTTON",
-   "themeBtn",
-   "tabOverview",
-   "tabTxt",
-   "tabTr",
-   "tabUp"
-  ]
- },
- "reflow": {
-  "320": {
-   "scroll": 320,
-   "client": 320
-  }
- },
- "rtl": {
-  "scroll": 1280,
-  "client": 1280
- },
- "errors": [],
- "empty_generate": {
-  "toast_or_error": []
- }
+  "keyboard": null,
+  "reflow": null,
+  "rtl": null,
+  "empty_generate": null
 }

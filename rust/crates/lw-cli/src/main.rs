@@ -55,7 +55,9 @@ async fn main() -> anyhow::Result<()> {
             if les_cli.is_some() {
                 state.les_cli = les_cli;
             }
-            lw_server::serve(state, bind).await
+            // listen_lan is determined by bind address (0.0.0.0 vs 127.0.0.1)
+            let listen_lan = bind.ip().is_unspecified();
+            lw_server::serve(state, bind, listen_lan).await
         }
         Command::Models { models } => {
             println!("{}", lw_server::models_json(&models));

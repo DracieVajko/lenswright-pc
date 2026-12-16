@@ -238,8 +238,9 @@ async fn start_embedded_server(
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::broadcast::channel(1);
 
     // Spawn server task
+    let listen_lan = bind == "0.0.0.0";
     tokio::spawn(async move {
-        let server_future = lw_server::serve_listener(state, listener);
+        let server_future = lw_server::serve_listener(state, listener, listen_lan);
         tokio::select! {
             result = server_future => {
                 if let Err(e) = result {
