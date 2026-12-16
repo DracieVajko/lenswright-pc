@@ -115,7 +115,7 @@ lw-native --install-service      :: Windows service, auto-start, restart on cras
 sc start Lenswright
 ```
 
-Linux (systemd) and macOS (launchd) units are in [`docs/DEPLOY.md`](docs/DEPLOY.md).
+Login autostart (starting minimized) is in the app under **Settings → Startup** and in the WebUI Settings; it uses the Windows Run key, a macOS LaunchAgent or an XDG autostart entry. Linux (systemd) and macOS (launchd) service units are in [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 Low-RAM defaults: one engine at a time (`--max-engines 1`), lazy loading
 (`--lazy-load-timeout 900`, configurable in `settings.json`).

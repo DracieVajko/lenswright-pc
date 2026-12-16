@@ -102,6 +102,9 @@ pub struct App {
     pub pal: Palette,
     /// When the current tab was entered (drives the fade animation).
     pub tab_started: Instant,
+    /// When to minimize the window (login autostart with --minimized); set
+    /// shortly after startup so the window is shown first.
+    pub minimize_at: Option<Instant>,
     /// Console lines (the WebUI "CONSOLE · EVERY ACTION" panel).
     pub log_lines: Vec<String>,
 
@@ -115,6 +118,8 @@ pub struct App {
     pub outputs: Vec<Value>,
     /// `/v1/models/resident` response: what is loaded right now (or none).
     pub resident: Option<Value>,
+    /// `/v1/autostart` state: login autostart enabled and where it is stored.
+    pub autostart: Option<Value>,
     /// Image preview thumbnails keyed by output rel path (e.g. "image/x.png").
     pub thumbs: HashMap<String, TextureHandle>,
     /// Thumbnail fetches already in flight so a refresh never duplicates them.
@@ -197,7 +202,12 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, base: String, rt: tokio::runtime::Handle) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        base: String,
+        rt: tokio::runtime::Handle,
+        start_minimized: bool,
+    ) -> Self {
         // WebUI defaults to the light theme; dark is a toggle.
         let dark = cc
             .storage
@@ -218,6 +228,11 @@ impl App {
             dark,
             pal,
             tab_started: Instant::now(),
+            minimize_at: if start_minimized {
+                Some(Instant::now() + Duration::from_millis(700))
+            } else {
+                None
+            },
             log_lines: Vec::new(),
             settings: None,
             server_ok: true,
@@ -225,6 +240,7 @@ impl App {
             catalogue: Vec::new(),
             outputs: Vec::new(),
             resident: None,
+            autostart: None,
             thumbs: HashMap::new(),
             thumb_pending: HashSet::new(),
             tasks: Vec::new(),
@@ -316,6 +332,8 @@ impl App {
                 self.refresh_outputs();
             } else if tab == Tab::Overview {
                 self.refresh_resident();
+            } else if tab == Tab::Settings {
+                self.refresh_autostart();
             } else if tab == Tab::Tasks {
                 self.refresh_tasks();
             } else if tab == Tab::Models {
@@ -390,9 +408,51 @@ impl App {
             if let Ok(v) = api.get_json("/v1/models/resident").await {
                 let _ = tx.send(Msg::Resident(v));
             }
+            if let Ok(v) = api.get_json("/v1/autostart").await {
+                let _ = tx.send(Msg::Autostart(v));
+            }
             if let Ok(v) = api.get_json("/v1/tasks").await {
                 let rows = v["tasks"].as_array().cloned().unwrap_or_default();
                 let _ = tx.send(Msg::Tasks(rows));
+            }
+        });
+    }
+
+    /// Refresh the login autostart state (`/v1/autostart`).
+    pub fn refresh_autostart(&self) {
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            if let Ok(v) = api.get_json("/v1/autostart").await {
+                let _ = tx.send(Msg::Autostart(v));
+            }
+        });
+    }
+
+    /// Enable or disable starting Lenswright at login.
+    pub fn set_autostart(&mut self, enabled: bool) {
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.log(
+            "BTN",
+            "settings",
+            if enabled {
+                "autostart enable"
+            } else {
+                "autostart disable"
+            },
+        );
+        self.rt.spawn(async move {
+            match api
+                .post_json("/v1/autostart", &serde_json::json!({"enabled": enabled}))
+                .await
+            {
+                Ok(v) => {
+                    let _ = tx.send(Msg::Autostart(v));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::Toast(format!("Autostart failed: {e}")));
+                }
             }
         });
     }
@@ -547,6 +607,15 @@ impl App {
                 }
             }
             Msg::Resident(v) => self.resident = Some(v),
+            Msg::Autostart(v) => {
+                let on = v["enabled"].as_bool().unwrap_or(false);
+                self.log(
+                    "INFO",
+                    "http",
+                    &format!("autostart is {}", if on { "enabled" } else { "disabled" }),
+                );
+                self.autostart = Some(v);
+            }
             Msg::Tasks(rows) => self.tasks = rows,
             Msg::Image { tag, image, info } => {
                 match decode_texture(ctx, &format!("img-{tag}"), &image) {

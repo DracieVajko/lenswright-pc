@@ -11,6 +11,8 @@ pub enum Msg {
     Outputs(Vec<Value>),
     /// `/v1/models/resident` payload (currently loaded model, or none).
     Resident(Value),
+    /// `/v1/autostart` state (login autostart enabled or not).
+    Autostart(Value),
     Tasks(Vec<Value>),
     /// Image result for a screen tag ("generate", "upscale", "edit").
     Image {

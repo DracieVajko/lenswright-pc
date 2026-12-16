@@ -1375,6 +1375,34 @@ impl App {
         theme::hint(ui, &pal, "Theme is remembered between sessions.");
         ui.add_space(12.0);
 
+        theme::eyebrow(ui, &pal, "Startup");
+        ui.add_space(4.0);
+        if let Some(a) = self.autostart.clone() {
+            let enabled = a["enabled"].as_bool().unwrap_or(false);
+            ui.horizontal(|ui| {
+                let (label, kind) = if enabled {
+                    ("Disable autostart", BtnKind::Dl)
+                } else {
+                    ("Enable autostart", BtnKind::Go)
+                };
+                if theme::btn(ui, &pal, label, kind).clicked() {
+                    self.set_autostart(!enabled);
+                }
+                theme::state_badge(
+                    ui,
+                    &pal,
+                    if enabled { "Enabled" } else { "Off" },
+                    if enabled { pal.ok } else { pal.muted },
+                );
+            });
+            if let Some(loc) = a["location"].as_str() {
+                theme::hint(ui, &pal, &format!("Starts at sign-in, minimized · {loc}"));
+            }
+        } else {
+            theme::hint(ui, &pal, "Checking autostart…");
+        }
+        ui.add_space(12.0);
+
         theme::eyebrow(ui, &pal, "Server");
         ui.add_space(4.0);
         if let Some(s) = &self.settings {

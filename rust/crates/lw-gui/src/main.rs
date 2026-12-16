@@ -29,6 +29,9 @@ struct Args {
     /// Run the embedded server only, without opening a window.
     #[arg(long)]
     headless: bool,
+    /// Start with the window minimized (used by login autostart).
+    #[arg(long)]
+    minimized: bool,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -66,10 +69,18 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     };
     let handle = rt.handle().clone();
+    let start_minimized = args.minimized;
     eframe::run_native(
         "Lenswright",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, base.clone(), handle.clone())))),
+        Box::new(move |cc| {
+            Ok(Box::new(app::App::new(
+                cc,
+                base.clone(),
+                handle.clone(),
+                start_minimized,
+            )))
+        }),
     )
     .map_err(|e| anyhow::anyhow!("ui error: {e}"))?;
     Ok(())

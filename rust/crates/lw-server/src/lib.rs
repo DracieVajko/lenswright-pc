@@ -4,6 +4,7 @@
 //! inference here.
 
 pub mod audio;
+pub mod autostart;
 pub mod batch;
 pub mod catalogue;
 pub mod chat;
@@ -266,6 +267,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/jobs/{rid}/cancel", post(cancel_job))
         .route("/v1/settings", get(get_settings))
         .route("/v1/settings/secrets", get(get_secrets).put(put_secrets))
+        .route("/v1/autostart", get(autostart_info).post(set_autostart))
         .route("/v1/ffmpeg/presets", get(media::presets))
         .route("/v1/ffmpeg/convert-video", upload(media::convert_video))
         .route("/v1/ffmpeg/convert-audio", upload(media::convert_audio))
@@ -2095,6 +2097,21 @@ async fn get_settings(
         },
         "hardware": hardware::summary(),
     }))
+}
+
+async fn autostart_info() -> Json<Value> {
+    Json(autostart::info())
+}
+
+#[derive(Debug, Deserialize)]
+struct AutostartBody {
+    enabled: bool,
+}
+
+async fn set_autostart(Json(body): Json<AutostartBody>) -> Result<Json<Value>, ApiError> {
+    autostart::set_enabled(body.enabled, &["--minimized"])
+        .map(Json)
+        .map_err(ApiError::BadRequest)
 }
 
 async fn get_secrets(State(state): State<AppState>) -> Json<Value> {

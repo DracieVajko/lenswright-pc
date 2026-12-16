@@ -1,6 +1,8 @@
 //! eframe shell mirroring the WebUI layout: top bar, sidebar, main panel with
 //! the tab content, the dark console panel and the recent-outputs panel.
 
+use std::time::Instant;
+
 use egui::{Color32, RichText, Ui};
 
 use crate::app::{App, Tab};
@@ -112,8 +114,40 @@ impl App {
     }
 }
 
+/// Minimize the main window once at startup (`--minimized`, login autostart).
+#[cfg(windows)]
+fn minimize_own_window(_ctx: &egui::Context) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut core::ffi::c_void;
+        fn ShowWindow(hwnd: *mut core::ffi::c_void, cmd: i32) -> i32;
+    }
+    let title: Vec<u16> = "Lenswright\0".encode_utf16().collect();
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+        if !hwnd.is_null() {
+            ShowWindow(hwnd, 6); // SW_MINIMIZE
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn minimize_own_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+}
+
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(at) = self.minimize_at {
+            // The window is shown after its first painted frame; minimizing
+            // before that is undone by winit's show. Wait briefly instead.
+            if Instant::now() >= at {
+                self.minimize_at = None;
+                minimize_own_window(ctx);
+            } else {
+                ctx.request_repaint_after(at - Instant::now());
+            }
+        }
         while let Ok(msg) = self.rx.try_recv() {
             self.handle_msg(ctx, msg);
         }
