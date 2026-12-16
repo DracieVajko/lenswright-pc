@@ -20,7 +20,7 @@ def test_live_api_open_append_close(tmp_path, monkeypatch):
 def test_live_session_files_are_visible_in_outputs(tmp_path, monkeypatch):
     monkeypatch.setattr(us, "OUTPUT_DIR", tmp_path)
     client = TestClient(us.app)
-    s = client.post("/v1/live/sessions", json={}).json()
+    client.post("/v1/live/sessions", json={})
     names = [f["name"] for f in client.get("/v1/outputs").json()["files"]]
     assert any(n.endswith("-mic.txt") for n in names)
     assert any(n.endswith("-device.txt") for n in names)

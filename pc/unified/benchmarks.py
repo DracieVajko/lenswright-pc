@@ -6,6 +6,8 @@ be reproduced. Missing measurements stay null. A record is never marked
 validated on write; validation is a separate, reviewed step.
 """
 from __future__ import annotations
+import logging
+logger = logging.getLogger(__name__)
 
 import json
 import re
@@ -88,6 +90,7 @@ def list_benchmarks(
         try:
             row = json.loads(line)
         except Exception:
+            logger.debug("skipping after exception", exc_info=True)
             continue
         if kind and row.get("kind") != kind:
             continue

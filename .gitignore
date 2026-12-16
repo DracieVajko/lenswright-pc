@@ -46,3 +46,6 @@ scorecard.png
 
 # Runtime task file (created by the scheduler)
 tasks.json
+
+# Local agent tooling state
+.claude/

@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from unified.asr import resolve_engine
 from unified.media_routes import (
     _delete_source_if_allowed,

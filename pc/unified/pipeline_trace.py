@@ -9,6 +9,8 @@ Nothing in this module loads a model or imports torch. NumPy is optional and
 only needed for arrays.
 """
 from __future__ import annotations
+import logging
+logger = logging.getLogger(__name__)
 
 import math
 from dataclasses import dataclass, field
@@ -65,7 +67,7 @@ def _stats(array: Any) -> dict[str, Any]:
                 "inf_count": int(np.isinf(data).sum()),
             }
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     values = _flatten(_as_list(array))
     finite_values = [v for v in values if math.isfinite(v)]
     return {

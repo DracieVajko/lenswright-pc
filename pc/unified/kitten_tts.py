@@ -47,12 +47,12 @@ def last_error() -> str:
     return _last_error
 
 
-def voices() -> list[str]:
+def voices() -> list[dict[str, str]]:
     tts = get_tts()
     if tts is None:
         return []
     try:
-        return list(tts.available_voices)
+        return [{"id": str(v), "name": str(v)} for v in tts.available_voices]
     except Exception:
         return []
 

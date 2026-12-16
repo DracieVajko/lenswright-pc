@@ -15,8 +15,6 @@ The script:
 """
 
 import sys
-import os
-import re
 import numpy as np
 import onnx
 from onnx import numpy_helper

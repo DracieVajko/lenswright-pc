@@ -8,7 +8,7 @@ use clap::Parser;
 use tracing::{error, info, warn};
 
 use lw_native::settings::Settings;
-use lw_native::{run, run_headless, NativeConfig};
+use lw_native::{run_headless, NativeConfig};
 use std::collections::HashMap;
 
 /// Command line arguments.
@@ -18,10 +18,6 @@ struct Args {
     /// Run as Windows service.
     #[arg(long)]
     service: bool,
-
-    /// Start minimized to system tray.
-    #[arg(long)]
-    minimized: bool,
 
     /// Models directory.
     #[arg(long, default_value = "models")]
@@ -71,7 +67,8 @@ struct Args {
     #[arg(long)]
     ffprobe: Option<std::path::PathBuf>,
 
-    /// Run in headless mode (no UI, just server).
+    /// Accepted for compatibility; lw-native is always headless (the desktop
+    /// app is lw-gui / lenswright).
     #[arg(long)]
     headless: bool,
 
@@ -137,8 +134,6 @@ fn main() -> anyhow::Result<()> {
         }),
         port: args.port,
         run_as_service: args.service,
-        minimize_to_tray: args.minimized || args.service,
-        start_at_login: settings.general.start_at_login,
         max_engines: args.max_engines,
         timeout_secs: args.timeout,
         sd_cli: args
@@ -170,15 +165,10 @@ fn main() -> anyhow::Result<()> {
         },
     };
 
-    // Run headless if requested or if service mode
-    if args.headless || args.service {
-        let rt = tokio::runtime::Runtime::new()?;
-        return rt.block_on(run_headless(config));
-    }
-
-    // Run with full application (headless for now due to egui version conflicts)
+    // lw-native is the headless server/service binary; the desktop UI lives
+    // in lw-gui (`lenswright`).
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(run(config))
+    rt.block_on(run_headless(config))
 }
 
 /// Initialize logging.

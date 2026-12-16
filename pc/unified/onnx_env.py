@@ -10,6 +10,8 @@ Two jobs:
 
 Override with `LENSWRIGHT_ONNX_PROVIDER=cuda|rocm|dml|cpu` (default: auto).
 """
+import logging
+logger = logging.getLogger(__name__)
 import os
 import sys
 from pathlib import Path
@@ -35,7 +37,7 @@ def register_nvidia_dlls() -> list:
             for d in base.glob("*/bin/x86_64"):
                 dirs.append(str(d))
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     # Also cover a standard CUDA toolkit install (cuDNN copied there).
     for env in ("CUDA_PATH",):
         root = os.environ.get(env)
@@ -47,7 +49,7 @@ def register_nvidia_dlls() -> list:
         try:
             os.add_dll_directory(d)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
         os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
     _REGISTERED = bool(dirs)
     return dirs

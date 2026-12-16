@@ -390,8 +390,9 @@ def is_task_installed(task: dict) -> bool:
     try:
         import download_models as dm
         return dm.is_prepared(task)
-    except Exception:
-        return True
+    except Exception as exc:
+        logger.debug("is_prepared probe failed for %s: %s", task.get("id"), exc)
+        return False
 
 
 def catalog() -> list:
@@ -489,8 +490,8 @@ def start_install(model_id: str) -> dict:
     if task is None:
         raise KeyError(f"unknown model id: {model_id}")
     st = _install_state.get(model_id, {})
-    if st.get("state") == "downloading":
-        return {"id": model_id, "state": "downloading", "already_running": True}
+    if st.get("state") in ("downloading", "preparing"):
+        return {"id": model_id, "state": st["state"], "already_running": True}
     disk_refusal(task)
     from unified.download_transport import preflight_bytes
     largest = (int(float(task.get("min_gb") or 0) * 1e9)
@@ -552,20 +553,28 @@ def progress(model_id: str) -> dict:
         size = src["model_bin"]
         have = whisper_dir(task["id"]) / "model.bin"
         done = have.stat().st_size if have.is_file() else 0
+        installed = is_task_installed(task)
+        state = st.get("state") or ("done" if installed else "idle")
+        if installed and state == "idle":
+            state = "done"
         return {
             "id": model_id,
-            "state": st.get("state", "done" if is_task_installed(task) else "idle"),
-            "percent": st.get("progress", 100 if is_task_installed(task) else 0),
+            "state": state,
+            "percent": st.get("progress", 100 if installed else 0),
             "bytes_done": done,
             "bytes_total": size,
             "file_index": 0,
             "file_count": len(src["files"]),
             "error": st.get("error", ""),
         }
+    installed = is_task_installed(task)
+    state = st.get("state") or ("done" if installed else "idle")
+    if installed and state == "idle":
+        state = "done"
     return {
         "id": model_id,
-        "state": st.get("state", "done" if is_task_installed(task) else "idle"),
-        "percent": st.get("progress", 100 if is_task_installed(task) else 0),
+        "state": state,
+        "percent": st.get("progress", 100 if installed else 0),
         "bytes_done": 0,
         "bytes_total": round(task.get("min_gb", 0.0) * 1024 * 1024 * 1024),
         "file_index": 0,
@@ -580,6 +589,11 @@ def status(model_id: str) -> dict:
         raise KeyError(f"unknown model id: {model_id}")
     target = _target_path(task)
     group = task.get("group", "image")
+    installed = is_task_installed(task)
+    st = _install_state.get(model_id, {})
+    state = st.get("state") or ("done" if installed else "idle")
+    if installed and state == "idle":
+        state = "done"
     return {
         "id": model_id,
         "kind": group,
@@ -589,10 +603,10 @@ def status(model_id: str) -> dict:
         "label": task.get("note") or task.get("repo") or task.get("url") or model_id,
         "license": task.get("license", ""),
         "path": str(target),
-        "installed": is_task_installed(task),
+        "installed": installed,
         "installed_gb": round(_dir_gb(target), 2),
-        "state": _install_state.get(model_id, {}).get("state", "idle"),
-        "error": _install_state.get(model_id, {}).get("error", ""),
+        "state": state,
+        "error": st.get("error", ""),
     }
 
 

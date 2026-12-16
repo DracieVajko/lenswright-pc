@@ -1,3 +1,5 @@
+import logging
+logger = logging.getLogger(__name__)
 #!/usr/bin/env python3
 """Download diffusion models into DiffusionServer/models/ (resumable).
 
@@ -520,7 +522,7 @@ def is_prepared(task) -> bool:
             if check(task):
                 return True
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     return (BASE / task["target"] / READY_FILE).is_file()
 
 
@@ -664,7 +666,7 @@ def main():
         from unified import secrets as _secrets
         _secrets.load_and_apply()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
     if args.list:
         print("Models:", flush=True)

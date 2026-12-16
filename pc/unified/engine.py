@@ -1,10 +1,10 @@
-"""Engine init + real inpaint delegation.
+"""Engine initialization and real inpaint delegation.
 
-diffusion_server.py keeps globals (_pipe, _args, registry) and cannot infer
-without a CLI init. init_diffusion_engine() initializes it in lazy mode
-(registry from models.json, no weights) by setting a minimal _args
-Namespace — called once at unified_server startup, never on import.
-Without torch/diffusers it returns False and unified_server uses the placeholder/stub path.
+diffusion_server.py keeps model state in module globals. init_diffusion_engine()
+initializes its registry in lazy mode through diffusion_server.ensure_registry()
+(no weights loaded) and is called once at unified_server startup, never on
+import. Without torch/diffusers it returns False and callers use the
+placeholder fallback.
 """
 import base64
 import logging

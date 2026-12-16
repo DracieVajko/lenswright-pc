@@ -1,4 +1,6 @@
 """Custom-model deletion must never remove a real catalogue model."""
+import logging
+logger = logging.getLogger(__name__)
 import pytest
 
 from unified import model_finder as mf
@@ -51,5 +53,6 @@ def test_delete_refuses_paths_outside_models(monkeypatch, tmp_path):
         try:
             mf.delete_custom(bad)
         except (ValueError, KeyError):
+            logger.debug("skipping after exception", exc_info=True)
             continue
         raise AssertionError(f"delete accepted {bad!r}")

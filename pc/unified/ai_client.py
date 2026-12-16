@@ -52,7 +52,7 @@ class AIProviderConfig:
 class AIResponse:
     text: str
     provider: str
-    model: str
+    model: str | None
     tokens_in: int | None = None
     tokens_out: int | None = None
     latency_ms: int | None = None

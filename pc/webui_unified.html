@@ -2548,7 +2548,7 @@ let _previewPath = '';
 async function openOutputFile(path){
   if(!path) return;
   try {
-    const r = await fetch('/v1/outputs/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:path})});
+    const r = await fetch('/v1/outputs/open-file', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:path})});
     const j = await r.json().catch(()=>({}));
     if(!r.ok){ log('open failed: '+(j.error||r.status)); alert(j.error||('Error '+r.status)); return; }
     log('opened '+path+' in default app');
@@ -2592,7 +2592,7 @@ async function deleteOutput(path){
 }
 async function openOutputsFolder(){
   try {
-    const r = await fetch('/v1/outputs/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:''})});
+    const r = await fetch('/v1/outputs/open', {method:'POST'});
     const j = await r.json().catch(()=>({}));
     if(!r.ok){ log('open folder failed: '+(j.error||r.status)); alert(j.error||('Error '+r.status)); return; }
     log('opened '+(j.dir || 'outputs folder'));

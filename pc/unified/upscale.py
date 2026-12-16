@@ -131,13 +131,13 @@ def release() -> bool:
         import gc
         gc.collect()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         import torch
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return had
 
 

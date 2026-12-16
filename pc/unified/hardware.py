@@ -15,6 +15,8 @@ Detection never loads a model and never initializes a GPU runtime beyond what
 the imported framework already does. Missing data is reported as unknown.
 """
 from __future__ import annotations
+import logging
+logger = logging.getLogger(__name__)
 
 import os
 import sys
@@ -119,7 +121,7 @@ def accelerator_label() -> str:
         if "DmlExecutionProvider" in providers:
             return "directml"
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return "cpu"
 
 
@@ -136,7 +138,7 @@ def nvidia_present() -> bool:
             return bool(torch.cuda.is_available()
                         and not getattr(torch.version, "hip", None))
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     import shutil
 
     return shutil.which("nvidia-smi") is not None

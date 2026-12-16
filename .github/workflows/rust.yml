@@ -32,7 +32,7 @@ jobs:
           workspaces: rust
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
-      # Core crates only: lw-desktop needs a system WebView (webkit2gtk on Linux).
+      # Core crates only: every shipped crate (lw-gui uses egui/glow, no WebView).
       - name: cargo clippy
         run: cargo clippy -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-cli -p lw-native -p lw-gui
 
@@ -61,7 +61,7 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libx11-dev libxcursor-dev \
             libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev
       - name: cargo test
-        run: cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native
+        run: cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native -p lw-cli -p lw-gui
       - name: cargo build (release)
         run: cargo build --release -p lw-server -p lw-cli -p lw-native -p lw-gui
 

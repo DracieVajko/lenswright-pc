@@ -27,7 +27,7 @@
 param(
     [string[]]$LegacyServices = @("Lenswright", "whisper-api"),
     [string[]]$LegacyDirs = @("C:\Program Files\Whisper Api"),
-    [string]$LegacyNssm = "D:\AI\DiffusionServer\nssm.exe",
+    [string]$LegacyNssm = "nssm.exe",
     [switch]$KeepFiles
 )
 

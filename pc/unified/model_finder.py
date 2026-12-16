@@ -193,7 +193,7 @@ def _run_add_url(url: str, target_name: str, file_name: str, key: str, kind: str
                 if leftover is not None:
                     leftover.unlink(missing_ok=True)
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
 
 
 def _run_add(repo_id: str, target_name: str, key: str):

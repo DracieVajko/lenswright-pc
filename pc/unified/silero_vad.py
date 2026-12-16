@@ -167,6 +167,6 @@ def transcribe_with_vad(
                 os.remove(tmp_path)
                 os.rmdir(tmp_dir)
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
 
     return " ".join(all_text_parts), detected or language or "unknown", speech_segments

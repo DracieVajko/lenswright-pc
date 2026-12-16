@@ -26,6 +26,8 @@ Usage:
 
 Re-running skips files whose .txt already exists and is non-empty.
 """
+import logging
+logger = logging.getLogger(__name__)
 import json
 import os
 import re
@@ -75,7 +77,7 @@ def _default_threads() -> int:
         if physical:
             return int(physical)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return os.cpu_count() or 4
 
 

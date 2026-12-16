@@ -123,7 +123,7 @@ def _load():
             try:
                 fn()
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
     vae = getattr(pipe, "vae", None)
     for name in ("enable_tiling", "enable_slicing"):
         fn = getattr(vae, name, None)
@@ -131,15 +131,15 @@ def _load():
             try:
                 fn()
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
     try:
         pipe.enable_attention_slicing()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         pipe.set_progress_bar_config(disable=True)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     _pipe = pipe
     return pipe
 
@@ -156,7 +156,7 @@ def release() -> bool:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return had
 
 

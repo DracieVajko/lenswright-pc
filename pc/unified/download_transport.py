@@ -6,6 +6,8 @@ and whether partial files can be resumed. It never downloads anything and
 never reads a token.
 """
 from __future__ import annotations
+import logging
+logger = logging.getLogger(__name__)
 
 import importlib.util
 import shutil
@@ -40,7 +42,7 @@ def _disk_reason() -> str | None:
         if free < 2 * 1024 ** 3:
             return f"Less than 2 GB free on {target.drive or target}; downloads may fail."
     except OSError:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return None
 
 

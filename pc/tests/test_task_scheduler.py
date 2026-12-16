@@ -1,5 +1,4 @@
 """TaskScheduler must transcribe and save before it deletes a source file."""
-from pathlib import Path
 
 import pytest
 

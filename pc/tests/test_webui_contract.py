@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 def test_webui_exposes_new_contract():
-    html = Path("pc/webui_unified.html").read_text(encoding="utf-8")
+    html = (Path(__file__).resolve().parents[2] / "pc" / "webui_unified.html").read_text(encoding="utf-8")
     for token in (
         "trOutput",
         "trDelete",

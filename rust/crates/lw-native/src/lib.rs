@@ -28,10 +28,6 @@ pub struct NativeConfig {
     pub bind: String,
     /// Whether to run as a Windows service.
     pub run_as_service: bool,
-    /// Whether to minimize to system tray on close.
-    pub minimize_to_tray: bool,
-    /// Whether to start at Windows login.
-    pub start_at_login: bool,
     /// Maximum concurrent engine processes (1 = minimum RAM).
     pub max_engines: usize,
     /// Request timeout in seconds.
@@ -64,8 +60,6 @@ impl Default for NativeConfig {
             port: 8101,
             bind: "127.0.0.1".to_string(),
             run_as_service: false,
-            minimize_to_tray: true,
-            start_at_login: false,
             max_engines: 1,
             timeout_secs: 300,
             sd_cli: None,
@@ -123,11 +117,6 @@ pub struct AppState {
     server_addr: std::net::SocketAddr,
     /// Shutdown signal.
     shutdown_tx: tokio::sync::broadcast::Sender<()>,
-}
-
-/// Main entry point for the native application.
-pub async fn run(config: NativeConfig) -> anyhow::Result<()> {
-    run_headless(config).await
 }
 
 /// Run in headless mode (server only, no UI, no service).
@@ -199,6 +188,7 @@ pub async fn run_headless(config: NativeConfig) -> anyhow::Result<()> {
 async fn create_server_state(config: &NativeConfig) -> anyhow::Result<lw_server::AppState> {
     let mut state = lw_server::AppState::new(&config.models_dir);
     state.data_dir = config.data_dir.clone();
+    state.autostart_args = vec!["--headless".to_string()];
     state.timeout = Duration::from_secs(config.timeout_secs);
 
     // Apply engine overrides
@@ -282,7 +272,6 @@ mod tests {
         let config = NativeConfig::default();
         assert_eq!(config.port, 8101);
         assert_eq!(config.max_engines, 1);
-        assert!(config.minimize_to_tray);
         assert!(config.lazy_load.enabled);
         assert_eq!(config.lazy_load.idle_timeout_secs, 900); // 15 minutes
     }

@@ -90,7 +90,7 @@ if "%CLEAN%"=="true" (
 
 :: Build
 echo Building Lenswright Native...
-set CARGO_ARGS=build --release -p lw-native
+set CARGO_ARGS=build --release -p lw-native -p lw-gui
 if "%TOOLCHAIN%"=="MSVC" (
     set CARGO_ARGS=%CARGO_ARGS% --target x86_64-pc-windows-msvc
 )

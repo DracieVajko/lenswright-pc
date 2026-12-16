@@ -62,7 +62,7 @@ def _windows_memory() -> tuple[int | None, int | None]:
         if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
             return int(status.ullTotalPhys), int(status.ullAvailPhys)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return None, None
 
 
@@ -115,7 +115,7 @@ def _cpu_flags() -> list[str]:
                 if line.lower().startswith("flags"):
                     return line.split(":", 1)[1].split()
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     if sys.platform == "darwin":
         raw = _run(["sysctl", "-n", "machdep.cpu.features"])
         if raw:
@@ -236,7 +236,7 @@ def accelerator_profile() -> dict[str, Any]:
         import onnxruntime  # noqa: F401
         onnx_providers = list(onnxruntime.get_available_providers())
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return {
         "cuda_driver": bool(shutil.which("nvidia-smi")),
         "vulkan_loader": bool(shutil.which("vulkaninfo")
