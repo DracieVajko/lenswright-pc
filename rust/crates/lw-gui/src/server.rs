@@ -24,6 +24,19 @@ pub fn start(
     let addr = rt.block_on(async move {
         let mut state = lw_server::AppState::new(&models_dir);
         state.data_dir = data_dir.clone();
+        // Track which model is loaded (one at a time, off after the idle
+        // timeout) so the Overview "Loaded now" card and /v1/models/resident
+        // are live, matching the headless lw-native service.
+        let lazy_cfg = lw_server::lazy_loader::LazyModelConfig::default();
+        let lazy = std::sync::Arc::new(lw_server::lazy_loader::LazyModelManager::new(
+            lazy_cfg.clone(),
+        ));
+        state.lazy_models = Some(lazy.clone());
+        if lazy_cfg.enabled {
+            tokio::spawn(async move {
+                lazy.idle_monitor().await;
+            });
+        }
         let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
             Ok(l) => l,
             Err(_) => tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?,

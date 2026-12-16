@@ -113,6 +113,8 @@ pub struct App {
     pub models: Vec<Value>,
     pub catalogue: Vec<Value>,
     pub outputs: Vec<Value>,
+    /// `/v1/models/resident` response: what is loaded right now (or none).
+    pub resident: Option<Value>,
     /// Image preview thumbnails keyed by output rel path (e.g. "image/x.png").
     pub thumbs: HashMap<String, TextureHandle>,
     /// Thumbnail fetches already in flight so a refresh never duplicates them.
@@ -222,6 +224,7 @@ impl App {
             models: Vec::new(),
             catalogue: Vec::new(),
             outputs: Vec::new(),
+            resident: None,
             thumbs: HashMap::new(),
             thumb_pending: HashSet::new(),
             tasks: Vec::new(),
@@ -311,6 +314,8 @@ impl App {
             self.log("BTN", "tab", tab.label());
             if tab == Tab::Outputs {
                 self.refresh_outputs();
+            } else if tab == Tab::Overview {
+                self.refresh_resident();
             } else if tab == Tab::Tasks {
                 self.refresh_tasks();
             } else if tab == Tab::Models {
@@ -382,9 +387,23 @@ impl App {
                 let rows = v["outputs"].as_array().cloned().unwrap_or_default();
                 let _ = tx.send(Msg::Outputs(rows));
             }
+            if let Ok(v) = api.get_json("/v1/models/resident").await {
+                let _ = tx.send(Msg::Resident(v));
+            }
             if let Ok(v) = api.get_json("/v1/tasks").await {
                 let rows = v["tasks"].as_array().cloned().unwrap_or_default();
                 let _ = tx.send(Msg::Tasks(rows));
+            }
+        });
+    }
+
+    /// Refresh what is loaded right now (`/v1/models/resident`).
+    pub fn refresh_resident(&self) {
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            if let Ok(v) = api.get_json("/v1/models/resident").await {
+                let _ = tx.send(Msg::Resident(v));
             }
         });
     }
@@ -527,6 +546,7 @@ impl App {
                     self.thumbs.insert(path, tex);
                 }
             }
+            Msg::Resident(v) => self.resident = Some(v),
             Msg::Tasks(rows) => self.tasks = rows,
             Msg::Image { tag, image, info } => {
                 match decode_texture(ctx, &format!("img-{tag}"), &image) {
@@ -574,6 +594,7 @@ impl App {
                     }
                 }
                 self.refresh_outputs();
+                self.refresh_resident();
             }
             Msg::ImageErr { tag, error } => {
                 self.log("ERROR", tag, &error);

@@ -56,6 +56,16 @@ struct LoadedModel {
     memory_mb: u64,
 }
 
+/// Public snapshot of one resident model, for `/v1/models/resident`.
+#[derive(Debug, Clone, Serialize)]
+pub struct LoadedEntry {
+    pub id: String,
+    pub model: String,
+    pub memory_mb: u64,
+    pub loaded_secs: u64,
+    pub idle_secs: u64,
+}
+
 /// Lazy model manager.
 #[derive(Debug)]
 pub struct LazyModelManager {
@@ -195,6 +205,30 @@ impl LazyModelManager {
             );
         }
         self.access_times.write().clear();
+    }
+
+    /// Snapshot of the models tracked as loaded/resident (sorted by id).
+    pub fn loaded_entries(&self) -> Vec<LoadedEntry> {
+        let now = Instant::now();
+        let mut out: Vec<LoadedEntry> = self
+            .loaded
+            .read()
+            .values()
+            .map(|m| LoadedEntry {
+                id: m.model_id.clone(),
+                model: m
+                    .model_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("")
+                    .to_string(),
+                memory_mb: m.memory_mb,
+                loaded_secs: now.saturating_duration_since(m.loaded_at).as_secs(),
+                idle_secs: now.saturating_duration_since(m.last_accessed).as_secs(),
+            })
+            .collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
     }
 
     /// Get currently loaded model IDs.

@@ -129,16 +129,39 @@ impl App {
         ui.add_space(16.0);
 
         let image_models = self.models_of_kind(&["image"]);
-        let audio_models = self.models_of_kind(&["audio"]);
         let installed = self
             .models
             .iter()
             .filter(|m| m["installed"].as_bool().unwrap_or(false))
             .count();
-        let audio_name = audio_models
-            .first()
-            .map(|(id, _)| id.clone())
-            .unwrap_or_else(|| "?".to_string());
+        // "Loaded now" comes from /v1/models/resident: what the lazy loader
+        // holds right now, or None.
+        let resident_rows: Vec<Value> = self
+            .resident
+            .as_ref()
+            .and_then(|r| r["resident"].as_array().cloned())
+            .unwrap_or_default();
+        let (loaded_name, loaded_detail) = match resident_rows.first() {
+            Some(r) => {
+                let mut name = r["model"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| r["id"].as_str())
+                    .unwrap_or("model")
+                    .to_string();
+                if resident_rows.len() > 1 {
+                    name.push_str(&format!(" (+{})", resident_rows.len() - 1));
+                }
+                let mb = r["memory_mb"].as_u64().unwrap_or(0);
+                let detail = if mb > 0 {
+                    format!("Resident · ~{mb} MB")
+                } else {
+                    "Resident".to_string()
+                };
+                (name, detail)
+            }
+            None => ("None".to_string(), "No model loaded".to_string()),
+        };
 
         theme::status_block(ui, &pal, |ui| {
             ui.horizontal(|ui| {
@@ -154,10 +177,8 @@ impl App {
             ui.add_space(6.0);
             let msg = if self.server_ok {
                 format!(
-                    "Server is online. {} image models are ready. A model is chosen when the render starts. \
-                     Transcription model {} is installed and loads on first use.",
+                    "Server is online. {} image models are ready. A model is chosen when the render starts.",
                     image_models.len(),
-                    audio_name
                 )
             } else {
                 "Server is offline.".to_string()
@@ -168,27 +189,23 @@ impl App {
 
         // 2x2 stat cards (same order and copy as the WebUI).
         let base = self.base.trim_start_matches("http://").to_string();
-        let cards: [(&str, String, &str); 4] = [
+        let cards: [(&str, String, String); 4] = [
             (
                 "Image models available",
                 image_models.len().to_string(),
-                "Ready to generate images",
+                "Ready to generate images".to_string(),
             ),
             (
                 "Model for the next render",
                 "On demand".to_string(),
-                "Loaded when a job starts",
+                "Loaded when a job starts".to_string(),
             ),
+            ("Loaded now", loaded_name, loaded_detail),
             (
-                "Transcription model",
-                audio_name,
-                if audio_models.is_empty() {
-                    "No audio model installed"
-                } else {
-                    "Installed · loads on first use"
-                },
+                "API address",
+                base,
+                "For other apps and the phone".to_string(),
             ),
-            ("API address", base, "For other apps and the phone"),
         ];
         for pair in cards.chunks(2) {
             ui.columns(2, |cols| {
