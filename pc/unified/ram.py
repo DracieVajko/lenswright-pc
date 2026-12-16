@@ -12,7 +12,6 @@ model" case without refusing loads that would have fit.
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -41,14 +40,14 @@ def free_ram_gb() -> float | None:
         if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
             return st.ullAvailPhys / (1024 ** 3)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         with open("/proc/meminfo") as f:
             for line in f:
                 if line.startswith("MemAvailable:"):
                     return int(line.split()[1]) / (1024 ** 2)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return None
 
 
@@ -75,14 +74,14 @@ def total_ram_gb() -> float | None:
         if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
             return st.ullTotalPhys / (1024 ** 3)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         with open("/proc/meminfo") as f:
             for line in f:
                 if line.startswith("MemTotal:"):
                     return int(line.split()[1]) / (1024 ** 2)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return None
 
 

@@ -1,4 +1,6 @@
 """Registry — models.json (images) + Whisper list (audio) as one source."""
+import logging
+logger = logging.getLogger(__name__)
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,7 @@ def load_image_registry():
             try:
                 return json.loads(p.read_text(encoding="utf-8"))
             except Exception:
+                logger.debug("skipping after exception", exc_info=True)
                 continue
     return {"default_model": "DreamShaper_8", "models": {}, "port": 8101}
 

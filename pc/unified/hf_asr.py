@@ -140,7 +140,7 @@ def release() -> bool:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return had
 
 

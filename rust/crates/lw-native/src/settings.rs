@@ -22,8 +22,6 @@ pub struct Settings {
     pub models: ModelSettings,
     /// Server/API settings.
     pub server: ServerSettings,
-    /// UI/Appearance settings.
-    pub ui: UiSettings,
     /// Performance/Resource settings.
     pub performance: PerformanceSettings,
     /// Advanced/Developer settings.
@@ -36,12 +34,6 @@ pub struct Settings {
 /// General application behavior settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneralSettings {
-    /// Start application at Windows login.
-    pub start_at_login: bool,
-    /// Minimize to system tray on close.
-    pub minimize_to_tray: bool,
-    /// Show splash screen on startup.
-    pub show_splash: bool,
     /// Check for updates automatically.
     pub auto_update: bool,
     /// Update channel (stable, beta, nightly).
@@ -55,9 +47,6 @@ pub struct GeneralSettings {
 impl Default for GeneralSettings {
     fn default() -> Self {
         Self {
-            start_at_login: false,
-            minimize_to_tray: true,
-            show_splash: true,
             auto_update: true,
             update_channel: "stable".to_string(),
             language: "en".to_string(),
@@ -141,42 +130,6 @@ impl Default for ServerSettings {
             max_body_size_mb: 100,
             websocket_enabled: true,
             rate_limit_rpm: 60,
-        }
-    }
-}
-
-/// UI/Appearance settings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UiSettings {
-    /// Theme mode (light, dark, system).
-    pub theme: String,
-    /// Custom accent color (hex).
-    pub accent_color: String,
-    /// Font scaling factor (0.8 - 1.5).
-    pub font_scale: f32,
-    /// Compact mode (reduced spacing).
-    pub compact_mode: bool,
-    /// Show advanced options in UI.
-    pub show_advanced: bool,
-    /// Animation speed multiplier.
-    pub animation_speed: f32,
-    /// Sidebar width in pixels.
-    pub sidebar_width: f32,
-    /// Panel border radius.
-    pub border_radius: f32,
-}
-
-impl Default for UiSettings {
-    fn default() -> Self {
-        Self {
-            theme: "system".to_string(),
-            accent_color: "#010120".to_string(),
-            font_scale: 1.0,
-            compact_mode: false,
-            show_advanced: false,
-            animation_speed: 1.0,
-            sidebar_width: 232.0,
-            border_radius: 8.0,
         }
     }
 }
@@ -457,7 +410,6 @@ impl Settings {
             general: GeneralSettings::default(),
             models: ModelSettings::default(),
             server: ServerSettings::default(),
-            ui: UiSettings::default(),
             performance: PerformanceSettings::default(),
             advanced: AdvancedSettings::default(),
             secrets: SecretsStore::new(),
@@ -542,14 +494,6 @@ impl Settings {
             errors.push("GPU memory fraction must be between 0.1 and 1.0".to_string());
         }
 
-        if self.ui.font_scale < 0.5 || self.ui.font_scale > 2.0 {
-            errors.push("Font scale must be between 0.5 and 2.0".to_string());
-        }
-
-        if self.ui.animation_speed < 0.1 || self.ui.animation_speed > 3.0 {
-            errors.push("Animation speed must be between 0.1 and 3.0".to_string());
-        }
-
         errors
     }
 }
@@ -578,7 +522,6 @@ mod tests {
         std::fs::create_dir_all(&config_dir).unwrap();
 
         let mut settings = Settings::default();
-        settings.general.start_at_login = true;
         settings.server.port = 9000;
         settings.performance.max_engines = 2;
         settings.secrets.set("test_key", "test_value".to_string());
@@ -600,7 +543,6 @@ mod tests {
         let loaded = Settings::load().unwrap_or_else(|_| Settings::default());
         // Note: This test would need the config dir to be overridden
         // For now just verify the structure works
-        assert_eq!(settings.general.start_at_login, true);
         assert_eq!(settings.server.port, 9000);
         assert_eq!(settings.performance.max_engines, 2);
     }

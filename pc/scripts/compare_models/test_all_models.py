@@ -1,5 +1,7 @@
 """Complete transcription test: ALL models — Whisper small/turbo/large, Nemotron 0.6B, Gemma4 post-processing."""
 
+import logging
+logger = logging.getLogger(__name__)
 import sys
 from pathlib import Path
 
@@ -161,7 +163,7 @@ def main():
     try:
         AUDIO_OUT.unlink(missing_ok=True)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
     print("\n" + "=" * 70)
     print("VSETKY TESTY DOKONCENE!")

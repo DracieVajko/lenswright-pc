@@ -37,21 +37,22 @@ Platform-specific:
 ## Current PC topology
 
 ```
-pc/webui_unified.html
-        │ HTTP / WebSocket
+lenswright (lw-gui, egui) / lw-native (headless)
+        │  embed lw-server in-process
         ▼
-pc/unified_server.py  (FastAPI composition root)
+lw-server (Axum 127.0.0.1:8101)
         │
-        ├── pc/unified/media_routes.py
-        ├── pc/unified/runtime_registry.py   (inventory, no engine load)
-        ├── pc/unified/model_catalog.py      (downloads/install state)
-        ├── pc/unified/registry.py           (models.json + Whisper)
-        └── engines (torch/diffusers, ONNX LCM, Real-ESRGAN, VLM, faster-whisper)
+        ├── lw-engine: model discovery/classification, process runner
+        │       └── child processes: sd-cli, llama-mtmd-cli, whisper-cli, ffmpeg
+        ├── lw-server modules: catalogue, model manager, lazy loader,
+        │       outputs (+ .meta sidecars), jobs, tasks, live WS, autostart
+        └── pc/webui_unified.html (embedded, served at /webui)
 ```
 
-The runtime registry is intentionally lightweight. It reads manifests and
-probes module/binary/path presence; it never loads a model. The WebUI must not
-own inference; it talks to the local API.
+The Rust server is the current PC product. The earlier Python topology
+(`pc/unified_server.py` + `pc/unified/media_routes.py` + torch/ONNX engines)
+remains in `pc/` as a legacy reference server and shares the same WebUI and API
+shape; root install/launch scripts target the Rust binaries.
 
 ## Current Android topology
 

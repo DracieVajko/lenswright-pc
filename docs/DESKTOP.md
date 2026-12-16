@@ -1,57 +1,39 @@
-# Lenswright desktop app (Rust)
+# Lenswright native desktop app (`lw-gui` / `lenswright`)
 
-`lw-desktop` is the native desktop shell: one Rust binary that starts the
-`lw-server` API in-process and shows the existing WebUI in the operating
-system's WebView (WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS).
+The desktop app is a normal native window built with egui/glow — no WebView,
+no browser and no Electron. It embeds the same `lw-server` on loopback and
+mirrors the WebUI's design and behaviour.
 
-There is deliberately no second UI implementation. The window renders the same
-`pc/webui_unified.html` that the browser WebUI serves, so the two cannot drift
-apart, and every button talks to the same Rust endpoints.
+- **Screens** (sidebar): Overview, Generate, Transcribe, Upscale, Caption,
+  Edit & Inpaint, Tools (local chat), Outputs, Models (installed +
+  catalogue downloads + Hugging Face search), Settings, Tasks.
+- **Theme**: light default with a dark toggle (persisted); hero panel, stat
+  cards, console panel and recent outputs use the same palette and geometry as
+  `pc/webui_unified.html`.
+- **Outputs**: thumbnails for images, kind icons for audio/video/text, file
+  size + generation time, Open in the default app, Delete.
+- **Settings**: theme, login autostart (`--minimized`), engine/runtime info,
+  data folder, WebUI link.
+- **Server**: starts `lw-server` on `127.0.0.1:8101` (next free port if busy)
+  with the lazy model manager + 15-minute idle unload.
+- **CLI flags**: `--models <dir>`, `--data-dir <dir>`, `--port <n>`,
+  `--headless` (server only, no window), `--minimized` (used by login
+  autostart: starts minimised to the taskbar).
 
-## Run
+## Build and run
 
 ```bash
 cd rust
-cargo run --release -p lw-desktop -- --models /path/to/models
+cargo build --release -p lw-gui
+./target/release/lenswright --models ../models       # lenswright.exe on Windows
 ```
 
-Windows:
+On Windows `build_lw_native.ps1` builds both `lw-native.exe` and
+`lenswright.exe`. Linux needs the X11/Wayland/GL development headers
+(`libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+libgl1-mesa-dev libegl1-mesa-dev libwayland-dev`); macOS needs the Xcode
+command line tools.
 
-```powershell
-cd rust
-cargo run --release -p lw-desktop -- --models D:\AI\LensWright\LenswrightPC\pc\models
-```
-
-Options:
-
-| Flag | Meaning |
-|---|---|
-| `--models <dir>` | Models root for the embedded server (default `models`) |
-| `--url <url>` | Open an already running Lenswright server instead of starting one |
-
-The embedded server binds `127.0.0.1:0` (a free port) and prints the URL it
-opened.
-
-## Updates
-
-Settings -> About -> Updates calls the Rust `/v1/update/check` and
-`/v1/update/apply` endpoints. The server finds the repository root from
-`LW_REPO_DIR` or by walking up from the current directory, so start the app
-from the checkout (or set `LW_REPO_DIR`) for updates to work. A copy without
-`.git` reports that honestly instead of pretending to update.
-
-After an update, restart the app: the WebUI HTML is compiled into the binary.
-
-## Platform packages
-
-- Windows: WebView2 runtime (present on Windows 11). `WebView2Loader.dll` is
-  copied next to the executable by `build.rs`, so `cargo run -p lw-desktop`
-  works without editing PATH.
-- Linux: `libwebkit2gtk-4.1-dev` (or the runtime package) and `libgtk-3`.
-- macOS: nothing extra.
-
-## What it is not
-
-It is not an egui-style custom-drawn UI. The "native" part is the Rust process,
-the Rust server and the OS WebView; the layout is the WebUI by design, because
-the requirement was that it looks the same.
+The old `lw-desktop` WebView shell crate has been removed: it duplicated the
+UI stack and depended on WebView2/WebKitGTK, which the native app does not
+need.

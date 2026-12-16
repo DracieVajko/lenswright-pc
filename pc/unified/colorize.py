@@ -76,7 +76,7 @@ def _ensure_nvidia_dlls():
         from unified.onnx_env import register_nvidia_dlls
         register_nvidia_dlls()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
 
 def _get_session(model_id: str = _DEFAULT_MODEL):

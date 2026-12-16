@@ -1359,7 +1359,7 @@ impl App {
             match action {
                 "open" => {
                     if let Err(e) = api
-                        .post_json("/v1/outputs/open", &serde_json::json!({"path": path}))
+                        .post_json("/v1/outputs/open-file", &serde_json::json!({"path": path}))
                         .await
                     {
                         let _ = tx.send(Msg::Toast(e));

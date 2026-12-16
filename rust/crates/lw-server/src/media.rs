@@ -453,7 +453,7 @@ pub async fn compress(
 pub async fn info(State(state): State<AppState>, mp: Multipart) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
     let value = probe(&state, &up.file_path).await;
-    Ok(Json(value))
+    Ok(Json(json!({"info": value, "request_id": up.rid()})))
 }
 
 pub async fn raw(State(state): State<AppState>, mp: Multipart) -> Result<Json<Value>, ApiError> {

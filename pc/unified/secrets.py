@@ -153,7 +153,7 @@ def save(updates: dict) -> dict:
         try:
             os.chmod(SETTINGS_PATH, 0o600)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     _apply_env(current)
     logger.info("Settings saved (secrets redacted)")
     return public_view()

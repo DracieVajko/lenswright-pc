@@ -4,6 +4,8 @@ The model is downloaded lazily on first use (tar.bz2 from the sherpa-onnx
 release assets) and extracted under pc/models/supertonic-3-tts-int8. Synthesis
 returns PCM; encoding to mp3/aac/opus/... is done with ffmpeg.
 """
+import logging
+logger = logging.getLogger(__name__)
 import array
 import os
 import subprocess
@@ -76,7 +78,7 @@ def _download_and_extract():
         try:
             final.unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     except Exception as e:
         _last_error = str(e)[:300]
         raise
@@ -206,7 +208,7 @@ def synthesize_bytes(text: str, voice: str = "0", speed: float = 1.0,
             wav_path.unlink(missing_ok=True)
             tmpdir.rmdir()
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
         return data, "audio/wav"
     out_path = tmpdir / f"out.{fmt}"
     # ffmpeg codec selection
@@ -228,11 +230,11 @@ def synthesize_bytes(text: str, voice: str = "0", speed: float = 1.0,
         try:
             p.unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     try:
         tmpdir.rmdir()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     content_types = {
         "mp3": "audio/mpeg", "aac": "audio/aac", "m4a": "audio/mp4",
         "opus": "audio/opus", "ogg": "audio/ogg", "flac": "audio/flac",

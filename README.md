@@ -19,7 +19,7 @@ one model catalogue, one WebUI - everything runs on your own hardware.
 ```powershell
 git clone https://github.com/DracieVajko/lenswright-pc.git
 cd lenswright-pc
-.\build_lw_native.ps1          # builds lw-native.exe; add lw-gui for the native app (lenswright.exe)
+.\build_lw_native.ps1          # builds lw-native.exe and the native app lenswright.exe
 ```
 
 ### Linux / macOS
@@ -49,12 +49,13 @@ The native app (`lw-gui` → `lenswright.exe` / `lenswright`) embeds the same
 Transcribe, Upscale, Caption, Edit & Inpaint, Models, Tasks, Outputs,
 Settings. It builds on Windows, macOS and Linux (CI builds all three).
 
-> The native app requires no WebView. `lw-desktop` (WebView shell) remains as
-> an optional alternative.
+> The native app requires no WebView (the old `lw-desktop` WebView shell was
+> removed).
 
 > The `pc/` folder is the legacy Python/FastAPI server kept for reference and
-> for tools that still depend on it (`install.ps1`, `Start-Lenswright.bat`).
-> The Rust server in `rust/` is the current product.
+> Python-only tooling; its installers live under `pc/scripts/install-legacy.*`.
+> The Rust server in `rust/` is the current product, and the root
+> `install.ps1` / `install.sh` / `Start-Lenswright.bat` build and launch it.
 
 ## What is in the box
 
@@ -66,7 +67,7 @@ Settings. It builds on Windows, macOS and Linux (CI builds all three).
 | `rust/crates/lw-gui` | The native desktop app (`lenswright`): egui UI for Windows, macOS and Linux, embeds `lw-server` |
 | `rust/crates/lw-engine` | Model discovery, process runners for sd-cli / llama-mtmd-cli / whisper.cpp, FFmpeg builders |
 | `rust/crates/lw-gguf`, `lw-mmap`, `lw-moe` | GGUF reader, memory-mapped loading, MoE expert cache |
-| `rust/crates/lw-desktop`, `lw-cli` | Optional WebView shell and `lw` CLI |
+| `rust/crates/lw-cli` | `lw serve`, `lw models`, `lw inspect` CLI |
 | `data/catalogue/` | Unified PC + Android model catalogue (JSON/CSV/MD/YAML, additions, aliases) |
 | `data/runtimes/` | Runtime manifests (llama.cpp, whisper, ffmpeg, LiteRT, ...) |
 | `pc/` | Legacy Python server and its WebUI/tests |

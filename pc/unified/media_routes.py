@@ -425,7 +425,7 @@ async def restore(req: RestoreRequest):
         from unified.ocr_engine import reset_ocr_engine
         reset_ocr_engine()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     prompt = req.prompt or (
         "restore this old damaged photo, remove scratches, stains and fading, "
         "keep the original faces, clothing and composition, natural colors, "
@@ -499,7 +499,6 @@ async def restore(req: RestoreRequest):
 
 @router.post("/v1/images/face-restore")
 def face_restore(req: FaceRestoreRequest):
-    rid = req.request_id or f"req-{uuid.uuid4().hex[:8]}"
     if not req.image:
         return JSONResponse(status_code=400, content={"error": "missing image b64"})
     # GFPGAN v1.4 was removed: the ONNX export produced an invalid (pink/orb)
@@ -825,7 +824,7 @@ def _run_batch(bid: str, jobs: list, stop_on_error: bool) -> None:
                         try:
                             _P(tmp).unlink(missing_ok=True)
                         except Exception:
-                            pass
+                            logger.debug("ignored exception", exc_info=True)
                 else:
                     raise ValueError(f"unknown job type: {kind}")
             except Exception as e:
@@ -987,15 +986,6 @@ def _store_output(kind: str, ext: str, data: bytes, rid: str = "", stem: str = "
     }
 
 
-def _plain_text_response(text: str, ext: str, rid: str, engine: str, language: str):
-    meta = _store_output("text", ext, text.encode("utf-8"), rid)
-    resp = PlainTextResponse(text)
-    resp.headers["X-Output-Path"] = meta["path"]
-    resp.headers["X-Engine"] = engine
-    resp.headers["X-Language"] = language or "unknown"
-    return resp
-
-
 def _resolve_output_format(response_format: str, output_format: str) -> str:
     """Resolve Lenswright output_format with OpenAI response_format compatibility."""
     fmt = (response_format or "json").strip().lower()
@@ -1085,7 +1075,7 @@ def _patch_av_compat():
             return orig(*args, **kwargs)
         av.open = _open
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
 
 def _get_whisper_model(source, device: str, compute: str):
@@ -1135,7 +1125,7 @@ def release_whisper_cache() -> bool:
         import gc
         gc.collect()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return had
 
 
@@ -1212,23 +1202,6 @@ def _transcribe_with_whisper(tmp_path: str, wanted: str, language, rid: str = ""
             logger.warning(f"whisper CUDA failed ({str(e)[:140]}); retrying on CPU int8")
             return _run(_get_whisper_model(source, "cpu", "int8"), rid)
         raise
-
-
-def _segments_to_srt(segments: list) -> str:
-    def ts(t: float) -> str:
-        ms = round(t * 1000)
-        h, rem = divmod(ms, 3_600_000)
-        m, rem = divmod(rem, 60_000)
-        sec, ms = divmod(rem, 1000)
-        return f"{h:02d}:{m:02d}:{sec:02d},{ms:03d}"
-
-    lines = []
-    for i, seg in enumerate(segments, 1):
-        lines.append(str(i))
-        lines.append(f"{ts(seg['start'])} --> {ts(seg['end'])}")
-        lines.append(seg["text"])
-        lines.append("")
-    return "\n".join(lines)
 
 
 def _segments_to_vtt(segments: list) -> str:
@@ -1342,7 +1315,7 @@ async def _transcribe_with_splitting(audio_path: Path, wanted: str, language,
         import faster_whisper  # noqa: F401
         return _transcribe_single(audio_path, language)
     except ImportError:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
     try:
         # Use the audio splitter utility (remote service path): text only.
@@ -1494,7 +1467,7 @@ async def transcriptions(
             duration_hint = float(get_audio_duration(Path(tmp)) or 0.0)
             _job_update(rid, total=duration_hint)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
         if asr_engine is not None:
             if translation:
                 return JSONResponse(status_code=503, content={
@@ -1721,7 +1694,7 @@ async def transcriptions(
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
 
 @router.post("/v1/audio/transcribe-batch")
@@ -1891,7 +1864,7 @@ async def transcribe_batch(
                     try:
                         Path(tmp_path).unlink(missing_ok=True)
                     except Exception:
-                        pass
+                        logger.debug("ignored exception", exc_info=True)
 
         except Exception as e:
             logger.error(f"Batch transcription failed for {file.filename}: {e}")
@@ -2001,7 +1974,7 @@ async def realtime_asr(ws: WebSocket):
                         try:
                             get_live_store().mark_socket(live_sid, -1)
                         except Exception:
-                            pass
+                            logger.debug("ignored exception", exc_info=True)
                     live_sid = new_sid
                     try:
                         get_live_store().mark_socket(live_sid, 1)
@@ -2024,7 +1997,7 @@ async def realtime_asr(ws: WebSocket):
                 try:
                     buf.extend(base64.b64decode(msg.get("audio") or ""))
                 except Exception:
-                    pass
+                    logger.debug("ignored exception", exc_info=True)
             elif typ == "input_audio_buffer.clear":
                 buf.clear()
             elif typ == "input_audio_buffer.commit":
@@ -2067,20 +2040,20 @@ async def realtime_asr(ws: WebSocket):
                 break
             # Unknown control events are ignored on purpose.
     except WebSocketDisconnect:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     except Exception as e:
         logger.warning("realtime socket error: %s", str(e)[:200])
         try:
             await ws.send_json({"type": "error", "error": {
                 "type": "server_error", "message": str(e)[:300]}})
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     finally:
         if marked and live_sid:
             try:
                 get_live_store().mark_socket(live_sid, -1)
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
         _REALTIME_WS_CONNECTIONS = max(0, _REALTIME_WS_CONNECTIONS - 1)
 
 
@@ -2312,7 +2285,7 @@ async def audio_speech(req: SpeechRequest):
             from unified import tts_engine as _tts2
             err = (_tts2.last_error() or err)[:300]
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
         status = 503 if any(s in err.lower() for s in (
             "not installed", "not found", "no such file", "missing",
             "unavailable")) else 500
@@ -2335,7 +2308,7 @@ def audio_voices():
             engine = engine + "+kitten-tts"
             installed = True
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return {"voices": voices, "engine": engine, "installed": installed}
 
 
@@ -2425,7 +2398,7 @@ async def convert_video_endpoint(
         try:
             Path(out_path).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
         return {
             "file": out_b64,
@@ -2448,7 +2421,7 @@ async def convert_video_endpoint(
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
 
 @router.post("/v1/ffmpeg/convert-audio")
@@ -2490,7 +2463,7 @@ async def convert_audio_endpoint(
         try:
             Path(out_path).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
         return {
             "file": out_b64,
@@ -2512,7 +2485,7 @@ async def convert_audio_endpoint(
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
 
 @router.post("/v1/ffmpeg/convert-image")
@@ -2539,7 +2512,7 @@ async def convert_image_endpoint(
         try:
             Path(out_path).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
         return {
             "file": out_b64,
             "outputs": [out_meta],
@@ -2559,7 +2532,7 @@ async def convert_image_endpoint(
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
 
 _MEDIA_EXT_KINDS = {
@@ -2601,7 +2574,7 @@ async def _run_media_transform(file: UploadFile, rid: str, default_name: str,
         try:
             Path(out_path).unlink(missing_ok=True)
         except OSError:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
         return {
             "file": out_b64,
@@ -2623,7 +2596,7 @@ async def _run_media_transform(file: UploadFile, rid: str, default_name: str,
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
         except OSError:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
 
 @router.post("/v1/ffmpeg/extract-audio")
@@ -2687,7 +2660,7 @@ async def media_info_endpoint(
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
 
 
@@ -2771,7 +2744,7 @@ async def ffmpeg_run_endpoint(
                 if pth:
                     Path(pth).unlink(missing_ok=True)
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
 
 
 @router.post("/v1/cleanup")
@@ -2790,14 +2763,14 @@ async def cleanup_endpoint(
                         p.unlink()
                         deleted += 1
                     except Exception:
-                        pass
+                        logger.debug("ignored exception", exc_info=True)
             # Remove empty dirs.
             for d in sorted(_us().OUTPUT_DIR.rglob("*"), reverse=True):
                 if d.is_dir():
                     try:
                         d.rmdir()
                     except Exception:
-                        pass
+                        logger.debug("ignored exception", exc_info=True)
     except Exception as e:
         logger.warning("cleanup outputs failed: %s", e)
     # Whisper / model caches (best-effort).
@@ -2811,12 +2784,12 @@ async def cleanup_endpoint(
                     torch.cuda.empty_cache()
                     torch.cuda.ipc_collect()
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
             try:
                 from unified import ocr_engine as _ocr
                 _ocr.reset_ocr_engine()
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
             gc.collect()
             gc.collect()
             # Force the OS to reclaim Python's retained memory. Python's
@@ -2833,9 +2806,9 @@ async def cleanup_endpoint(
                     import ctypes
                     ctypes.CDLL("libc.so.6").malloc_trim(0)
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
     return {"deleted": deleted, "request_id": rid, "engine": "cleanup"}
 
 

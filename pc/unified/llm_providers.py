@@ -150,9 +150,13 @@ def process_with_external_llm(
         operation: Named operation (summary, cleanup, grammar, list, translate,
                    rewrite, meeting_notes). Uses default prompt if instruction
                    is not explicitly customized.
+        strict: When True, raise ``ProviderUnavailable`` if no provider is
+            configured or the call fails. When False (default), return the
+            original text unchanged as a best-effort enhancement.
 
-    Returns the original text unchanged if no provider is configured or the
-    call fails — the caller should treat this as a best-effort enhancement.
+    Returns the processed text, or the original text unchanged on failure when
+    ``strict`` is False. Raises ``ProviderUnavailable`` on failure when
+    ``strict`` is True.
     """
     cfg = _get_config()
     provider = cfg["provider"]
@@ -218,7 +222,7 @@ def process_with_external_llm(
             try:
                 release_model(model)
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
 
 
 def _extract_response_text(provider: str, data: dict) -> str:

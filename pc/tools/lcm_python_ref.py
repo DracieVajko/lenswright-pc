@@ -1,12 +1,13 @@
 """Standalone LCM-Dreamshaper ONNX pipeline (numpy + onnxruntime) for validation."""
 import json
 import math
+import os
 from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
 
-BASE = Path(r"D:\AI\DiffusionServer\models\LCM_Dreamshaper_ONNX")
+BASE = Path(os.environ.get("LCM_MODEL_DIR", str(Path(__file__).resolve().parents[2] / "models" / "LCM_Dreamshaper_ONNX")))
 VAE_SCALE = 0.18215
 NUM_TRAIN = 1000
 ORIGINAL_STEPS = 50
@@ -127,7 +128,7 @@ def generate(prompt, size=512, steps=4, seed=1):
 if __name__ == "__main__":
     for size in (256, 512):
         arr = generate("erruption volcano", size=size, steps=4)
-        out = Path(rf"D:\AI\DiffusionServer\py_lcm_{size}.png")
+        out = Path(f"py_lcm_{size}.png")
         # save PNG via PIL-free minimal writer
         import zlib
         from struct import pack

@@ -3,13 +3,12 @@
 Unit tests use a fake ONNX session, so no weights and no GPU are required.
 The real-model test is opt-in via LENSWRIGHT_RUN_MODEL_TESTS=1.
 """
+import logging
+logger = logging.getLogger(__name__)
 import base64
 import io
 import os
-import time
-import types
 
-import numpy as np
 import pytest
 from PIL import Image
 from unified import colorize as cz
@@ -76,7 +75,7 @@ def test_colorize_b64_unknown_model_falls_back_to_default():
     try:
         cz.colorize_b64(b64, model_id="does-not-exist")
     except RuntimeError:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
 
 @pytest.mark.skipif(not RUN_MODEL_TESTS, reason="set LENSWRIGHT_RUN_MODEL_TESTS=1")

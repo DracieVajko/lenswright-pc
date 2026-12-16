@@ -34,6 +34,8 @@ class ResidentModelGate:
         self.load_count = 0
         self.last_used = 0.0
         self._in_flight = 0
+        self._last_gc = 0.0
+        self._torch = "unset"
         # Called on unload (unified_server hooks engine release).
         self.on_unload = None
 
@@ -73,17 +75,30 @@ class ResidentModelGate:
         had = self._loaded_kind is not None
         self._loaded_kind = None
         self._loaded_id = None
-        try:
-            import gc
-            gc.collect()
-        except Exception as exc:
-            logger.debug("gc.collect failed: %s", exc)
-        try:
-            import torch
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-        except Exception as exc:
-            logger.debug("CUDA cache clear failed: %s", exc)
+        if not had:
+            return False
+        # A full gc.collect() on every model switch is expensive; throttle it
+        # to at most once per second and only when a model was actually released.
+        now = time.monotonic()
+        if now - self._last_gc >= 1.0:
+            self._last_gc = now
+            try:
+                import gc
+                gc.collect()
+            except Exception as exc:
+                logger.debug("gc.collect failed: %s", exc)
+        if self._torch == "unset":
+            try:
+                import torch as _torch_mod
+                self._torch = _torch_mod
+            except Exception:
+                self._torch = None
+        if self._torch is not None:
+            try:
+                if self._torch.cuda.is_available():
+                    self._torch.cuda.empty_cache()
+            except Exception as exc:
+                logger.debug("CUDA cache clear failed: %s", exc)
         return had
 
     def unload(self, reason="idle"):

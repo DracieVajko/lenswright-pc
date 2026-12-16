@@ -1,4 +1,6 @@
 """Optional bearer-token gate for the PC API."""
+import logging
+logger = logging.getLogger(__name__)
 import unified_server as us
 from fastapi.testclient import TestClient
 
@@ -82,4 +84,4 @@ def test_cross_origin_websocket_is_rejected():
                 "/v1/realtime", headers={"Origin": "https://evil.example"}):
             raise AssertionError("cross-origin websocket was accepted")
     except WebSocketDisconnect:
-        pass
+        logger.debug("ignored exception", exc_info=True)

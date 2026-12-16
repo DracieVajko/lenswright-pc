@@ -39,7 +39,7 @@ def detect_gpu_vendor() -> str:
             if "nvidia" in name or "geforce" in name or "rtx" in name or "quadro" in name:
                 return "nvidia"
     except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
     # Check via WMIC (Windows)
     try:
@@ -56,7 +56,7 @@ def detect_gpu_vendor() -> str:
             if "intel" in names or "iris" in names or "arc" in names:
                 return "intel"
     except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
     # Check via lspci (Linux)
     try:
@@ -70,7 +70,7 @@ def detect_gpu_vendor() -> str:
             if "intel" in out:
                 return "intel"
     except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
     return "unknown"
 
@@ -124,7 +124,7 @@ def has_ffmpeg_filter(filter_name: str, ffmpeg_path: str = "ffmpeg") -> bool:
                 if filter_name in r.stdout:
                     return True
             except (FileNotFoundError, subprocess.TimeoutExpired):
-                pass
+                logger.debug("ignored exception", exc_info=True)
     try:
         r = subprocess.run(
             [ffmpeg_path, "-filters"],
@@ -163,9 +163,6 @@ def detect_available_upscalers(ffmpeg_path: str = "ffmpeg") -> dict:
         "amd_fsr": False,
         "intel_ai_sr": False,
         "realesrgan": False,
-        "ffmpeg_sr_amf": False,
-        "ffmpeg_vpp_qsv": False,
-        "ffmpeg_vpp_qsv_ai_sr": False,
     }
 
     # Check FFmpeg filters

@@ -102,7 +102,7 @@ def transcribe_chunks(
     chunks: list[tuple[Path, float, float]],
     transcribe_fn,
     language: str | None = None
-) -> tuple[str, str]:
+) -> tuple[str, str | None]:
     """
     Transcribe multiple chunks and combine results with timestamps.
     
@@ -168,7 +168,7 @@ async def transcribe_with_splitting(
     transcribe_fn,
     language: str | None = None,
     max_duration_without_split: float = AUTO_SPLIT_THRESHOLD_SECONDS
-) -> tuple[str, str]:
+) -> tuple[str, str | None]:
     """
     High-level function: transcribe audio, auto-splitting if needed.
     

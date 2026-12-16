@@ -231,6 +231,7 @@ def installed_packages(packages_dir: Path) -> list[dict[str, Any]]:
         try:
             record = json.loads(manifest.read_text(encoding="utf-8"))
         except Exception:
+            logger.debug("skipping after exception", exc_info=True)
             continue
         record["path"] = str(entry)
         rows.append(record)

@@ -72,6 +72,9 @@ pub struct AppState {
     pub timeout: Duration,
     /// Lazy model manager for minimal RAM usage.
     pub lazy_models: Option<std::sync::Arc<LazyModelManager>>,
+    /// Arguments registered with the login-autostart entry (host-specific:
+    /// `--minimized` for the desktop app, `--headless` for lw-native).
+    pub autostart_args: Vec<String>,
 }
 
 impl AppState {
@@ -115,6 +118,7 @@ impl AppState {
             data_dir,
             timeout: Duration::from_secs(lw_engine::DEFAULT_TIMEOUT_SECS),
             lazy_models: None,
+            autostart_args: vec!["--minimized".to_string()],
         }
     }
 }
@@ -287,7 +291,8 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/v1/tasks/{task_id}/run", post(tasks::run_now))
         .route("/v1/outputs", get(list_outputs))
-        .route("/v1/outputs/open", post(open_output))
+        .route("/v1/outputs/open", post(open_output_folder))
+        .route("/v1/outputs/open-file", post(open_output_file))
         .route("/v1/outputs/{*rel}", get(get_output).delete(delete_output))
         .layer(axum::middleware::from_fn(
             origin::reject_cross_origin_writes,
@@ -344,7 +349,7 @@ async fn get_output(
     let path = state
         .outputs
         .path_for(&rel)
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown output: {rel}")))?;
+        .ok_or_else(|| ApiError::NotFound(format!("unknown output: {rel}")))?;
     let bytes = tokio::fs::read(&path)
         .await
         .map_err(|e| ApiError::Internal(format!("cannot read output: {e}")))?;
@@ -359,40 +364,40 @@ async fn delete_output(
     if state.outputs.delete(&rel) {
         Ok(Json(json!({"path": rel, "deleted": true})))
     } else {
-        Err(ApiError::BadRequest(format!("unknown output: {rel}")))
+        Err(ApiError::NotFound(format!("unknown output: {rel}")))
     }
 }
 
+/// Open the outputs folder in the OS file manager (no request body).
+async fn open_output_folder(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let root = state.outputs.root().to_path_buf();
+    open_target(&root, true).map_err(ApiError::Unavailable)?;
+    Ok(Json(json!({
+        "opened": true,
+        "dir": root.display().to_string(),
+    })))
+}
+
 #[derive(Debug, Deserialize)]
-struct OpenRequest {
+struct OpenFileRequest {
     path: String,
 }
 
-async fn open_output(
+/// Open one output file with the default OS application.
+async fn open_output_file(
     State(state): State<AppState>,
-    body: Option<Json<OpenRequest>>,
+    Json(req): Json<OpenFileRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    let rel = body
-        .map(|Json(b)| b.path)
-        .unwrap_or_default()
-        .trim()
-        .to_string();
+    let rel = req.path.trim().to_string();
     if rel.is_empty() {
-        // No path: open the outputs folder itself (file manager).
-        let root = state.outputs.root().to_path_buf();
-        open_target(&root, true).map_err(ApiError::Unavailable)?;
-        return Ok(Json(json!({
-            "opened": true,
-            "target": "folder",
-            "dir": root.display().to_string(),
-        })));
+        return Err(ApiError::BadRequest("path is required".into()));
     }
     let path = state
         .outputs
         .path_for(&rel)
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown output: {rel}")))?;
+        .ok_or_else(|| ApiError::NotFound(format!("unknown output: {rel}")))?;
     open_target(&path, false).map_err(ApiError::Unavailable)?;
-    Ok(Json(json!({"opened": true, "target": "file", "path": rel})))
+    Ok(Json(json!({"opened": true, "path": rel})))
 }
 
 /// Open a file with its default application (Notepad, Photos, media player...)
@@ -680,7 +685,7 @@ async fn live_status(
         .live
         .status(&sid)
         .map(Json)
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown live session: {sid}")))
+        .ok_or_else(|| ApiError::NotFound(format!("unknown live session: {sid}")))
 }
 
 async fn live_append(
@@ -698,18 +703,24 @@ async fn live_append(
             body.elapsed_ms,
         )
         .map(Json)
-        .map_err(ApiError::BadRequest)
+        .map_err(live_error)
+}
+
+fn live_error(message: String) -> ApiError {
+    if message.contains("unknown live session") {
+        ApiError::NotFound(message)
+    } else if message.contains("closed") {
+        ApiError::Conflict(message)
+    } else {
+        ApiError::BadRequest(message)
+    }
 }
 
 async fn live_close(
     State(state): State<AppState>,
     AxumPath(sid): AxumPath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    state
-        .live
-        .close(&sid)
-        .map(Json)
-        .map_err(ApiError::BadRequest)
+    state.live.close(&sid).map(Json).map_err(live_error)
 }
 
 #[derive(Debug, Deserialize)]
@@ -751,14 +762,19 @@ async fn get_batch(
         .batch
         .get(&bid)
         .map(Json)
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown batch: {bid}")))
+        .ok_or_else(|| ApiError::NotFound(format!("unknown batch: {bid}")))
 }
 
 async fn cancel_batch(
     State(state): State<AppState>,
     AxumPath(bid): AxumPath<String>,
-) -> Json<Value> {
-    Json(json!({"id": bid, "cancelled": state.batch.cancel(&bid)}))
+) -> Result<Json<Value>, ApiError> {
+    if state.batch.get(&bid).is_none() {
+        return Err(ApiError::NotFound(format!("unknown batch: {bid}")));
+    }
+    Ok(Json(
+        json!({"id": bid, "cancelled": state.batch.cancel(&bid)}),
+    ))
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -925,7 +941,7 @@ async fn get_catalogue_model(
         .into_iter()
         .find(|e| e.id == model_id)
         .map(|e| Json(e.to_json(&profile)))
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown catalogue model: {model_id}")))
+        .ok_or_else(|| ApiError::NotFound(format!("unknown catalogue model: {model_id}")))
 }
 
 async fn studio_one(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, ApiError> {
@@ -933,10 +949,10 @@ async fn studio_one(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, ApiEr
         .as_array()
         .and_then(|items| items.iter().find(|s| s["id"] == id.as_str()).cloned())
         .map(Json)
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown studio: {id}")))
+        .ok_or_else(|| ApiError::NotFound(format!("unknown studio: {id}")))
 }
 
-async fn runtime_one(AxumPath(id): AxumPath<String>) -> Json<Value> {
+async fn runtime_one(AxumPath(id): AxumPath<String>) -> Result<Json<Value>, ApiError> {
     let catalog = registry::manifest_catalog();
     let entry = catalog["manifests"].as_array().and_then(|items| {
         items
@@ -944,15 +960,13 @@ async fn runtime_one(AxumPath(id): AxumPath<String>) -> Json<Value> {
             .find(|m| m["runtime_id"] == id.as_str())
             .cloned()
     });
-    match entry {
-        Some(manifest) => Json(json!({
-            "manifest": manifest,
-            "detected": false,
-            "support_level": "NOT_DETECTED",
-            "evidence": ["listed in the catalog; no manifest file was probed"],
-        })),
-        None => Json(json!({"runtime_id": id, "known": false})),
-    }
+    let manifest = entry.ok_or_else(|| ApiError::NotFound(format!("unknown runtime: {id}")))?;
+    Ok(Json(json!({
+        "manifest": manifest,
+        "detected": false,
+        "support_level": "NOT_DETECTED",
+        "evidence": ["listed in the catalog; no manifest file was probed"],
+    })))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1026,9 +1040,10 @@ async fn uninstall_model(
     let removed = models::ModelManager::uninstall(&state.models_dir, &body.id)
         .map_err(ApiError::BadRequest)?;
     // A custom registry entry must not survive its files.
-    if removed {
-        let _ = state.model_manager.remove(&body.id);
+    if !removed {
+        return Err(ApiError::NotFound(format!("unknown model: {}", body.id)));
     }
+    let _ = state.model_manager.remove(&body.id);
     Ok(Json(json!({"id": body.id, "removed": removed})))
 }
 
@@ -1169,9 +1184,12 @@ async fn add_custom_model(
 async fn delete_custom_model(
     State(state): State<AppState>,
     Json(body): Json<IdBody>,
-) -> Json<Value> {
+) -> Result<Json<Value>, ApiError> {
     let removed = state.model_manager.remove(&body.id);
-    Json(json!({"id": body.id, "removed": removed}))
+    if !removed {
+        return Err(ApiError::NotFound(format!("unknown model: {}", body.id)));
+    }
+    Ok(Json(json!({"id": body.id, "removed": removed})))
 }
 
 async fn install_custom_model(
@@ -1433,10 +1451,13 @@ pub(crate) struct ImageRequest {
     pub(crate) size: String,
     #[serde(default)]
     pub(crate) steps: Option<u32>,
-    #[serde(default)]
+    #[serde(default, alias = "guidance")]
     pub(crate) cfg_scale: Option<f32>,
     #[serde(default)]
     pub(crate) seed: Option<i64>,
+    /// Optional client request id; stored with the output.
+    #[serde(default)]
+    pub(crate) request_id: String,
     /// Model id (relative path) or a directory under the models root.
     #[serde(default)]
     model: String,
@@ -1455,6 +1476,8 @@ struct ErrorBody {
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
+    NotFound(String),
+    Conflict(String),
     Unavailable(String),
     Internal(String),
 }
@@ -1463,6 +1486,8 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, error) = match self {
             ApiError::BadRequest(d) => (StatusCode::BAD_REQUEST, d),
+            ApiError::NotFound(d) => (StatusCode::NOT_FOUND, d),
+            ApiError::Conflict(d) => (StatusCode::CONFLICT, d),
             ApiError::Unavailable(d) => (StatusCode::SERVICE_UNAVAILABLE, d),
             ApiError::Internal(d) => (StatusCode::INTERNAL_SERVER_ERROR, d),
         };
@@ -1583,15 +1608,17 @@ pub(crate) async fn generate_image_value(
         "engine": "sd.cpp",
         "dims": format!("{width}x{height}"),
     });
+    let rid = req.request_id.trim().to_string();
     let stored = state
         .outputs
-        .store_with_meta("image", ".png", &bytes, "", &extra)
+        .store_with_meta("image", ".png", &bytes, &rid, &extra)
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     Ok(json!({
         "created": std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         "data": [{"b64_json": b64}],
+        "request_id": rid,
         "outputs": [stored],
         "engine": "sd.cpp",
         "model": model_name,
@@ -2031,13 +2058,16 @@ async fn get_job(
         .jobs
         .get(&rid)
         .map(|job| Json(job.to_json()))
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown job: {rid}")))
+        .ok_or_else(|| ApiError::NotFound(format!("unknown job: {rid}")))
 }
 
 async fn cancel_job(
     State(state): State<AppState>,
     AxumPath(rid): AxumPath<String>,
 ) -> Result<Json<Value>, ApiError> {
+    if state.jobs.get(&rid).is_none() {
+        return Err(ApiError::NotFound(format!("unknown job: {rid}")));
+    }
     let cancelled = state.jobs.cancel(&rid);
     Ok(Json(json!({"id": rid, "cancelled": cancelled})))
 }
@@ -2108,8 +2138,12 @@ struct AutostartBody {
     enabled: bool,
 }
 
-async fn set_autostart(Json(body): Json<AutostartBody>) -> Result<Json<Value>, ApiError> {
-    autostart::set_enabled(body.enabled, &["--minimized"])
+async fn set_autostart(
+    State(state): State<AppState>,
+    Json(body): Json<AutostartBody>,
+) -> Result<Json<Value>, ApiError> {
+    let args: Vec<&str> = state.autostart_args.iter().map(String::as_str).collect();
+    autostart::set_enabled(body.enabled, &args)
         .map(Json)
         .map_err(ApiError::BadRequest)
 }
@@ -2572,7 +2606,7 @@ mod tests {
             .oneshot(Request::get("/v1/batch/nope").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
         let res = app
             .oneshot(
                 Request::post("/v1/batch/nope/cancel")
@@ -2581,7 +2615,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(body_json(res).await["cancelled"], false);
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

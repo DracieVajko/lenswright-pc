@@ -670,6 +670,7 @@ def _ensure_transformers_compat():
                         if isinstance(_o2, dict) and "CLIPFeatureExtractor" not in _o2:
                             _o2["CLIPFeatureExtractor"] = _mod.CLIPImageProcessor
                 except Exception:
+                    logger.debug("skipping after exception", exc_info=True)
                     continue
         except Exception as _e:
             _log_suppressed(_e)
@@ -801,6 +802,7 @@ def _discover_models() -> dict:
                 if p.get("path"):
                     known.add(Path(p["path"]).resolve())
             except Exception:
+                logger.debug("skipping after exception", exc_info=True)
                 continue
         for sub in sorted(models_dir.iterdir()):
             if not sub.is_dir() or sub.name.startswith("."):

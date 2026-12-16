@@ -83,6 +83,7 @@ fn image_request(job: &Value) -> ImageRequest {
             .and_then(|v| v.as_f64())
             .map(|v| v as f32),
         seed: job.get("seed").and_then(|v| v.as_i64()),
+        request_id: field(job, "request_id").to_string(),
         model: field(job, "model").to_string(),
     }
 }

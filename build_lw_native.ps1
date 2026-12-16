@@ -114,9 +114,9 @@ if ($Clean) {
 }
 
 # Build
-Write-Host "Building Lenswright Native..." -ForegroundColor Yellow
+Write-Host "Building Lenswright Native (lw-native) and Desktop (lenswright)..." -ForegroundColor Yellow
 
-$cargoArgs = @("build", "--release", "-p", "lw-native")
+$cargoArgs = @("build", "--release", "-p", "lw-native", "-p", "lw-gui")
 if ($Toolchain -eq 'MSVC') {
     $cargoArgs += "--target", "x86_64-pc-windows-msvc"
 }

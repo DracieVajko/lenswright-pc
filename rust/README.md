@@ -16,7 +16,9 @@ plan and `docs/DEPLOY.md` for deployment.
 | `lw-mmap` | Read-only model mapping with standard (populated) or low-memory (demand-paged) strategies and ranged prefetch/release advice. `lw-moe` uses it behind the optional `mmap` feature (`MappedReader`). |
 | `lw-moe` | The lossless disk-streamed MoE expert cache (same crate as the Android repo's `rust/crates/lw-moe`; keep the two copies in sync manually until a shared workspace exists). |
 | `lw-cli` | `lw serve`, `lw models` and `lw inspect <file.gguf>`. |
-| `lw-desktop` | Optional desktop shell: starts `lw-server` on a free local port and shows the WebUI in the OS WebView (WebView2 / WebKitGTK / WKWebView). The pure-native path is `lw-native`. |
+
+The old `lw-desktop` WebView shell was removed; `lw-gui` (`lenswright`) is the
+single desktop implementation on all platforms.
 
 ## Low-RAM design
 
@@ -80,15 +82,17 @@ are needed to add a model.
 ```bash
 cd rust
 cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native
-cargo build --release -p lw-native
+cargo build --release -p lw-native -p lw-gui
 cargo fmt --all -- --check
-cargo clippy -p lw-server -p lw-native
+cargo clippy -p lw-server -p lw-native -p lw-gui
 ```
 
 Windows: build from a Visual Studio Developer Prompt (or run
-`build_lw_native.ps1` in the repository root), which provides `link.exe`.
-Linux/macOS use the default toolchain. CI builds and tests on all three
-platforms.
+`build_lw_native.ps1` in the repository root, which builds both `lw-native.exe`
+and `lenswright.exe`), which provides `link.exe`. Linux needs X11/Wayland/GL
+headers for `lw-gui` (`libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev
+libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev libwayland-dev`). CI tests and
+builds the release binaries on Windows, macOS and Linux.
 
 ## Run
 
@@ -160,14 +164,16 @@ refused with a reason instead of downloading one unusable shard.
 
 ## Not done yet
 
-- Native llama.cpp / diffusion / whisper bindings (the server shells out).
-- Full multi-file HuggingFace snapshot downloads (the Python app still owns
-  those); the Rust add path handles single-file artifacts and direct URLs.
-- The Python server/WebUI and agents are unchanged; they can call this sidecar
-  but have not been switched over.
-- Android has its own small Rust bridge (`lw-moe` + JNI); the PC crates are not
-  shared with it yet.
-- A real LES run on this PC was skipped because another 16 GB `llama-server`
-  was resident; the phone remains the first real LES target.
-- The pure-native app is currently headless (server + service); the egui
-  window is a follow-up. The WebUI is available in any browser at `/webui`.
+- Native llama.cpp / diffusion / whisper bindings (the server shells out to
+  engine binaries; no engine libraries are linked).
+- Full multi-file HuggingFace snapshot downloads: the Rust add path installs a
+  single GGUF/safetensors artifact or a direct URL; a GGUF + mmproj pair is two
+  files and needs manual placement (catalogue entries like whisper/OCR still
+  point at Transformers repos, not runtime-ready GGML/GGUF files).
+- The Python legacy server (`pc/`) and Android are separate stacks; request
+  shapes and the model catalogue are shared by hand and kept in sync manually.
+- Android builds from its own repository/crates (the PC workspace does not
+  share crates with it yet).
+- Login autostart on macOS/Linux is implemented (LaunchAgent / XDG desktop
+  entry) and covered by CI builds and unit tests for entry formatting, but was
+  only executed end-to-end on Windows in this environment.

@@ -61,8 +61,8 @@ from unified.vlm import release as release_vlm
 
 try:
     from unified import model_catalog as _mm
-except Exception:
-    _mm = None
+except Exception as exc:  # fail loudly at startup, never dereference None later
+    raise RuntimeError(f"model_catalog unavailable: {exc}") from exc
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -91,31 +91,41 @@ def _release_engines(reason: str = ""):
         if getattr(ds, "_pipe", None) is not None:
             ds.unload_current_model()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         from unified.lcm_onnx_numpy import release as release_pipeline
         release_pipeline()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         from unified.upscale import release as release_upscale
         release_upscale()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         from unified.zimage import release as release_zimage
         release_zimage()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
+    try:
+        from unified.colorize import release as release_colorize
+        release_colorize()
+    except Exception:
+        logger.debug("ignored exception", exc_info=True)
+    try:
+        from unified.swinir import release as release_swinir
+        release_swinir()
+    except Exception:
+        logger.debug("ignored exception", exc_info=True)
     try:
         from unified import media_routes as _mr
         _mr.release_whisper_cache()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         release_vlm()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
 
 def should_idle_unload(mm, limit: int) -> bool:
@@ -129,7 +139,7 @@ def should_idle_unload(mm, limit: int) -> bool:
         if _REALTIME_WS_CONNECTIONS > 0:
             return False
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return mm.idle_seconds() >= limit
 
 
@@ -270,12 +280,12 @@ async def lifespan(application):
         try:
             _task_scheduler.stop()
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
         task.cancel()
         try:
             await task
         except asyncio.CancelledError:
-            pass
+            logger.debug("ignored exception", exc_info=True)
 
 
 app = FastAPI(title="Unified Standalone Server", lifespan=lifespan)
@@ -392,7 +402,7 @@ def _allowed_hosts() -> list[str]:
             if ip and ip not in hosts:
                 hosts.append(ip)
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     extra = os.getenv("LENSWRIGHT_ALLOWED_HOSTS", "")
     for host in extra.split(","):
         host = host.strip()
@@ -429,7 +439,7 @@ def _device():
         if mps_available():
             return "mps"
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         from unified.onnx_env import available_providers
         provs = available_providers()
@@ -438,7 +448,7 @@ def _device():
         if "DmlExecutionProvider" in provs:
             return "directml"
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return "cpu"
 
 
@@ -571,7 +581,7 @@ def _release_vlm_best_effort():
     try:
         release_vlm()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
 
 def _release_sd_best_effort():
@@ -580,7 +590,7 @@ def _release_sd_best_effort():
         if getattr(ds, "_pipe", None) is not None:
             ds.unload_current_model()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
 
 
@@ -651,7 +661,7 @@ def health():
         if getattr(ds, "_pipe", None) is not None and getattr(ds, "_model_id", ""):
             actual_model, _actual_kind = ds._model_id, "image"
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     if not actual_model and st["loaded_kind"] == "vlm":
         actual_model, _actual_kind = VLM_ID, "vlm"
     if not actual_model and st["loaded_kind"] == "audio":
@@ -823,7 +833,7 @@ def list_models():
             "has_source": _tts.is_installed(),
         })
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
 
     # Remaining catalog entries (upscale/VLM, plus any audio id not in
     # reg["audio_models"]) that are not already listed.
@@ -1094,7 +1104,7 @@ def image_progress(request_id: str):
         if prog:
             return {"id": request_id, **prog}
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return {"id": request_id, "status": "unknown", "step": 0, "total": 0, "percent": 0}
 
 
@@ -1196,7 +1206,7 @@ def generations(req: GenRequest):
         _im = _Image.open(io.BytesIO(base64.b64decode(data[0]["b64_json"])))
         real_size = f"{_im.width}x{_im.height}"
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     stored = []
     for item in data:
         meta = _store_b64("image", ".png", item.get("b64_json", ""), rid)
@@ -1292,7 +1302,7 @@ async def edits(
         _im = _Image.open(io.BytesIO(base64.b64decode(b64)))
         real_size = f"{_im.width}x{_im.height}"
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     meta = _store_b64("image", ".png", b64, rid)
     return {"created": int(time.time()), "data": [{"b64_json": b64}],
             "request_id": rid, "engine": engine, "size": real_size,
@@ -1731,7 +1741,7 @@ def settings_info(request: Request):
         torch_ok = True
         cuda = torch.cuda.is_available()
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     try:
         from unified.hardware import summary as _hardware_summary
         hardware_summary = _hardware_summary()
@@ -1742,13 +1752,13 @@ def settings_info(request: Request):
         import onnxruntime  # noqa: F401
         onnx_ok = True
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     whisper_ok = False
     try:
         import faster_whisper  # noqa: F401
         whisper_ok = True
     except Exception:
-        pass
+        logger.debug("ignored exception", exc_info=True)
     return {
         "version": "unified-0.1.0",
         # The port the request actually arrived on, not a hardcoded default.

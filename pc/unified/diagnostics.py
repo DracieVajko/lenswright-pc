@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,9 @@ EXCLUDED_FIELDS = (
 )
 
 
+_ABS_PATH = re.compile(r'(?:[A-Za-z]:[\\/][^\s"\']*|(?<![\w:])/[^\s"\']+)')
+
+
 def _clean_text(value: Any) -> Any:
     if not isinstance(value, str):
         return value
@@ -33,7 +37,7 @@ def _clean_text(value: Any) -> Any:
     text = value.replace(home, "<home>")
     if user:
         text = text.replace(user, "<host>")
-    return text
+    return _ABS_PATH.sub("<path>", text)
 
 
 def _clean(value: Any) -> Any:

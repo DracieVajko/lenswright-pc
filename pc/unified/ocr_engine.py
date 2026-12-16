@@ -251,7 +251,7 @@ class OCREngine:
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
         except Exception:
-            pass
+            logger.debug("ignored exception", exc_info=True)
         return had
 
     def _prompt(self, task: str, language: str) -> str:
@@ -381,7 +381,7 @@ class OCREngine:
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
             except Exception:
-                pass
+                logger.debug("ignored exception", exc_info=True)
             return text.strip()
 
         try:

@@ -176,15 +176,10 @@ def prompt_menu(model):
     if confirm != 'Y':
         return
 
-    # Update filename with correct model id
-    if not filename.startswith(MODELS['1']['id']):
-        # Update filename to include model id
-        pass  # Will use the model id in the generation
-
     # Generate
-    generate_image(model, prompt, size, STEPS_OPTIONS.get(steps_choice, ('Custom', 25))[1] if STEPS_OPTIONS.get(steps_choice, ('Custom', 25))[1] else 'Custom', prompt, filename)
+    generate_image(model, prompt, size, steps_val, filename)
 
-def generate_image(model, prompt, size, steps, positive_prompt, filename):
+def generate_image(model, prompt, size, steps, filename):
     """Generate image via the API."""
     clear_screen()
     print("=" * 60)
@@ -193,39 +188,27 @@ def generate_image(model, prompt, size, steps, positive_prompt, filename):
     print(f"Model: {model['name']} ({model['id']})")
     print(f"Prompt: {prompt}")
     print(f"Size: {size}")
-    print(f"Steps: {STEPS_OPTIONS.get('2', ('Balanced', 25))[1]}")
+    print(f"Steps: {steps}")
     print()
     print("Requesting generation...")
     print()
 
-    # Build payload
     payload = {
         'model': model['id'],
         'prompt': prompt,
         'size': size,
         'n': 1,
         'quality': 'medium',
-        'steps': int(get_input("Steps", "25"))
+        'steps': int(steps) if str(steps).isdigit() else 25,
+        'negative_prompt': NEGATIVE_PROMPT,
     }
-    # Use the negative prompt from config
-    payload['negative_prompt'] = NEGATIVE_PROMPT
-    
-    
     print("Sending request...")
     start = time.time()
-    
+
     try:
         response = requests.post(
             f"{SERVER_URL}/v1/images/generations",
-            json={
-                'model': model['id'],
-                'prompt': prompt,
-                'size': size,
-                'n': 1,
-                'quality': 'medium',
-                'steps': int(get_input("Steps (default 25)", "25")),
-                'negative_prompt': NEGATIVE_PROMPT
-            },
+            json=payload,
             headers={'Content-Type': 'application/json'},
             timeout=600
         )

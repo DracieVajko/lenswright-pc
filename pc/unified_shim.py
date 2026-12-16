@@ -6,6 +6,7 @@ Stdlib only (works on system Python without dependencies):
 For Odysseus clients that hardcode :4444 from the WhisperApi era.
 """
 import argparse
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +35,16 @@ def run_shim(target: str):
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
+            except urllib.error.HTTPError as e:
+                # Preserve the upstream status code and error body (400/404/409/...);
+                # only unreachable upstreams become 502.
+                data = e.read()
+                self.send_response(e.code)
+                self.send_header("Content-Type",
+                                 e.headers.get("Content-Type", "application/json"))
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
             except Exception as e:
                 msg = f'{{"error": "shim upstream unreachable: {str(e)[:160]}"}}'.encode()
                 self.send_response(502)

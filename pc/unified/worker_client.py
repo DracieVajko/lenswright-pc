@@ -5,6 +5,8 @@ The Core talks to a worker over stdin/stdout. A crashed worker raises
 unbounded wait: every request has a timeout.
 """
 from __future__ import annotations
+import logging
+logger = logging.getLogger(__name__)
 
 import queue
 import subprocess
@@ -133,7 +135,7 @@ class WorkerClient:
                 try:
                     self._process.wait(timeout=1.0)
                 except Exception:
-                    pass
+                    logger.debug("ignored exception", exc_info=True)
                 raise WorkerCrashed(
                     f"worker exited while handling {kind} "
                     f"(exit {self._exit_code()})", self._exit_code())
@@ -153,7 +155,7 @@ class WorkerClient:
     def capabilities(self) -> dict[str, Any]:
         return self.request(wp.CAPABILITIES, timeout=self.handshake_timeout)
 
-    def load(self, model: dict[str, Any], config: dict[str, Any] | None = None):
+    def load(self, model: dict[str, Any], config: dict[str, Any] | None = None) -> dict[str, Any]:
         return self.request(wp.LOAD, {"model": model, "config": config or {}},
                             timeout=self.handshake_timeout)
 
@@ -178,7 +180,7 @@ class WorkerClient:
             try:
                 self.request(wp.SHUTDOWN, timeout=timeout)
             except WorkerError:
-                pass
+                logger.debug("ignored exception", exc_info=True)
         try:
             process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
