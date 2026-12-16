@@ -346,8 +346,8 @@ fn min_value_bytes(kind: u32) -> u64 {
     match kind {
         0 | 1 | 7 => 1,
         2 | 3 => 2,
-        4 | 5 | 6 => 4,
-        10 | 11 | 12 => 8,
+        4..=6 => 4,
+        10..=12 => 8,
         _ => 1,
     }
 }
@@ -407,7 +407,9 @@ pub fn dequantize(kind: u32, data: &[u8], count: usize) -> Result<Vec<f32>, Gguf
                 return Err(GgufError::UnexpectedEof);
             }
             Ok(data[..count * 4]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
                 .collect())
         }
@@ -416,7 +418,9 @@ pub fn dequantize(kind: u32, data: &[u8], count: usize) -> Result<Vec<f32>, Gguf
                 return Err(GgufError::UnexpectedEof);
             }
             Ok(data[..count * 2]
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|b| f16_to_f32(u16::from_le_bytes([b[0], b[1]])))
                 .collect())
         }
@@ -440,21 +444,21 @@ pub fn dequantize(kind: u32, data: &[u8], count: usize) -> Result<Vec<f32>, Gguf
                 let qs = &data[base + 2..];
                 match kind {
                     2 => {
-                        for i in 0..16 {
-                            out.push(d * ((qs[i] & 0x0f) as f32 - 8.0));
+                        for q in qs.iter().take(16) {
+                            out.push(d * ((q & 0x0f) as f32 - 8.0));
                         }
-                        for i in 0..16 {
-                            out.push(d * ((qs[i] >> 4) as f32 - 8.0));
+                        for q in qs.iter().take(16) {
+                            out.push(d * ((q >> 4) as f32 - 8.0));
                         }
                     }
                     3 => {
                         let m = half_at(data, base + 2);
                         let qs = &data[base + 4..];
-                        for i in 0..16 {
-                            out.push(d * (qs[i] & 0x0f) as f32 + m);
+                        for q in qs.iter().take(16) {
+                            out.push(d * (q & 0x0f) as f32 + m);
                         }
-                        for i in 0..16 {
-                            out.push(d * (qs[i] >> 4) as f32 + m);
+                        for q in qs.iter().take(16) {
+                            out.push(d * (q >> 4) as f32 + m);
                         }
                     }
                     6 | 7 => {
@@ -472,18 +476,18 @@ pub fn dequantize(kind: u32, data: &[u8], count: usize) -> Result<Vec<f32>, Gguf
                             data[qh_off + 3],
                         ]);
                         let qs = &data[qs_off..qs_off + 16];
-                        for i in 0..16 {
-                            let q0 = (qs[i] & 0x0f) as u32 | (((qh >> i) & 1) << 4);
+                        for (i, q) in qs.iter().enumerate().take(16) {
+                            let q0 = (*q & 0x0f) as u32 | (((qh >> i) & 1) << 4);
                             out.push(d * q0 as f32 + m);
                         }
-                        for i in 0..16 {
-                            let q1 = (qs[i] >> 4) as u32 | (((qh >> (i + 16)) & 1) << 4);
+                        for (i, q) in qs.iter().enumerate().take(16) {
+                            let q1 = (*q >> 4) as u32 | (((qh >> (i + 16)) & 1) << 4);
                             out.push(d * q1 as f32 + m);
                         }
                     }
                     8 => {
-                        for i in 0..32 {
-                            out.push(d * qs[i] as i8 as f32);
+                        for q in qs.iter().take(32) {
+                            out.push(d * *q as i8 as f32);
                         }
                     }
                     _ => unreachable!(),
