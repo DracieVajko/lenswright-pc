@@ -2,6 +2,29 @@ use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
+/// Mask a secret as `****` + its last four characters ("" stays empty).
+/// Matches the WebUI/Python contract: the form shows the mask and never the
+/// stored value, and a submitted `****…` placeholder is ignored on save.
+fn mask(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() {
+        return String::new();
+    }
+    let tail: String = value
+        .chars()
+        .rev()
+        .take(4)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!("****{tail}")
+}
+
+fn clean(value: &str) -> String {
+    value.replace('\0', "").trim().to_string()
+}
+
 /// Secrets on disk (`<data>/secrets.json`), never returned in clear text.
 #[derive(Clone, Debug)]
 pub struct SecretsStore {
@@ -25,55 +48,74 @@ impl SecretsStore {
             .unwrap_or_default()
     }
 
-    /// A value with secrets replaced by `{"set": true, "hint": "…last4"}`.
-    fn redact(value: &Value) -> Value {
-        match value {
-            Value::String(s) => {
-                let hint: String = s
-                    .chars()
-                    .rev()
-                    .take(4)
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
-                json!({"set": !s.is_empty(), "hint": if s.is_empty() { String::new() } else { format!("…{hint}") }})
-            }
-            Value::Object(map) => {
-                let mut out = Map::new();
-                for (key, inner) in map {
-                    let secret_key = ["key", "token", "secret", "password"]
-                        .iter()
-                        .any(|needle| key.to_ascii_lowercase().contains(needle));
-                    if secret_key {
-                        out.insert(key.clone(), Self::redact(inner));
-                    } else {
-                        out.insert(key.clone(), inner.clone());
-                    }
-                }
-                Value::Object(out)
-            }
-            other => other.clone(),
-        }
-    }
-
+    /// Masked view matching the Python/WebUI contract: masked strings plus a
+    /// `_configured` map telling the UI which secrets are set.
     pub fn public_view(&self) -> Value {
         let stored = self.load();
-        let mut out = Map::new();
-        for (key, value) in &stored {
-            out.insert(key.clone(), Self::redact(value));
+        let hf = stored
+            .get("hf_token")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let mut llm = stored
+            .get("llm")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let api = llm
+            .get("api_key")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        llm.insert("api_key".into(), Value::String(mask(&api)));
+        if !llm.contains_key("provider") {
+            llm.insert("provider".into(), Value::String("none".into()));
         }
-        Value::Object(out)
+        if !llm.contains_key("base_url") {
+            llm.insert("base_url".into(), Value::String(String::new()));
+        }
+        if !llm.contains_key("model") {
+            llm.insert("model".into(), Value::String(String::new()));
+        }
+        json!({
+            "hf_token": mask(&hf),
+            "llm": Value::Object(llm),
+            "_configured": {
+                "hf_token": !hf.trim().is_empty(),
+                "llm_api_key": !api.trim().is_empty(),
+            },
+        })
     }
 
-    /// Merge `payload` into the stored object and return the redacted view.
+    /// Merge `payload` into the stored secrets and return the masked view.
+    /// A `****…` placeholder is ignored so the UI can round-trip the form
+    /// without wiping secrets; an empty string clears the field.
     pub fn save(&self, payload: &Value) -> Result<Value, String> {
         let mut stored = self.load();
         let incoming = payload
             .as_object()
             .ok_or_else(|| "secrets payload must be a JSON object".to_string())?;
-        for (key, value) in incoming {
-            stored.insert(key.clone(), value.clone());
+        if let Some(hf) = incoming.get("hf_token").and_then(Value::as_str) {
+            let value = clean(hf);
+            if !value.starts_with("****") {
+                stored.insert("hf_token".into(), Value::String(value));
+            }
+        }
+        if let Some(llm) = incoming.get("llm").and_then(Value::as_object) {
+            let mut current = stored
+                .get("llm")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            for (key, value) in llm {
+                let Some(text) = value.as_str() else { continue };
+                let text = clean(text);
+                if key == "api_key" && text.starts_with("****") {
+                    continue;
+                }
+                current.insert(key.clone(), Value::String(text));
+            }
+            stored.insert("llm".into(), Value::Object(current));
         }
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -103,28 +145,46 @@ mod tests {
     }
 
     #[test]
-    fn secrets_are_stored_and_redacted() {
+    fn secrets_are_stored_and_masked_with_configured_flags() {
         let p = path();
         let store = SecretsStore::new(&p);
         let view = store
             .save(&json!({
                 "hf_token": "hf_abcdefgh1234", // gitleaks:allow
-                "llm": {"base_url": "http://localhost:1234", "api_key": "sk-secret9999"} // safe-anything:ignore gitleaks:allow
+                "llm": {"provider": "openai", "base_url": "http://localhost:1234", "api_key": "sk-secret9999"} // safe-anything:ignore gitleaks:allow
             }))
             .unwrap();
-        assert_eq!(view["hf_token"]["set"], true);
-        assert_eq!(view["hf_token"]["hint"], "…1234");
+        assert_eq!(view["hf_token"], "****1234");
         assert_eq!(view["llm"]["base_url"], "http://localhost:1234");
-        assert_eq!(view["llm"]["api_key"]["hint"], "…9999");
+        assert_eq!(view["llm"]["api_key"], "****9999");
+        assert_eq!(view["_configured"]["hf_token"], true);
+        assert_eq!(view["_configured"]["llm_api_key"], true);
         let raw = std::fs::read_to_string(&p).unwrap();
         assert!(raw.contains("hf_abcdefgh1234")); // gitleaks:allow
-        assert_eq!(store.public_view()["hf_token"]["hint"], "…1234");
+                                                  // Masked placeholders round-trip without wiping stored secrets.
+        let view = store
+            .save(&json!({
+                "hf_token": "****1234",
+                "llm": {"api_key": "****9999", "model": "gpt-x"}
+            }))
+            .unwrap();
+        assert_eq!(view["hf_token"], "****1234");
+        assert_eq!(view["llm"]["api_key"], "****9999");
+        assert_eq!(view["llm"]["model"], "gpt-x");
+        assert_eq!(view["_configured"]["hf_token"], true);
+        // Empty string clears a secret.
+        let view = store.save(&json!({"hf_token": ""})).unwrap();
+        assert_eq!(view["hf_token"], "");
+        assert_eq!(view["_configured"]["hf_token"], false);
         std::fs::remove_file(p).unwrap();
     }
 
     #[test]
     fn missing_file_is_an_empty_view() {
         let store = SecretsStore::new(path());
-        assert_eq!(store.public_view(), json!({}));
+        let view = store.public_view();
+        assert_eq!(view["hf_token"], "");
+        assert_eq!(view["_configured"]["hf_token"], false);
+        assert_eq!(view["llm"]["provider"], "none");
     }
 }

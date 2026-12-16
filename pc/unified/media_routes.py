@@ -122,6 +122,9 @@ def _output_path(rel: str) -> Path:
 
 
 
+output_path = _output_path
+
+
 def _rate_to_float(value: str) -> float:
     try:
         if "/" in value:
@@ -1039,6 +1042,10 @@ def _store_b64(kind: str, ext: str, b64: str, rid: str = "") -> dict:
     return _store_output(kind, ext, raw, rid)
 
 
+# Public capability name for other modules (unified_server).
+store_b64 = _store_b64
+
+
 ALLOWED_AUDIO_EXT = {".mp3", ".mp4", ".mpeg", ".mpga", ".m4a", ".wav",
                      ".webm", ".ogg", ".flac", ".opus"}
 MAX_FILE_SIZE = 500 * 1024 * 1024
@@ -1186,21 +1193,25 @@ def _transcribe_with_whisper(tmp_path: str, wanted: str, language, rid: str = ""
         text = " ".join(i["text"] for i in items).strip()
         return text, getattr(info, "language", language), items
 
-    try:
+    def _guarded(model) -> tuple[str, str, list]:
+        """Run one attempt inside the in-flight counter and idle refresh."""
         global _WHISPER_IN_FLIGHT
         _WHISPER_IN_FLIGHT += 1
         try:
-            return _run(_get_whisper_model(source, device, compute), rid)
+            return _run(model, rid)
         finally:
             _WHISPER_IN_FLIGHT -= 1
             for _key in list(_WHISPER_CACHE):
                 _WHISPER_LAST_USED[_key] = time.time()
+
+    try:
+        return _guarded(_get_whisper_model(source, device, compute))
     except JobCancelled:
         raise
     except Exception as e:
         if device == "cuda":
             logger.warning(f"whisper CUDA failed ({str(e)[:140]}); retrying on CPU int8")
-            return _run(_get_whisper_model(source, "cpu", "int8"), rid)
+            return _guarded(_get_whisper_model(source, "cpu", "int8"))
         raise
 
 
@@ -1349,6 +1360,11 @@ async def _transcribe_with_vad(audio_path: Path, wanted: str, language,
         silero_vad.transcribe_with_vad, str(audio_path), language,
         _transcribe_segment)
     return text, out_lang
+
+
+# Public capability name for other modules (unified_server).
+transcribe_with_vad = _transcribe_with_vad
+
 
 
 @router.post("/v1/audio/transcriptions")
@@ -2958,7 +2974,7 @@ def list_outputs(limit: int = 200):
 @router.get("/v1/outputs/{rel:path}")
 def get_output(rel: str):
     try:
-        target = _us()._output_path(rel)
+        target = _output_path(rel)
     except ValueError as e:
         return JSONResponse(status_code=400, content={"error": str(e)})
     try:
@@ -2976,7 +2992,7 @@ def get_output(rel: str):
 @router.delete("/v1/outputs/{rel:path}")
 def delete_output(rel: str):
     try:
-        target = _us()._output_path(rel)
+        target = _output_path(rel)
     except ValueError as e:
         return JSONResponse(status_code=400, content={"error": str(e)})
     try:

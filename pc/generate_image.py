@@ -20,29 +20,41 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-SERVER = os.environ.get("LENSWRIGHT_SERVER", "http://127.0.0.1:8101").rstrip("/")
-TOKEN = os.environ.get("LENSWRIGHT_API_TOKEN", "").strip()
+_SERVER_OVERRIDE: str | None = None
+
+
+def _server() -> str:
+    """Server base URL, read from the environment unless --server was given."""
+    if _SERVER_OVERRIDE:
+        return _SERVER_OVERRIDE
+    return os.environ.get("LENSWRIGHT_SERVER", "http://127.0.0.1:8101").rstrip("/")
+
+
+def _token() -> str:
+    return os.environ.get("LENSWRIGHT_API_TOKEN", "").strip()
 
 
 def _headers(content_type: str) -> dict:
     headers = {"Content-Type": content_type}
-    if TOKEN:
-        headers["Authorization"] = f"Bearer {TOKEN}"
+    token = _token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
 def _auth_headers() -> dict:
-    return {"Authorization": f"Bearer {TOKEN}"} if TOKEN else {}
+    token = _token()
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def get_url(path: str, timeout: int = 30):
     """GET with the same bearer token as the POST helpers."""
-    req = urllib.request.Request(SERVER + path, headers=_auth_headers(), method="GET")
+    req = urllib.request.Request(_server() + path, headers=_auth_headers(), method="GET")
     return urllib.request.urlopen(req, timeout=timeout)
 
 
 def req_json(path, payload, timeout=600):
-    r = urllib.request.Request(SERVER + path, data=json.dumps(payload).encode(),
+    r = urllib.request.Request(_server() + path, data=json.dumps(payload).encode(),
                                headers=_headers("application/json"), method="POST")
     try:
         with urllib.request.urlopen(r, timeout=timeout) as resp:
@@ -63,7 +75,7 @@ def req_multipart(path, fields, files, timeout=600):
         body += (f'--{bound}\r\nContent-Disposition: form-data; name="{k}"; filename="{fname}"\r\n'
                  f"Content-Type: {ctype}\r\n\r\n").encode() + data + b"\r\n"
     body += f"--{bound}--\r\n".encode()
-    r = urllib.request.Request(SERVER + path, data=body,
+    r = urllib.request.Request(_server() + path, data=body,
                                headers=_headers(f"multipart/form-data; boundary={bound}"),
                                method="POST")
     try:
@@ -468,7 +480,7 @@ def cmd_delete(a):
 
 def main():
     ap = argparse.ArgumentParser(description="DiffusionServer CLI")
-    ap.add_argument("--server", default="http://127.0.0.1:8101")
+    ap.add_argument("--server", default=os.environ.get("LENSWRIGHT_SERVER", "http://127.0.0.1:8101"))
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("health")
@@ -597,8 +609,8 @@ def main():
     p.add_argument("name")
 
     a = ap.parse_args()
-    global SERVER
-    SERVER = a.server.rstrip("/")
+    global _SERVER_OVERRIDE
+    _SERVER_OVERRIDE = a.server.rstrip("/")
     {"health": cmd_health, "models": cmd_models, "server-models": cmd_catalog_models, "doctor": cmd_doctor,
      "txt2img": cmd_txt2img, "img2img": cmd_img2img, "inpaint": cmd_inpaint,
      "upscale": cmd_upscale,

@@ -616,7 +616,7 @@ async fn preflight_model(
         })));
     };
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    let profile = catalogue::CompatibilityProfile::local_for(&state.models_dir);
+    let profile = catalogue::CompatibilityProfile::for_state(&state);
     let kind = lw_engine::models::classify(&path);
     let runtime = match kind {
         lw_engine::ModelKind::Les => "llama.cpp-omni",
@@ -706,13 +706,13 @@ async fn live_append(
         .map_err(live_error)
 }
 
-fn live_error(message: String) -> ApiError {
-    if message.contains("unknown live session") {
-        ApiError::NotFound(message)
-    } else if message.contains("closed") {
-        ApiError::Conflict(message)
-    } else {
-        ApiError::BadRequest(message)
+fn live_error(err: live::LiveError) -> ApiError {
+    use live::LiveError;
+    match err {
+        LiveError::UnknownSession(m) => ApiError::NotFound(m),
+        LiveError::Closed(m) => ApiError::Conflict(m),
+        LiveError::BadSource(m) => ApiError::BadRequest(m),
+        LiveError::Io(m) => ApiError::Internal(m),
     }
 }
 
@@ -915,7 +915,7 @@ async fn find_models(
 async fn models_catalog(State(state): State<AppState>) -> Json<Value> {
     Json(model_catalog::catalog_json(
         &state,
-        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
+        &catalogue::CompatibilityProfile::for_state(&state),
     ))
 }
 
@@ -1341,7 +1341,7 @@ async fn create_benchmark(
 }
 
 async fn get_catalogue(State(state): State<AppState>) -> Json<Value> {
-    let profile = catalogue::CompatibilityProfile::local_for(&state.models_dir);
+    let profile = catalogue::CompatibilityProfile::for_state(&state);
     Json(catalogue::catalogue_json(&state, &profile))
 }
 
@@ -1413,15 +1413,13 @@ async fn compatibility(
 
 async fn device_profile_route(State(state): State<AppState>) -> Json<Value> {
     Json(catalogue::device_profile(
-        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
+        &catalogue::CompatibilityProfile::for_state(&state),
     ))
 }
 
 async fn list_models(State(state): State<AppState>) -> Json<Value> {
-    let catalogue = model_catalog::catalog_json(
-        &state,
-        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
-    );
+    let catalogue =
+        model_catalog::catalog_json(&state, &catalogue::CompatibilityProfile::for_state(&state));
     let data = catalogue["models"].clone();
     let first = |kind: &str| {
         data.as_array()
@@ -2087,10 +2085,8 @@ async fn get_settings(
         .and_then(|h| h.rsplit_once(':'))
         .and_then(|(_, port)| port.parse::<u16>().ok())
         .unwrap_or(8101);
-    let catalogue = model_catalog::catalog_json(
-        &state,
-        &catalogue::CompatibilityProfile::local_for(&state.models_dir),
-    );
+    let catalogue =
+        model_catalog::catalog_json(&state, &catalogue::CompatibilityProfile::for_state(&state));
     let audio_models: Vec<String> = catalogue["models"]
         .as_array()
         .map(|items| {
@@ -2748,7 +2744,8 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         let body = body_json(res).await;
-        assert_eq!(body["hf_token"]["hint"], "…1234");
+        assert_eq!(body["hf_token"], "****1234");
+        assert_eq!(body["_configured"]["hf_token"], true);
         let res = app
             .oneshot(
                 Request::get("/v1/settings/secrets")
@@ -2758,7 +2755,8 @@ mod tests {
             .await
             .unwrap();
         let body = body_json(res).await;
-        assert!(body["hf_token"].get("value").is_none());
+        assert_eq!(body["hf_token"], "****1234");
+        assert!(!body["hf_token"].as_str().unwrap().contains("hf_secret"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

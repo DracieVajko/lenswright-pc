@@ -15,6 +15,29 @@ use serde_json::{json, Value};
 
 pub const SOURCES: &[&str] = &["mic", "device"];
 
+/// Typed live-session failures; the router maps each variant to its HTTP
+/// status (404 unknown, 409 closed, 400 bad input, 500 I/O).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveError {
+    UnknownSession(String),
+    Closed(String),
+    BadSource(String),
+    Io(String),
+}
+
+impl std::fmt::Display for LiveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LiveError::UnknownSession(m)
+            | LiveError::Closed(m)
+            | LiveError::BadSource(m)
+            | LiveError::Io(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for LiveError {}
+
 fn now_ms() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -160,16 +183,18 @@ impl LiveSessions {
         text: &str,
         item_id: &str,
         elapsed_ms: i64,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, LiveError> {
         if !SOURCES.contains(&source) {
-            return Err(format!("unknown live source: {source}"));
+            return Err(LiveError::BadSource(format!(
+                "unknown live source: {source}"
+            )));
         }
         let mut sessions = self.sessions.lock().unwrap();
         let session = sessions
             .get_mut(id)
-            .ok_or_else(|| format!("unknown live session: {id}"))?;
+            .ok_or_else(|| LiveError::UnknownSession(format!("unknown live session: {id}")))?;
         if session.closed {
-            return Err(format!("live session is closed: {id}"));
+            return Err(LiveError::Closed(format!("live session is closed: {id}")));
         }
         if !item_id.is_empty() && session.seen[source].contains(item_id) {
             return Ok(json!({
@@ -195,7 +220,7 @@ impl LiveSessions {
             .open(&path)
             .and_then(|mut file| file.write_all(line.as_bytes()));
         if let Err(e) = result {
-            return Err(format!("cannot append: {e}"));
+            return Err(LiveError::Io(format!("cannot append: {e}")));
         }
         if !item_id.is_empty() {
             session
@@ -211,11 +236,11 @@ impl LiveSessions {
         }))
     }
 
-    pub fn close(&self, id: &str) -> Result<Value, String> {
+    pub fn close(&self, id: &str) -> Result<Value, LiveError> {
         let mut sessions = self.sessions.lock().unwrap();
         let session = sessions
             .get_mut(id)
-            .ok_or_else(|| format!("unknown live session: {id}"))?;
+            .ok_or_else(|| LiveError::UnknownSession(format!("unknown live session: {id}")))?;
         session.closed = true;
         let descriptors: Value = SOURCES
             .iter()

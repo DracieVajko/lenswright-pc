@@ -31,13 +31,10 @@ import numpy as np
 # The biggest Qwen ASR or Whisper Turbo are both acceptable; Turbo is the
 # default here because CTranslate2 on AMD runs on the CPU and Turbo is the
 # fastest accurate CPU checkpoint. Override with LENSWRIGHT_ASR_MODEL.
-os.environ.setdefault("LENSWRIGHT_ASR_MODEL", "turbo")
-
 import transcribe_income as ti
 
 ROOT = Path.home() / "Music" / "Recordings"
 OUT_DIR = ROOT
-ti.OUT_DIR = OUT_DIR
 
 # `unified` lives in pc/, one level above this script.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -222,6 +219,8 @@ def _artifacts_exist(result: dict) -> bool:
 def main(argv: list[str] | None = None, progress=None) -> list[dict]:
     global ROOT, OUT_DIR
     import argparse
+
+    os.environ.setdefault("LENSWRIGHT_ASR_MODEL", "turbo")
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("filter", nargs="?", default="")

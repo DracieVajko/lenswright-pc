@@ -190,10 +190,11 @@ def convert_video(
     if p.get("audio_bitrate"):
         cmd += ["-b:a", p["audio_bitrate"]]
     
-    # Resize
+    # Resize filters are collected so GIF can compose a single filter graph.
+    vf_filters: list[str] = []
     if resize and resize in RESIZE_PRESETS:
         r = RESIZE_PRESETS[resize]
-        cmd += ["-vf", f"scale={r['width']}:{r['height']}:force_original_aspect_ratio=decrease,pad={r['width']}:{r['height']}:(ow-iw)/2:(oh-ih)/2"]
+        vf_filters.append(f"scale={r['width']}:{r['height']}:force_original_aspect_ratio=decrease,pad={r['width']}:{r['height']}:(ow-iw)/2:(oh-ih)/2")
     elif resize:
         # Custom WxH. Strictly digits: this value is interpolated into an
         # ffmpeg filter graph, where a comma or a filter name would be a
@@ -203,14 +204,20 @@ def convert_video(
             raise ValueError(
                 f"Invalid resize '{resize}': expected WxH in pixels, e.g. 1280x720")
         w, h = match.group(1), match.group(2)
-        cmd += ["-vf", f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"]
+        vf_filters.append(f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
     
     # GIF special handling
     if preset == "gif":
         duration = p.get("max_duration", 15)
         scale = p.get("scale", 480)
-        cmd += ["-vf", f"fps=10,scale={scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse", "-loop", "0"]
-        cmd += ["-t", str(duration)]
+        prefix = "".join(f"{f}," for f in vf_filters)
+        if not vf_filters:
+            prefix = f"scale={scale}:-1:flags=lanczos,"
+        cmd += ["-vf", f"{prefix}fps=10,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse", "-loop", "0"]
+        if trim_start is None and trim_end is None:
+            cmd += ["-t", str(duration)]
+    elif vf_filters:
+        cmd += ["-vf", ",".join(vf_filters)]
     
     if custom_args:
         cmd += custom_args

@@ -2,6 +2,7 @@
 import pytest
 import unified_server as us
 from fastapi.testclient import TestClient
+from unified import media_routes as mr
 
 
 def test_output_path_accepts_normal_relative_path(tmp_path, monkeypatch):
@@ -9,7 +10,7 @@ def test_output_path_accepts_normal_relative_path(tmp_path, monkeypatch):
     (tmp_path / "text").mkdir()
     target = tmp_path / "text" / "note.txt"
     target.write_text("hello", encoding="utf-8")
-    assert us._output_path("text/note.txt") == target.resolve()
+    assert mr.output_path("text/note.txt") == target.resolve()
 
 
 @pytest.mark.parametrize("rel", [
@@ -22,7 +23,7 @@ def test_output_path_accepts_normal_relative_path(tmp_path, monkeypatch):
 def test_output_path_rejects_invalid_fuzz_paths(rel, tmp_path, monkeypatch):
     monkeypatch.setattr(us, "OUTPUT_DIR", tmp_path)
     with pytest.raises(ValueError):
-        us._output_path(rel)
+        mr.output_path(rel)
 
 
 def test_delete_long_output_is_400_not_500(tmp_path, monkeypatch):

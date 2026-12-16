@@ -94,12 +94,35 @@ impl CompatibilityProfile {
         profile
     }
 
+    /// Profile for a running server: marks the engines it is configured with
+    /// (sd-cli, llama-mtmd-cli, whisper-cli) as available runtimes.
+    pub fn for_state(state: &AppState) -> Self {
+        let mut profile = Self::local_for(&state.models_dir);
+        if state.sd_cli.is_some() {
+            profile.runtimes.insert("stable-diffusion.cpp".into());
+        }
+        if state.les_cli.is_some() {
+            profile.runtimes.insert("llama.cpp-omni".into());
+        }
+        if state.whisper_cli.is_some() {
+            profile.runtimes.insert("whisper.cpp".into());
+        }
+        profile
+    }
+
     pub fn evaluate(&self, size_gb: Option<f64>, need_ram: Option<f64>, runtime: &str) -> Value {
         let size = size_gb.unwrap_or(0.0);
         let need = need_ram.unwrap_or(0.0);
         let mut warnings = Vec::new();
         let mut status = "READY";
-        if !runtime.is_empty() && !self.runtimes.is_empty() && !self.runtimes.contains(runtime) {
+        // Catalogue `runtime` fields are free-text (e.g. "Diffusers; CUDA..."),
+        // so only single-token runtime ids are checked against the installed set.
+        let runtime_id = !runtime.is_empty()
+            && runtime.len() <= 40
+            && !runtime
+                .chars()
+                .any(|c| c.is_whitespace() || c == ',' || c == ';');
+        if runtime_id && !self.runtimes.is_empty() && !self.runtimes.contains(runtime) {
             warnings.push(format!("runtime '{runtime}' is not installed"));
             status = "RUNTIME_MISSING";
         }
@@ -574,12 +597,27 @@ pub fn model_json(m: &ModelFile, profile: &CompatibilityProfile) -> Value {
 }
 
 pub fn find_path(root: &Path, local_id: &str) -> Option<PathBuf> {
-    let safe = local_id.trim().trim_start_matches('/').replace('\\', "/");
-    if safe.split('/').any(|c| c == ".." || c.is_empty()) {
+    let raw = local_id.trim();
+    if raw.is_empty() {
         return None;
     }
-    let path = root.join(&safe);
-    path.is_file().then_some(path)
+    let safe = raw.replace('\\', "/");
+    // Reject absolute paths, drive-letter prefixes and any non-normal path
+    // component; only plain relative names under the models root are allowed.
+    if safe.starts_with('/') || safe.as_bytes().get(1) == Some(&b':') {
+        return None;
+    }
+    let rel = Path::new(&safe);
+    if rel
+        .components()
+        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return None;
+    }
+    let path = root.join(rel);
+    let root_canon = std::fs::canonicalize(root).ok()?;
+    let path_canon = std::fs::canonicalize(&path).ok()?;
+    (path_canon.starts_with(&root_canon) && path_canon.is_file()).then_some(path)
 }
 
 #[cfg(test)]
@@ -729,6 +767,40 @@ mod tests {
         std::fs::write(dir.join("a.gguf"), b"x").unwrap();
         assert!(find_path(&dir, "a.gguf").is_some());
         assert!(find_path(&dir, "../secret").is_none());
+        assert!(find_path(&dir, "/etc/passwd").is_none());
+        assert!(find_path(&dir, r"C:\Windows\win.ini").is_none());
+        assert!(find_path(&dir, "a\\b/../c").is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn for_state_marks_configured_engines_and_checks_known_runtime_ids() {
+        let dir = std::env::temp_dir().join(format!(
+            "lw-catalog-profile-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut state = AppState::new(&dir);
+        state.sd_cli = Some(dir.join("sd-cli"));
+        let profile = CompatibilityProfile::for_state(&state);
+        assert!(profile.runtimes.contains("stable-diffusion.cpp"));
+        assert!(!profile.runtimes.contains("whisper.cpp"));
+        assert_ne!(
+            profile.evaluate(Some(0.01), Some(0.1), "stable-diffusion.cpp")["status"],
+            "RUNTIME_MISSING"
+        );
+        assert_eq!(
+            profile.evaluate(Some(0.01), Some(0.1), "whisper.cpp")["status"],
+            "RUNTIME_MISSING"
+        );
+        // Free-text catalogue runtime labels are not treated as missing ids.
+        assert_ne!(
+            profile.evaluate(Some(0.01), Some(0.1), "Diffusers; CUDA best-supported")["status"],
+            "RUNTIME_MISSING"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

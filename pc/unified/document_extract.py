@@ -56,25 +56,29 @@ def _extract_docx(path: Path) -> str:
 def _extract_pdf_text(path: Path, password: str = "") -> str:
     try:
         from pdfminer.high_level import extract_text
-    except Exception:
+    except Exception as exc:
+        logger.debug("pdfminer unavailable: %s", exc)
         return ""
     try:
         return extract_text(str(path), password=password) or ""
-    except Exception:
+    except Exception as exc:
+        logger.warning("pdf text extraction failed for %s: %s", path.name, exc)
         return ""
 
 
 def _ocr_image_path(path: Path, language: str = "auto") -> str:
     try:
         from unified.ocr_engine import acquire_ocr_engine
-    except Exception:
+    except Exception as exc:
+        logger.debug("OCR engine unavailable: %s", exc)
         return ""
     try:
         engine = acquire_ocr_engine()
         if not engine.is_installed() or not engine.init():
             return ""
         return engine.transcribe(str(path), language=language) or ""
-    except Exception:
+    except Exception as exc:
+        logger.warning("OCR failed for %s: %s", path.name, exc)
         return ""
 
 
@@ -89,7 +93,8 @@ def _extract_pdf(path: Path, password: str = "", language: str = "auto"):
         import pypdfium2 as pdfium
         pdf = pdfium.PdfDocument(str(path), password=password) if password else pdfium.PdfDocument(str(path))
         page_count = len(pdf)
-    except Exception:
+    except Exception as exc:
+        logger.warning("PDF render backend unavailable for %s: %s", path.name, exc)
         pdf = None
         page_count = 0
 
