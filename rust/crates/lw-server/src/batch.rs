@@ -164,6 +164,11 @@ impl BatchRegistry {
     pub fn cancel(&self, id: &str) -> bool {
         let mut inner = self.inner.lock().unwrap();
         if let Some(batch) = inner.get_mut(id) {
+            // Only a running batch can be cancelled; terminal states (done,
+            // cancelled, failed) keep their state and report false.
+            if batch.state != "running" {
+                return false;
+            }
             batch.cancel = true;
             batch.state = "cancelling".into();
             return true;

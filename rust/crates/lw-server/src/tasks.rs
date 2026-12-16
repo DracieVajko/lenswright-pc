@@ -366,6 +366,8 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
         .cloned()
         .unwrap_or_default();
     let mut files: Vec<PathBuf> = Vec::new();
+    let mut saved_sources: Vec<PathBuf> = Vec::new();
+    let mut had_error = false;
     for step in &steps {
         let kind = step.get("type").and_then(|v| v.as_str()).unwrap_or("");
         match kind {
@@ -402,26 +404,39 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
                     let target = dir.join(name);
                     if std::fs::copy(file, &target).is_ok() {
                         saved.push(target.display().to_string());
+                        saved_sources.push(file.clone());
                     }
                 }
                 results.push(json!({"step": "save_output", "saved": saved}));
             }
             "delete_source" => {
-                let mut deleted = Vec::new();
-                for file in &files {
-                    if std::fs::remove_file(file).is_ok() {
-                        deleted.push(file.display().to_string());
+                // Never delete sources when an earlier step failed, and only
+                // delete files whose save_output copy succeeded.
+                if had_error {
+                    results.push(json!({
+                        "step": "delete_source",
+                        "deleted": [],
+                        "skipped": "earlier step failed",
+                    }));
+                } else {
+                    let mut deleted = Vec::new();
+                    for file in &saved_sources {
+                        if std::fs::remove_file(file).is_ok() {
+                            deleted.push(file.display().to_string());
+                        }
                     }
+                    results.push(json!({"step": "delete_source", "deleted": deleted}));
                 }
-                results.push(json!({"step": "delete_source", "deleted": deleted}));
             }
             "transcribe" | "llm_process" => {
+                had_error = true;
                 results.push(json!({
                     "step": kind,
                     "error": "this step needs a running engine; call the matching HTTP route"
                 }));
             }
             other => {
+                had_error = true;
                 results.push(json!({"step": other, "error": format!("unknown step type: {other}")}))
             }
         }
@@ -576,6 +591,55 @@ mod tests {
         assert_eq!(result["ok"], true, "{result}");
         assert!(dir.join("out").join("a.mp3").exists());
         assert!(state.task_registry.get("exec-1").unwrap()["last_result"].is_object());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn delete_source_skips_on_error_and_only_deletes_saved_sources() {
+        let dir = std::env::temp_dir().join(format!("lw-task-del-{}", nanos()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        std::fs::write(dir.join("in").join("a.mp3"), b"a").unwrap();
+        std::fs::write(dir.join("in").join("b.mp3"), b"b").unwrap();
+        let mut state = crate::AppState::new(&dir);
+        state.task_registry = TaskRegistry::new(dir.join("tasks.json"));
+        state.data_dir = dir.clone();
+        state.outputs = crate::outputs::OutputStore::new(dir.join("outputs"));
+        state
+            .task_registry
+            .add(json!({
+                "id": "exec-del",
+                "schedule": {"type": "manual"},
+                "steps": [
+                    {"type": "check_folder", "folder": dir.join("in").display().to_string(), "extensions": [".mp3"]},
+                    {"type": "save_output", "folder": dir.join("out").display().to_string()},
+                    {"type": "delete_source"}
+                ],
+            }))
+            .unwrap();
+        let result = execute(&state, "exec-del").await.unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        assert!(dir.join("out").join("a.mp3").exists());
+        assert!(!dir.join("in").join("a.mp3").exists());
+        assert_eq!(result["steps"][2]["deleted"].as_array().unwrap().len(), 2);
+
+        // With a failing step before delete_source, sources stay intact.
+        std::fs::write(dir.join("in").join("a.mp3"), b"a").unwrap();
+        state
+            .task_registry
+            .add(json!({
+                "id": "exec-fail",
+                "schedule": {"type": "manual"},
+                "steps": [
+                    {"type": "check_folder", "folder": dir.join("in").display().to_string(), "extensions": [".mp3"]},
+                    {"type": "transcribe"},
+                    {"type": "delete_source"}
+                ],
+            }))
+            .unwrap();
+        let result = execute(&state, "exec-fail").await.unwrap();
+        assert_eq!(result["ok"], false);
+        assert!(result["steps"][2]["deleted"].as_array().unwrap().is_empty());
+        assert!(dir.join("in").join("a.mp3").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

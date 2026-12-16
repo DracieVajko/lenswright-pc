@@ -14,7 +14,6 @@ MODULES = [
     "unified.document_extract",
     "unified.hf_asr",
     "unified.model_finder",
-    "unified.restore_flux",
     "unified.silero_vad",
     "unified.tts_engine",
     "tools.download_gemma4",

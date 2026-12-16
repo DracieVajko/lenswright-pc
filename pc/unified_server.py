@@ -38,7 +38,13 @@ from fastapi.responses import (
     RedirectResponse,
 )
 from pydantic import BaseModel
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from unified import apply_env_alias
+
+apply_env_alias()
 
 from unified.engine import init_diffusion_engine, try_real_inpaint
 from unified import catalogue as catalogue_mod
@@ -289,6 +295,25 @@ async def lifespan(application):
 
 
 app = FastAPI(title="Unified Standalone Server", lifespan=lifespan)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_exception_envelope(request: Request, exc: StarletteHTTPException):
+    """Render raised HTTP errors in the documented {"error", "detail"} shape."""
+    detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    return JSONResponse(status_code=exc.status_code,
+                        content={"error": detail, "detail": detail})
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_exception_envelope(request: Request, exc: RequestValidationError):
+    parts = []
+    for err in exc.errors()[:5]:
+        loc = ".".join(str(x) for x in err.get("loc", ()))
+        parts.append(f"{loc}: {err.get('msg', 'invalid')}")
+    detail = "; ".join(parts) or "invalid request"
+    return JSONResponse(status_code=422,
+                        content={"error": "invalid request", "detail": detail})
 
 # Document the error responses the handlers actually return so the OpenAPI
 # contract (and Schemathesis) treats them as expected instead of undocumented.
@@ -1209,7 +1234,7 @@ def generations(req: GenRequest):
         logger.debug("ignored exception", exc_info=True)
     stored = []
     for item in data:
-        meta = _store_b64("image", ".png", item.get("b64_json", ""), rid)
+        meta = store_b64("image", ".png", item.get("b64_json", ""), rid)
         if meta:
             stored.append(meta)
             item["output"] = meta
@@ -1303,7 +1328,7 @@ async def edits(
         real_size = f"{_im.width}x{_im.height}"
     except Exception:
         logger.debug("ignored exception", exc_info=True)
-    meta = _store_b64("image", ".png", b64, rid)
+    meta = store_b64("image", ".png", b64, rid)
     return {"created": int(time.time()), "data": [{"b64_json": b64}],
             "request_id": rid, "engine": engine, "size": real_size,
             "outputs": [meta] if meta else []}
@@ -1346,7 +1371,7 @@ def inpaint(req: InpaintRequest):
                                    strength=float(req.strength or 0.8),
                                    size=side, steps=steps,
                                    mode=req.mode or "add", color=req.color or "#0066ff")
-                meta = _store_b64("image", ".png", real, rid)
+                meta = store_b64("image", ".png", real, rid)
                 return {"image": real, "elapsed": round(time.time() - t0, 2),
                         "request_id": rid, "engine": "onnx-inpaint",
                         "outputs": [meta] if meta else []}
@@ -1361,7 +1386,7 @@ def inpaint(req: InpaintRequest):
             logger.warning(f"real inpaint failed: {str(e)[:160]}")
             real = None
         if real:
-            meta = _store_b64("image", ".png", real, rid)
+            meta = store_b64("image", ".png", real, rid)
             return {"image": real, "elapsed": round(time.time() - t0, 2),
                     "request_id": rid, "engine": "diffusion",
                     "outputs": [meta] if meta else []}
@@ -1472,7 +1497,7 @@ def outpaint(req: OutpaintRequest):
     except Exception as e:
         logger.warning(f"outpaint failed: {str(e)[:200]}")
         return JSONResponse(status_code=500, content={"error": f"outpaint failed: {str(e)[:200]}"})
-    meta = _store_b64("image", ".png", out_b64, rid)
+    meta = store_b64("image", ".png", out_b64, rid)
     return {"image": out_b64, "elapsed": round(time.time() - t0, 2),
             "outputs": [meta] if meta else [],
             "request_id": rid, "engine": "onnx-outpaint",
@@ -1536,7 +1561,7 @@ def upscale(req: UpscaleRequest):
                                                          "detail": msg})
         return JSONResponse(status_code=400, content={"error": msg})
     out["request_id"] = rid
-    meta = _store_b64("image", ".png", out.get("image", ""), rid)
+    meta = store_b64("image", ".png", out.get("image", ""), rid)
     out["outputs"] = [meta] if meta else []
     return out
 
@@ -1844,10 +1869,8 @@ def models_delete(req: DeleteModelRequest):
 
 
 from unified.media_routes import (
-    _output_path,  # noqa: F401  (test/API compatibility)
-    _store_b64,
-    _transcribe_with_vad,  # noqa: F401  (test/API compatibility)
     ALLOWED_WHISPER,
+    store_b64,
 )
 from unified.media_routes import router as media_router
 
