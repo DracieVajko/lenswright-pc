@@ -200,20 +200,19 @@ mod imp {
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         // Best effort: load now for the current GUI session. It also loads at
         // the next login via RunAtLoad.
+        let target = format!("gui/{}", uid());
+        let plist = path.display().to_string();
         let _ = Command::new("launchctl")
-            .args([
-                "bootstrap",
-                &format!("gui/{}", uid()),
-                &path.display().to_string(),
-            ])
+            .args(["bootstrap", target.as_str(), plist.as_str()])
             .output();
         Ok(())
     }
 
     pub fn disable() -> Result<(), String> {
         let path = plist_path();
+        let target = format!("gui/{}/{}", uid(), LABEL);
         let _ = Command::new("launchctl")
-            .args(["bootout", &format!("gui/{}/{}", uid(), LABEL)])
+            .args(["bootout", target.as_str()])
             .output();
         match fs::remove_file(&path) {
             Ok(()) => Ok(()),
