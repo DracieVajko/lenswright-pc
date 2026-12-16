@@ -49,6 +49,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from unified.ram import free_ram_gb, total_ram_gb
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -707,22 +709,10 @@ def _detect_hardware() -> dict:
     try:
         import psutil  # type: ignore
         info["ram_mib"] = int(psutil.virtual_memory().total // 1048576)
-    except Exception:
-        try:
-            import ctypes
-
-            class _MS(ctypes.Structure):
-                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-            st = _MS()
-            st.dwLength = ctypes.sizeof(_MS)
-            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
-            info["ram_mib"] = int(st.ullTotalPhys // 1048576)
-        except Exception as _e:
-            _log_suppressed(_e)
+    except Exception as _e:
+        _log_suppressed(_e)
+        total_ram = total_ram_gb()
+        info["ram_mib"] = int(total_ram * 1024) if total_ram else 0
     try:
         if torch.cuda.is_available():
             _free, total = torch.cuda.mem_get_info()
@@ -1041,22 +1031,8 @@ def _ram_free_mib() -> int:
         return int(psutil.virtual_memory().available // 1048576)
     except Exception as _e:
         _log_suppressed(_e)
-    try:
-        import ctypes
-
-        class _MF(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-        st = _MF()
-        st.dwLength = ctypes.sizeof(_MF)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
-        return int(st.ullAvailPhys // 1048576)
-    except Exception as _e:
-        _log_suppressed(_e)
-    return 0
+    free_ram = free_ram_gb()
+    return int(free_ram * 1024) if free_ram else 0
 
 
 def _weights_gb(model_id: str) -> float:

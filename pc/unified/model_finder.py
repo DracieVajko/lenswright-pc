@@ -4,6 +4,7 @@ Security rule: add/delete work exclusively under models/.
 Delete refuses to remove a catalog model (use /v1/models/uninstall for that),
 so an accidental click cannot remove 19 GB of base weights.
 """
+
 import logging
 import os
 import shutil
@@ -11,6 +12,7 @@ import threading
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -192,8 +194,8 @@ def _run_add_url(url: str, target_name: str, file_name: str, key: str, kind: str
             try:
                 if leftover is not None:
                     leftover.unlink(missing_ok=True)
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "_run_add_url", exc)
 
 
 def _run_add(repo_id: str, target_name: str, key: str):

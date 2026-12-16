@@ -4,8 +4,10 @@ Extracted from unified_server.py to keep the composition root readable.
 """
 from __future__ import annotations
 
+
 import asyncio
 import base64
+from dataclasses import dataclass
 import json
 import logging
 import os
@@ -61,6 +63,10 @@ class CaptionRequest(BaseModel):
     model: str | None = ""
     request_id: str | None = ""
 
+from unified.audio_codec import normalize_format
+from unified import diffusion_engine
+from unified.server_context import ServerContext
+from unified.error_log import suppressed
 from unified.ffmpeg_tools import (
     compress_video,
     convert_audio,
@@ -90,14 +96,24 @@ _P = Path
 ALLOWED_WHISPER = ("tiny", "base", "small", "medium", "turbo", "large",
                    "ivrit-whisper-turbo")
 
-def _us():
-    import unified_server as us
-    return us
+_ctx: ServerContext | None = None
+
+
+def configure(ctx: ServerContext) -> None:
+    """Hand the routes the server services they need (called once at startup)."""
+    global _ctx
+    _ctx = ctx
+
+
+def _context() -> ServerContext:
+    if _ctx is None:
+        raise RuntimeError("media routes used before configure()")
+    return _ctx
 
 
 def _task_scheduler():
     """The one scheduler started by the server lifespan, not a per-request copy."""
-    return getattr(_us(), "_task_scheduler", None)
+    return _context().task_scheduler()
 
 def _output_path(rel: str) -> Path:
     """Resolve a client-supplied output path, refusing anything outside output/."""
@@ -111,7 +127,7 @@ def _output_path(rel: str) -> Path:
         raise ValueError("output path component too long")
     if any(seg in ("", ".", "..") for seg in segments):
         raise ValueError("invalid output path")
-    root = _us().OUTPUT_DIR.resolve()
+    root = _context().output_dir().resolve()
     try:
         target = (root / rel).resolve()
     except OSError as e:
@@ -138,6 +154,11 @@ def _rate_to_float(value: str) -> float:
 VIDEO_MAX_FRAMES_DEFAULT = 900
 VIDEO_MAX_FRAMES = {"z-image-turbo": 24, "zimage": 24, "z-image": 24,
                     "zimage-turbo": 24}
+
+async def _run_process(cmd: list[str], **kwargs):
+    """Run a blocking subprocess off the event loop."""
+    return await asyncio.to_thread(subprocess.run, cmd, **kwargs)
+
 
 def _probe_video(path: Path) -> dict:
     proc = subprocess.run(
@@ -212,7 +233,8 @@ async def video_upscale(
                     cmd = build_upscale_ffmpeg_cmd(str(src), str(tmpdir / "out_vendor.mp4"), scale, best)
                     if cmd is not None:
                         vendor_out = tmpdir / "out_vendor.mp4"
-                        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+                        proc = await _run_process(cmd, capture_output=True, text=True,
+                                                  timeout=600)
                         if proc.returncode == 0 and vendor_out.exists() and vendor_out.stat().st_size > 1000:
                             meta = _store_output("video", ".mp4", vendor_out.read_bytes(), rid)
                             logger.info("video %s: vendor upscale (%s) succeeded", rid, best)
@@ -235,7 +257,7 @@ async def video_upscale(
                 logger.warning("video %s: vendor upscale error: %s", rid, str(e)[:200])
 
         try:
-            info = _probe_video(src)
+            info = await asyncio.to_thread(_probe_video, src)
         except Exception as e:
             return JSONResponse(status_code=400, content={
                 "error": "invalid or unsupported video",
@@ -246,7 +268,7 @@ async def video_upscale(
                                 content={"error": "could not detect video fps"})
         frames_dir = tmpdir / "frames"
         frames_dir.mkdir()
-        extract = subprocess.run(
+        extract = await _run_process(
             ["ffmpeg", "-y", "-v", "error", "-i", str(src),
              "-vf", f"fps={proc_fps:.6g}", "-start_number", "0",
              str(frames_dir / "%06d.png")],
@@ -268,8 +290,8 @@ async def video_upscale(
                            "clip, or use RealESRGAN/SwinIR."),
                 "frames": len(frames), "max_frames": cap})
 
-        _us()._manager.ensure("upscale", model)
-        _us()._release_sd_best_effort()
+        _context().manager.ensure("upscale", model)
+        _context().release_sd()
         engine = ""
         for idx, fp in enumerate(frames, 1):
             b64 = base64.b64encode(fp.read_bytes()).decode()
@@ -281,7 +303,7 @@ async def video_upscale(
                 logger.info("video %s: %d/%d frames", rid, idx, len(frames))
 
         out_path = tmpdir / "out.mp4"
-        mux = subprocess.run(
+        mux = await _run_process(
             ["ffmpeg", "-y", "-v", "error",
              "-framerate", f"{proc_fps:.6g}",
              "-i", str(frames_dir / "%06d.png"),
@@ -307,7 +329,7 @@ async def video_upscale(
             "method": "frame",
         }
     except ModelLoadingError as e:
-        return _us()._raise_loading(e)
+        return _context().raise_loading(e)
     except Exception as e:
         logger.warning("video upscale failed: %s", str(e)[:200])
         return JSONResponse(status_code=500,
@@ -424,13 +446,13 @@ async def restore(req: RestoreRequest):
     if not req.image:
         return JSONResponse(status_code=400, content={"error": "missing image b64"})
     # Restore uses img2img with a restoration prompt through any available SD model.
-    _us()._release_sd_best_effort()
-    _us()._release_vlm_best_effort()
+    _context().release_sd()
+    _context().release_vlm()
     try:
         from unified.ocr_engine import reset_ocr_engine
         reset_ocr_engine()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "restore", exc)
     prompt = req.prompt or (
         "restore this old damaged photo, remove scratches, stains and fading, "
         "keep the original faces, clothing and composition, natural colors, "
@@ -464,14 +486,13 @@ async def restore(req: RestoreRequest):
 
     try:
         import diffusion_server as ds
-        ds.ensure_registry()
         ds.set_disable_safety_checker(True)
-        _us()._release_sd_best_effort()
-        _us()._release_vlm_best_effort()
+        _context().release_sd()
+        _context().release_vlm()
         # SD fallback: SDXL photorealistic (Juggernaut) preserves faces better
         # than SD 1.5. Override with LENSWRIGHT_RESTORE_MODEL.
         restore_model = (os.environ.get("LENSWRIGHT_RESTORE_MODEL") or "JuggernautXL_v9").strip()
-        reg = ds.ensure_registry()
+        reg = diffusion_engine.registry()
         if restore_model not in reg or reg[restore_model].get("missing"):
             restore_model = "DreamShaper_8"
         if restore_model not in reg or reg[restore_model].get("missing"):
@@ -483,15 +504,14 @@ async def restore(req: RestoreRequest):
                 "hint": "Run: python download_models.py z-image-turbo-fp8 "
                         "or --preset sd15",
             })
-        ds._apply_profile(restore_model)
-        plan = ds._plan_device(restore_model, 768*768)
-        ds.load_model(device=plan["device"], dtype=plan["dtype"])
+        diffusion_engine.load(restore_model, 768*768)
         raw = base64.b64decode(req.image)
         edit_size = "768x768" if restore_model != "DreamShaper_8" else "512x512"
         # A low strength keeps the subject/composition; 0.5 redrew the scene.
         sd_strength = min(float(req.strength or 0.28), 0.35)
-        out = await ds._run_edit(prompt, raw, 1, edit_size, "medium",
-                                sd_strength, "b64_json", rid)
+        out = await diffusion_engine.edit(
+            restore_model, prompt, raw, edit_size, "medium", sd_strength,
+            request_id=rid)
         b64 = (out.get("data") or [{}])[0].get("b64_json", "")
         if not b64:
             raise RuntimeError(out.get("error", "restore produced no image"))
@@ -585,16 +605,16 @@ def restore_upscale(req: SwinIRRequest):
 @router.post("/v1/images/caption")
 def caption(req: CaptionRequest):
     rid = req.request_id or f"req-{uuid.uuid4().hex[:8]}"
-    if _us()._engines_disabled():
+    if _context().engines_disabled():
         return JSONResponse(status_code=503, content={
             "error": "will not load", "detail": "engines disabled by UNIFIED_NO_ENGINE"})
     if not req.image:
         return JSONResponse(status_code=400, content={"error": "missing image b64"})
     try:
-        _us()._manager.ensure("vlm", VLM_ID)
+        _context().manager.ensure("vlm", VLM_ID)
     except ModelLoadingError as e:
-        return _us()._raise_loading(e)
-    _us()._release_sd_best_effort()
+        return _context().raise_loading(e)
+    _context().release_sd()
     try:
         out = caption_image_b64(req.image, req.prompt or "Describe the image in detail.",
                                 req.max_tokens or 256)
@@ -605,7 +625,7 @@ def caption(req: CaptionRequest):
                             content={"error": "will not load", "detail": str(e)[:200]})
     out["request_id"] = rid
     try:
-        meta = _store_output("text", ".txt", str(out.get("caption", "")).encode("utf-8"), rid)
+        meta = _store_output("text", ".txt", str(out.get("text", "")).encode("utf-8"), rid)
         out["outputs"] = [meta]
     except Exception:
         out["outputs"] = []
@@ -644,7 +664,7 @@ def chat_completions(body: dict):
     model = (body.get("model") or VLM_ID) if isinstance(body, dict) else VLM_ID
     messages = body.get("messages", []) if isinstance(body, dict) else []
     max_tokens = body.get("max_tokens", 256) if isinstance(body, dict) else 256
-    if _us()._engines_disabled():
+    if _context().engines_disabled():
         return JSONResponse(status_code=503, content={
             "error": "will not load", "detail": "engines disabled by UNIFIED_NO_ENGINE"})
     text, image = _chat_vision_parts(messages)
@@ -684,10 +704,10 @@ def chat_completions(body: dict):
         except Exception as e:
             return JSONResponse(status_code=500, content={"error": str(e)[:300]})
     try:
-        _us()._manager.ensure("vlm", VLM_ID)
+        _context().manager.ensure("vlm", VLM_ID)
     except ModelLoadingError as e:
-        return _us()._raise_loading(e)
-    _us()._release_sd_best_effort()
+        return _context().raise_loading(e)
+    _context().release_sd()
     try:
         out = caption_image_b64(image, text or "Describe the image in detail.",
                                 max_tokens or 256)
@@ -766,13 +786,13 @@ def _run_batch(bid: str, jobs: list, stop_on_error: bool) -> None:
             kind = (job.get("type") or job.get("kind") or "").lower()
             try:
                 if kind == "generate":
-                    model_id = _us()._resolve_image_model(job.get("model", ""))
-                    _us()._manager.ensure("image", model_id)
-                    _us()._release_vlm_best_effort()
+                    model_id = _context().resolve_image_model(job.get("model", ""))
+                    _context().manager.ensure("image", model_id)
+                    _context().release_vlm()
                     prompt = job.get("prompt", "")
                     size = job.get("size", "512x512")
                     quality = job.get("quality", "medium")
-                    b64, engine = _us()._try_real_generation(model_id, prompt, size, quality,
+                    b64, engine = _context().try_real_generation(model_id, prompt, size, quality,
                                                 job.get("negative_prompt", ""),
                                                 job.get("guidance", 1.0),
                                                 int(job.get("seed", 0) or time.time()))
@@ -791,7 +811,7 @@ def _run_batch(bid: str, jobs: list, stop_on_error: bool) -> None:
                     image = job.get("image", "")
                     scale = int(job.get("scale", 2))
                     up_model = job.get("model") or "RealESRGAN_x4v3"
-                    _us()._manager.ensure("upscale", up_model)
+                    _context().manager.ensure("upscale", up_model)
                     out = upscale_image_b64(
                         image, scale, up_model,
                         prompt=job.get("prompt") or "",
@@ -828,8 +848,8 @@ def _run_batch(bid: str, jobs: list, stop_on_error: bool) -> None:
                     finally:
                         try:
                             _P(tmp).unlink(missing_ok=True)
-                        except Exception:
-                            logger.debug("ignored exception", exc_info=True)
+                        except Exception as exc:
+                            suppressed(logger, "_run_batch", exc)
                 else:
                     raise ValueError(f"unknown job type: {kind}")
             except Exception as e:
@@ -974,7 +994,7 @@ def _store_output(kind: str, ext: str, data: bytes, rid: str = "", stem: str = "
     stamp = time.strftime("%Y%m%d-%H%M%S")
     safe_rid = "".join(c for c in (rid or "") if c.isalnum() or c in "-_")[:32].strip("-_")
     base = stem or f"{stamp}-{safe_rid or uuid.uuid4().hex[:8]}"
-    target = _us().OUTPUT_DIR / kind
+    target = _context().output_dir() / kind
     target.mkdir(parents=True, exist_ok=True)
     path = target / f"{base}{ext}"
     n = 1
@@ -1083,8 +1103,8 @@ def _patch_av_compat():
             kwargs.pop("metadata_errors", None)
             return orig(*args, **kwargs)
         av.open = _open
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_open", exc)
 
 
 def _get_whisper_model(source, device: str, compute: str):
@@ -1138,8 +1158,8 @@ def release_whisper_cache() -> bool:
     try:
         import gc
         gc.collect()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "release_whisper_cache", exc)
     return had
 
 
@@ -1333,7 +1353,7 @@ async def _transcribe_with_splitting(audio_path: Path, wanted: str, language,
         import faster_whisper  # noqa: F401
         return _transcribe_single(audio_path, language)
     except ImportError:
-        logger.debug("ignored exception", exc_info=True)
+        logger.debug("faster-whisper not installed; using the next transcription path")
 
     try:
         # Use the audio splitter utility (remote service path): text only.
@@ -1374,61 +1394,54 @@ transcribe_with_vad = _transcribe_with_vad
 
 
 
-@router.post("/v1/audio/transcriptions")
-async def transcriptions(
-    file: UploadFile = File(default=None),
-    url: str = Form(default=""),
-    model: str = Form(default="whisper-1"),
-    device: str = Form(default=""),
-    language: str = Form(default=None),
-    response_format: str = Form(default="json"),
-    auto_split: bool = Form(default=True),
-    request_id: str = Form(default=""),
-    post_process: str = Form(default=""),
-    post_process_lang: str = Form(default=""),
-    action_extract: str = Form(default=""),
-    ai_provider: str = Form(default=""),
-    ai_model: str = Form(default=""),
-    # --- New OCR/transcription options ---
-    output_format: str = Form(default="txt"),       # txt, md, srt, vtt, json, both
-    use_vad: bool = Form(default=False),            # use Silero VAD to pre-filter speech segments
-    post_process_operation: str = Form(default=""), # summary, cleanup, grammar, list, translate, rewrite, meeting_notes
-    translation: bool = Form(default=False),         # /v1/audio/translations
-    delete_source: bool = Form(default=False),      # folder jobs only; uploads have no source path
-    ):  # End of parameter list
-    # Called directly (translations) FastAPI defaults are still Form objects.
-    if not isinstance(request_id, str):
-        request_id = ""
-    if not isinstance(translation, bool):
-        translation = False
+@dataclass
+class TranscriptionRequest:
+    """Typed input for the transcription service (no FastAPI sentinels)."""
+    file: UploadFile | None = None
+    url: str = ""
+    model: str = "whisper-1"
+    device: str = ""
+    language: str | None = None
+    response_format: str = "json"
+    auto_split: bool = True
+    request_id: str = ""
+    post_process: str = ""
+    post_process_lang: str = ""
+    action_extract: str = ""
+    ai_provider: str = ""
+    ai_model: str = ""
+    output_format: str = "txt"
+    use_vad: bool = False
+    post_process_operation: str = ""
+    translation: bool = False
+    delete_source: bool = False
+
+
+def _form_kwargs(**kwargs) -> dict:
+    """Drop FastAPI sentinels so a route can call another route directly."""
+    from fastapi.params import File as FileParam, Form as FormParam
+    return {k: v for k, v in kwargs.items()
+            if not isinstance(v, (FormParam, FileParam))}
+
+
+async def transcribe(req: TranscriptionRequest):
+    """Transcribe a file or URL, post-process it and format the result.
+
+    The HTTP routes below only map form fields onto this request; the work
+    itself takes plain Python values, so translations and /transcribe reuse it
+    without passing FastAPI defaults around.
+    """
+    file, url, model = req.file, req.url, req.model
+    device, language = req.device, req.language
+    response_format, auto_split = req.response_format, req.auto_split
+    request_id, post_process = req.request_id, req.post_process
+    post_process_lang = req.post_process_lang
+    action_extract, ai_provider, ai_model = (
+        req.action_extract, req.ai_provider, req.ai_model)
+    output_format, use_vad = req.output_format, req.use_vad
+    post_process_operation = req.post_process_operation
+    translation, delete_source = req.translation, req.delete_source
     rid = request_id or f"req-{uuid.uuid4().hex[:8]}"
-    # Normalise values that may arrive as FastAPI Form objects when this
-    # function is called directly (e.g. from /transcribe) instead of via the
-    # HTTP route, where FastAPI resolves them to plain strings.
-    if not isinstance(url, str):
-        url = ""
-    if not isinstance(device, str):
-        device = ""
-    if not isinstance(model, str):
-        model = "whisper-1"
-    if not isinstance(response_format, str):
-        response_format = "json"
-    if not isinstance(output_format, str):
-        output_format = "txt"
-    if not isinstance(delete_source, bool):
-        delete_source = False
-    if not isinstance(post_process, str):
-        post_process = ""
-    if not isinstance(post_process_lang, str):
-        post_process_lang = ""
-    if not isinstance(post_process_operation, str):
-        post_process_operation = ""
-    if not isinstance(action_extract, str):
-        action_extract = ""
-    if not isinstance(ai_provider, str):
-        ai_provider = ""
-    if not isinstance(ai_model, str):
-        ai_model = ""
     up = file
     url = (url or "").strip()
     if url:
@@ -1474,9 +1487,9 @@ async def transcriptions(
         return JSONResponse(status_code=413, content={"error": "File too large"})
     # Determine which engine handles this request
     try:
-        _us()._manager.ensure("audio", wanted)
+        _context().manager.ensure("audio", wanted)
     except ModelLoadingError as e:
-        return _us()._raise_loading(e)
+        return _context().raise_loading(e)
     _job_start(rid, "transcribe", 0.0, f"model={wanted}")
     logger.info(f"transcribe: {len(content)} bytes, model={wanted}, lang={language}, format={response_format}, output_format={output_format}")
     tmp = None
@@ -1489,8 +1502,8 @@ async def transcriptions(
         try:
             duration_hint = float(get_audio_duration(Path(tmp)) or 0.0)
             _job_update(rid, total=duration_hint)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "transcriptions", exc)
         if asr_engine is not None:
             if translation:
                 return JSONResponse(status_code=503, content={
@@ -1567,8 +1580,8 @@ async def transcriptions(
                         "error": "translation requires local faster-whisper",
                         "detail": str(e)[:200]})
                 logger.warning("local whisper missing (%s), proxy %s",
-                                 str(e)[:120], _us().WHISPER_SERVICE_URL)
-                service = _us().WHISPER_SERVICE_URL.rstrip("/")
+                                 str(e)[:120], _context().whisper_service_url)
+                service = _context().whisper_service_url.rstrip("/")
                 if service in ("http://127.0.0.1:4444", "http://localhost:4444"):
                     return JSONResponse(status_code=503, content={
                         "error": "no local Whisper; :4444 is the legacy shim back to this server",
@@ -1582,7 +1595,7 @@ async def transcriptions(
                     segments = []
                     engine = "whisper-service"
                     # nothing is kept in RAM locally → release the gate immediately for images
-                    _us()._manager.unload("audio-proxied")
+                    _context().manager.unload("audio-proxied")
                 else:
                     return JSONResponse(status_code=503, content={
                         "error": "will not load",
@@ -1716,8 +1729,41 @@ async def transcriptions(
         try:
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "transcriptions", exc)
+
+
+@router.post("/v1/audio/transcriptions")
+async def transcriptions(
+    file: UploadFile = File(default=None),
+    url: str = Form(default=""),
+    model: str = Form(default="whisper-1"),
+    device: str = Form(default=""),
+    language: str = Form(default=None),
+    response_format: str = Form(default="json"),
+    auto_split: bool = Form(default=True),
+    request_id: str = Form(default=""),
+    post_process: str = Form(default=""),
+    post_process_lang: str = Form(default=""),
+    action_extract: str = Form(default=""),
+    ai_provider: str = Form(default=""),
+    ai_model: str = Form(default=""),
+    output_format: str = Form(default="txt"),
+    use_vad: bool = Form(default=False),
+    post_process_operation: str = Form(default=""),
+    translation: bool = Form(default=False),
+    delete_source: bool = Form(default=False),
+):
+    return await transcribe(TranscriptionRequest(**_form_kwargs(
+        file=file, url=url, model=model, device=device, language=language,
+        response_format=response_format, auto_split=auto_split,
+        request_id=request_id, post_process=post_process,
+        post_process_lang=post_process_lang, action_extract=action_extract,
+        ai_provider=ai_provider, ai_model=ai_model,
+        output_format=output_format, use_vad=use_vad,
+        post_process_operation=post_process_operation,
+        translation=translation, delete_source=delete_source,
+    )))
 
 
 @router.post("/v1/audio/transcribe-batch")
@@ -1760,9 +1806,9 @@ async def transcribe_batch(
         return JSONResponse(status_code=400,
                             content={"error": f"Unknown model '{raw_model}'"})
     try:
-        _us()._manager.ensure("audio", wanted)
+        _context().manager.ensure("audio", wanted)
     except ModelLoadingError as e:
-        return _us()._raise_loading(e)
+        return _context().raise_loading(e)
 
     for file in files:
         if not file.filename:
@@ -1886,8 +1932,8 @@ async def transcribe_batch(
                 if tmp_path:
                     try:
                         Path(tmp_path).unlink(missing_ok=True)
-                    except Exception:
-                        logger.debug("ignored exception", exc_info=True)
+                    except Exception as exc:
+                        suppressed(logger, "transcribe_batch", exc)
 
         except Exception as e:
             logger.error(f"Batch transcription failed for {file.filename}: {e}")
@@ -1996,8 +2042,8 @@ async def realtime_asr(ws: WebSocket):
                     if marked and live_sid:
                         try:
                             get_live_store().mark_socket(live_sid, -1)
-                        except Exception:
-                            logger.debug("ignored exception", exc_info=True)
+                        except Exception as exc:
+                            suppressed(logger, "realtime_asr", exc)
                     live_sid = new_sid
                     try:
                         get_live_store().mark_socket(live_sid, 1)
@@ -2019,8 +2065,8 @@ async def realtime_asr(ws: WebSocket):
             elif typ == "input_audio_buffer.append":
                 try:
                     buf.extend(base64.b64decode(msg.get("audio") or ""))
-                except Exception:
-                    logger.debug("ignored exception", exc_info=True)
+                except Exception as exc:
+                    suppressed(logger, "realtime_asr", exc)
             elif typ == "input_audio_buffer.clear":
                 buf.clear()
             elif typ == "input_audio_buffer.commit":
@@ -2036,8 +2082,8 @@ async def realtime_asr(ws: WebSocket):
                 if wanted not in ALLOWED_WHISPER:
                     wanted = "turbo"
                 try:
-                    _us()._manager.begin()
-                    _us()._manager.ensure("audio", wanted)
+                    _context().manager.begin()
+                    _context().manager.ensure("audio", wanted)
                     text, _lang = await asyncio.to_thread(
                         _transcribe_pcm, raw, rate, wanted, language)
                     await ws.send_json({
@@ -2057,26 +2103,26 @@ async def realtime_asr(ws: WebSocket):
                                   "message": str(e)[:300]},
                     })
                 finally:
-                    _us()._manager.end()
+                    _context().manager.end()
             elif typ in ("session.finish", "session.close"):
                 await ws.send_json({"type": "session.finished"})
                 break
             # Unknown control events are ignored on purpose.
     except WebSocketDisconnect:
-        logger.debug("ignored exception", exc_info=True)
+        logger.debug("realtime ASR client disconnected")
     except Exception as e:
         logger.warning("realtime socket error: %s", str(e)[:200])
         try:
             await ws.send_json({"type": "error", "error": {
                 "type": "server_error", "message": str(e)[:300]}})
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "realtime_asr", exc)
     finally:
         if marked and live_sid:
             try:
                 get_live_store().mark_socket(live_sid, -1)
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "realtime_asr", exc)
         _REALTIME_WS_CONNECTIONS = max(0, _REALTIME_WS_CONNECTIONS - 1)
 
 
@@ -2085,10 +2131,8 @@ async def translations(
     file: UploadFile = File(default=None),
     model: str = Form(default="whisper-1"),
 ):
-    r = await transcriptions(file=file, url="", model=model,
-                             device="", language=None,
-                             response_format="json", auto_split=True,
-                             request_id="", translation=True)
+    r = await transcribe(TranscriptionRequest(
+        **_form_kwargs(file=file, model=model, translation=True)))
     if isinstance(r, dict) and "text" in r:
         return {"text": r["text"]}
     return r
@@ -2202,22 +2246,15 @@ async def transcribe_alias(
     ai_provider: str = Form(default=""),
     ai_model: str = Form(default=""),
 ):
-    return await transcriptions(
-        file=file,
-        url="",
-        language=language,
-        model=model,
-        device="",
-        response_format=response_format,
-        auto_split=auto_split,
-        request_id=request_id,
-        post_process=post_process,
+    return await transcribe(TranscriptionRequest(**_form_kwargs(
+        file=file, language=language, model=model,
+        response_format=response_format, auto_split=auto_split,
+        request_id=request_id, post_process=post_process,
         post_process_lang=post_process_lang,
         post_process_operation=post_process_operation,
-        action_extract=action_extract,
-        ai_provider=ai_provider,
+        action_extract=action_extract, ai_provider=ai_provider,
         ai_model=ai_model,
-    )
+    )))
 
 
 @router.post("/v1/text/process")
@@ -2241,7 +2278,8 @@ async def text_process(
     try:
         from unified.llm_providers import ProviderUnavailable, process_with_external_llm
         try:
-            result = process_with_external_llm(
+            result = await asyncio.to_thread(
+                process_with_external_llm,
                 text, instruction=instruction, target_lang=target_lang,
                 operation=operation or None, strict=True,
             )
@@ -2307,8 +2345,8 @@ async def audio_speech(req: SpeechRequest):
         try:
             from unified import tts_engine as _tts2
             err = (_tts2.last_error() or err)[:300]
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "audio_speech", exc)
         status = 503 if any(s in err.lower() for s in (
             "not installed", "not found", "no such file", "missing",
             "unavailable")) else 500
@@ -2330,8 +2368,8 @@ def audio_voices():
             voices = voices + _kt.voices()
             engine = engine + "+kitten-tts"
             installed = True
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "audio_voices", exc)
     return {"voices": voices, "engine": engine, "installed": installed}
 
 
@@ -2404,8 +2442,8 @@ async def convert_video_endpoint(
         ts = float(trim_start) if trim_start.strip() else None
         te = float(trim_end) if trim_end.strip() else None
 
-        out_path, info = convert_video(
-            Path(tmp), preset=preset,
+        out_path, info = await asyncio.to_thread(
+            convert_video, Path(tmp), preset=preset,
             resize=resize.strip() or None,
             trim_start=ts, trim_end=te
         )
@@ -2420,8 +2458,8 @@ async def convert_video_endpoint(
 
         try:
             Path(out_path).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "convert_video_endpoint", exc)
 
         return {
             "file": out_b64,
@@ -2443,8 +2481,8 @@ async def convert_video_endpoint(
         try:
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "convert_video_endpoint", exc)
 
 
 @router.post("/v1/ffmpeg/convert-audio")
@@ -2470,8 +2508,8 @@ async def convert_audio_endpoint(
         ts = float(trim_start) if trim_start.strip() else None
         te = float(trim_end) if trim_end.strip() else None
 
-        out_path, info = convert_audio(
-            Path(tmp), preset=preset,
+        out_path, info = await asyncio.to_thread(
+            convert_audio, Path(tmp), preset=preset,
             trim_start=ts, trim_end=te
         )
 
@@ -2485,8 +2523,8 @@ async def convert_audio_endpoint(
 
         try:
             Path(out_path).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "convert_audio_endpoint", exc)
 
         return {
             "file": out_b64,
@@ -2507,8 +2545,8 @@ async def convert_audio_endpoint(
         try:
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "convert_audio_endpoint", exc)
 
 
 @router.post("/v1/ffmpeg/convert-image")
@@ -2527,15 +2565,15 @@ async def convert_image_endpoint(
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as t:
             tmp = t.name
             t.write(content)
-        out_path, info = convert_image(Path(tmp), preset=preset)
+        out_path, info = await asyncio.to_thread(convert_image, Path(tmp), preset=preset)
         _raw = Path(out_path).read_bytes()
         out_b64 = base64.b64encode(_raw).decode()
         _ext = Path(out_path).suffix.lower() or ".jpg"
         out_meta = _store_output("image", _ext, _raw, rid)
         try:
             Path(out_path).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "convert_image_endpoint", exc)
         return {
             "file": out_b64,
             "outputs": [out_meta],
@@ -2554,8 +2592,8 @@ async def convert_image_endpoint(
         try:
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "convert_image_endpoint", exc)
 
 
 _MEDIA_EXT_KINDS = {
@@ -2588,7 +2626,7 @@ async def _run_media_transform(file: UploadFile, rid: str, default_name: str,
             tmp = t.name
             t.write(content)
 
-        out_path, info = transform(Path(tmp))
+        out_path, info = await asyncio.to_thread(transform, Path(tmp))
         out_data = Path(out_path).read_bytes()
         out_b64 = base64.b64encode(out_data).decode()
         ext = Path(out_path).suffix.lower() or ".bin"
@@ -2596,8 +2634,8 @@ async def _run_media_transform(file: UploadFile, rid: str, default_name: str,
 
         try:
             Path(out_path).unlink(missing_ok=True)
-        except OSError:
-            logger.debug("ignored exception", exc_info=True)
+        except OSError as exc:
+            logger.debug("cannot remove temp output %s: %s", out_path, exc)
 
         return {
             "file": out_b64,
@@ -2618,8 +2656,8 @@ async def _run_media_transform(file: UploadFile, rid: str, default_name: str,
         try:
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
-        except OSError:
-            logger.debug("ignored exception", exc_info=True)
+        except OSError as exc:
+            logger.debug("cannot remove temp upload %s: %s", tmp, exc)
 
 
 @router.post("/v1/ffmpeg/extract-audio")
@@ -2682,8 +2720,8 @@ async def media_info_endpoint(
         try:
             if tmp:
                 Path(tmp).unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "media_info_endpoint", exc)
 
 
 
@@ -2740,7 +2778,7 @@ async def ffmpeg_run_endpoint(
         import shutil as _sh2
         ff = _sh2.which("ffmpeg") or "ffmpeg"
         cmd = [ff, "-y", "-i", tmp] + toks + [out_path]
-        proc = subprocess.run(cmd, capture_output=True, timeout=600)
+        proc = await _run_process(cmd, capture_output=True, timeout=600)
         if proc.returncode != 0 or not Path(out_path).exists():
             err = (proc.stderr or b"").decode(errors="replace")[-500:]
             return JSONResponse(status_code=500, content={"error": "ffmpeg failed", "detail": err})
@@ -2766,8 +2804,8 @@ async def ffmpeg_run_endpoint(
             try:
                 if pth:
                     Path(pth).unlink(missing_ok=True)
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "ffmpeg_run_endpoint", exc)
 
 
 @router.post("/v1/cleanup")
@@ -2779,21 +2817,21 @@ async def cleanup_endpoint(
     deleted = 0
     # Remove all produced outputs.
     try:
-        if _us().OUTPUT_DIR.exists():
-            for p in _us().OUTPUT_DIR.rglob("*"):
+        if _context().output_dir().exists():
+            for p in _context().output_dir().rglob("*"):
                 if p.is_file():
                     try:
                         p.unlink()
                         deleted += 1
-                    except Exception:
-                        logger.debug("ignored exception", exc_info=True)
+                    except Exception as exc:
+                        suppressed(logger, "cleanup_endpoint", exc)
             # Remove empty dirs.
-            for d in sorted(_us().OUTPUT_DIR.rglob("*"), reverse=True):
+            for d in sorted(_context().output_dir().rglob("*"), reverse=True):
                 if d.is_dir():
                     try:
                         d.rmdir()
-                    except Exception:
-                        logger.debug("ignored exception", exc_info=True)
+                    except Exception as exc:
+                        suppressed(logger, "cleanup_endpoint", exc)
     except Exception as e:
         logger.warning("cleanup outputs failed: %s", e)
     # Whisper / model caches (best-effort).
@@ -2806,13 +2844,13 @@ async def cleanup_endpoint(
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
                     torch.cuda.ipc_collect()
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "cleanup_endpoint", exc)
             try:
                 from unified import ocr_engine as _ocr
                 _ocr.reset_ocr_engine()
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "cleanup_endpoint", exc)
             gc.collect()
             gc.collect()
             # Force the OS to reclaim Python's retained memory. Python's
@@ -2828,10 +2866,10 @@ async def cleanup_endpoint(
                 else:
                     import ctypes
                     ctypes.CDLL("libc.so.6").malloc_trim(0)
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "cleanup_endpoint", exc)
+        except Exception as exc:
+            suppressed(logger, "cleanup_endpoint", exc)
     return {"deleted": deleted, "request_id": rid, "engine": "cleanup"}
 
 
@@ -2899,7 +2937,7 @@ def get_live_store():
     """
     global _LIVE_STORE
     from unified.live_session import LiveSessionStore
-    output_dir = Path(_us().OUTPUT_DIR)
+    output_dir = Path(_context().output_dir())
     if _LIVE_STORE is None or Path(_LIVE_STORE.output_dir) != output_dir:
         _LIVE_STORE = LiveSessionStore(output_dir)
     return _LIVE_STORE
@@ -2958,12 +2996,12 @@ MAX_OUTPUT_SEGMENT_BYTES = 255
 @router.get("/v1/outputs")
 def list_outputs(limit: int = 200):
     files = []
-    if _us().OUTPUT_DIR.is_dir():
-        for p in sorted(_us().OUTPUT_DIR.rglob("*"), key=lambda x: x.stat().st_mtime,
+    if _context().output_dir().is_dir():
+        for p in sorted(_context().output_dir().rglob("*"), key=lambda x: x.stat().st_mtime,
                         reverse=True):
             if not p.is_file():
                 continue
-            rel = p.relative_to(_us().OUTPUT_DIR).as_posix()
+            rel = p.relative_to(_context().output_dir()).as_posix()
             st = p.stat()
             files.append({
                 "name": p.name,
@@ -2975,7 +3013,7 @@ def list_outputs(limit: int = 200):
             })
             if len(files) >= max(1, min(limit, 1000)):
                 break
-    return {"dir": str(_us().OUTPUT_DIR), "count": len(files), "files": files}
+    return {"dir": str(_context().output_dir()), "count": len(files), "files": files}
 
 
 @router.get("/v1/outputs/{rel:path}")
@@ -3020,17 +3058,17 @@ def delete_output(rel: str):
 @router.post("/v1/outputs/open")
 def open_outputs():
     """Reveal the folder in the OS file manager (local desktop use only)."""
-    _us().OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    _context().output_dir().mkdir(parents=True, exist_ok=True)
     try:
         if os.name == "nt":
-            os.startfile(str(_us().OUTPUT_DIR))  # type: ignore[attr-defined]
+            os.startfile(str(_context().output_dir()))  # type: ignore[attr-defined]
         elif sys.platform == "darwin":
             import subprocess
-            subprocess.Popen(["open", str(_us().OUTPUT_DIR)])
+            subprocess.Popen(["open", str(_context().output_dir())])
         else:
             import subprocess
-            subprocess.Popen(["xdg-open", str(_us().OUTPUT_DIR)])
-        return {"opened": str(_us().OUTPUT_DIR)}
+            subprocess.Popen(["xdg-open", str(_context().output_dir())])
+        return {"opened": str(_context().output_dir())}
     except Exception as e:
         return JSONResponse(status_code=500, content={"error": f"cannot open: {e}"})
 

@@ -15,6 +15,7 @@ pass does not fit 6 GB even with offload.
 
 Weights: pc/models/z-image-turbo (`download_models.py --preset zimage`).
 """
+
 import base64
 import io
 import logging
@@ -25,6 +26,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -122,24 +124,24 @@ def _load():
         if callable(fn):
             try:
                 fn()
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "_load", exc)
     vae = getattr(pipe, "vae", None)
     for name in ("enable_tiling", "enable_slicing"):
         fn = getattr(vae, name, None)
         if callable(fn):
             try:
                 fn()
-            except Exception:
-                logger.debug("ignored exception", exc_info=True)
+            except Exception as exc:
+                suppressed(logger, "_load", exc)
     try:
         pipe.enable_attention_slicing()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_load", exc)
     try:
         pipe.set_progress_bar_config(disable=True)
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_load", exc)
     _pipe = pipe
     return pipe
 
@@ -155,8 +157,8 @@ def release() -> bool:
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "release", exc)
     return had
 
 

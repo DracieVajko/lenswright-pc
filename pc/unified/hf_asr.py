@@ -16,9 +16,11 @@ The engine is explicit: `model=qwen3-asr-0.6b` etc. on /v1/audio/transcriptions.
 """
 from __future__ import annotations
 
+
 import logging
 import os
 from pathlib import Path
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -139,8 +141,8 @@ def release() -> bool:
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "release", exc)
     return had
 
 

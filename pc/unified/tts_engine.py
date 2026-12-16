@@ -4,17 +4,17 @@ The model is downloaded lazily on first use (tar.bz2 from the sherpa-onnx
 release assets) and extracted under pc/models/supertonic-3-tts-int8. Synthesis
 returns PCM; encoding to mp3/aac/opus/... is done with ffmpeg.
 """
+
 import logging
 logger = logging.getLogger(__name__)
-import array
 import os
-import subprocess
 import tarfile
-import tempfile
 import threading
 import urllib.request
-import wave
 from pathlib import Path
+
+from unified.audio_codec import encode_audio, wav_bytes
+from unified.error_log import suppressed
 
 HERE = Path(__file__).resolve().parent.parent
 MODELS_DIR = HERE / "models"
@@ -77,8 +77,8 @@ def _download_and_extract():
             src.rename(MODEL_DIR)
         try:
             final.unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "_download_and_extract", exc)
     except Exception as e:
         _last_error = str(e)[:300]
         raise
@@ -184,62 +184,11 @@ def synthesize(text: str, voice: str = "0", speed: float = 1.0):
     return samples, sr
 
 
-def _write_wav(samples, sr, path: Path):
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(array.array("h", [int(x * 32767) for x in samples]).tobytes())
-
-
 def synthesize_bytes(text: str, voice: str = "0", speed: float = 1.0,
-                     fmt: str = "mp3"):
+                     fmt: str = "mp3") -> tuple[bytes, str]:
     """Return (audio_bytes, content_type)."""
-    fmt = (fmt or "mp3").lower().strip().lstrip(".")
-    if fmt not in ("mp3", "aac", "m4a", "wav", "opus", "ogg", "flac"):
-        fmt = "mp3"
     samples, sr = synthesize(text, voice=voice, speed=speed)
-    tmpdir = Path(tempfile.mkdtemp(prefix="lenswright_tts_"))
-    wav_path = tmpdir / "out.wav"
-    _write_wav(samples, sr, wav_path)
-    if fmt == "wav":
-        data = wav_path.read_bytes()
-        try:
-            wav_path.unlink(missing_ok=True)
-            tmpdir.rmdir()
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
-        return data, "audio/wav"
-    out_path = tmpdir / f"out.{fmt}"
-    # ffmpeg codec selection
-    codec_args = []
-    if fmt == "mp3":
-        codec_args = ["-c:a", "libmp3lame", "-q:a", "2"]
-    elif fmt in ("aac", "m4a"):
-        codec_args = ["-c:a", "aac", "-b:a", "128k"]
-    elif fmt == "opus":
-        codec_args = ["-c:a", "libopus", "-b:a", "96k"]
-    elif fmt == "ogg":
-        codec_args = ["-c:a", "libvorbis", "-q:a", "4"]
-    elif fmt == "flac":
-        codec_args = ["-c:a", "flac"]
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(wav_path)] + codec_args + [str(out_path)]
-    subprocess.run(cmd, check=True)
-    data = out_path.read_bytes()
-    for p in (wav_path, out_path):
-        try:
-            p.unlink(missing_ok=True)
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
-    try:
-        tmpdir.rmdir()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
-    content_types = {
-        "mp3": "audio/mpeg", "aac": "audio/aac", "m4a": "audio/mp4",
-        "opus": "audio/opus", "ogg": "audio/ogg", "flac": "audio/flac",
-    }
-    return data, content_types.get(fmt, "application/octet-stream")
+    return encode_audio(wav_bytes(samples, sr), fmt)
 
 
 def last_error() -> str:

@@ -6,6 +6,7 @@ Weights: models/RealESRGAN_x4v3/RealESRGAN_x4plus.pth (BSD-3-Clause, 67 MB,
 Tiled inference (tile 256, overlap 16) keeps VRAM low — same pattern as NCNN tiles on mobile.
 DoS cap 8192px per side. scale 2/3: ESRGAN is x4 → the result is downsampled.
 """
+
 import base64
 import io
 import logging
@@ -14,6 +15,7 @@ import time
 from pathlib import Path
 
 from PIL import Image
+from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
 
@@ -130,14 +132,14 @@ def release() -> bool:
     try:
         import gc
         gc.collect()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "release", exc)
     try:
         import torch
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "release", exc)
     return had
 
 

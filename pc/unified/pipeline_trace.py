@@ -9,12 +9,14 @@ Nothing in this module loads a model or imports torch. NumPy is optional and
 only needed for arrays.
 """
 from __future__ import annotations
+
 import logging
 logger = logging.getLogger(__name__)
 
 import math
 from dataclasses import dataclass, field
 from typing import Any, Iterable
+from unified.error_log import suppressed
 
 STAGES = (
     "tokenizer",
@@ -66,8 +68,8 @@ def _stats(array: Any) -> dict[str, Any]:
                 "nan_count": int(np.isnan(data).sum()),
                 "inf_count": int(np.isinf(data).sum()),
             }
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "_stats", exc)
     values = _flatten(_as_list(array))
     finite_values = [v for v in values if math.isfinite(v)]
     return {

@@ -38,20 +38,12 @@ def nvidia_mem():
         return {"vram_error": str(e)}
 
 def ram_mem():
-    try:
-        import ctypes
-        class MS(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-        ms = MS(); ms.dwLength = ctypes.sizeof(MS)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms))
-        return {"ram_total_mib": int(ms.ullTotalPhys/1048576), "ram_avail_mib": int(ms.ullAvailPhys/1048576),
-                "ram_used_mib": int((ms.ullTotalPhys-ms.ullAvailPhys)/1048576)}
-    except Exception as e:
-        return {"ram_error": str(e)}
+    from unified.ram import system_memory_gb
+    total, avail = system_memory_gb()
+    if total is None or avail is None:
+        return {"ram_error": "memory unknown on this platform"}
+    return {"ram_total_mib": int(total * 1024), "ram_avail_mib": int(avail * 1024),
+            "ram_used_mib": int((total - avail) * 1024)}
 
 def save_b64_png(b64, path):
     with open(path, "wb") as f:

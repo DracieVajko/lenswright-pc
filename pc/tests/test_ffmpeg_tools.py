@@ -38,3 +38,11 @@ def test_ffmpeg_run_rejects_paths_and_file_filters():
                   "-filter_complex_script C:/x.txt"):
         r = client.post("/v1/ffmpeg/run", files=files, data={"flags": flags})
         assert r.status_code == 400, flags
+
+
+def test_extract_audio_rejects_unknown_format(tmp_path):
+    """An unknown format is a client error, not PCM bytes under a random suffix."""
+    import pytest
+
+    with pytest.raises(ValueError, match="Unknown audio format"):
+        ft.extract_audio(tmp_path / "clip.mp4", audio_format="xyz")

@@ -12,6 +12,7 @@ GET /v1/images/progress/{id}, GET /webui, GET / -> /webui
 """
 from __future__ import annotations
 
+
 import asyncio
 import base64
 import io
@@ -23,6 +24,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from unified.error_log import suppressed
 
 import numpy as np
 from fastapi import (
@@ -96,42 +98,42 @@ def _release_engines(reason: str = ""):
         import diffusion_server as ds
         if getattr(ds, "_pipe", None) is not None:
             ds.unload_current_model()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
     try:
         from unified.lcm_onnx_numpy import release as release_pipeline
         release_pipeline()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
     try:
         from unified.upscale import release as release_upscale
         release_upscale()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
     try:
         from unified.zimage import release as release_zimage
         release_zimage()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
     try:
         from unified.colorize import release as release_colorize
         release_colorize()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
     try:
         from unified.swinir import release as release_swinir
         release_swinir()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
     try:
         from unified import media_routes as _mr
         _mr.release_whisper_cache()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
     try:
         release_vlm()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_engines", exc)
 
 
 def should_idle_unload(mm, limit: int) -> bool:
@@ -143,8 +145,8 @@ def should_idle_unload(mm, limit: int) -> bool:
     try:
         if realtime_ws_connections() > 0:
             return False
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "should_idle_unload", exc)
     return mm.idle_seconds() >= limit
 
 
@@ -283,13 +285,13 @@ async def lifespan(application):
     finally:
         try:
             _task_scheduler.stop()
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "_task_llm", exc)
         task.cancel()
         try:
             await task
         except asyncio.CancelledError:
-            logger.debug("ignored exception", exc_info=True)
+            logger.debug("background task cancelled during shutdown")
 
 
 app = FastAPI(title="Unified Standalone Server", lifespan=lifespan)
@@ -424,8 +426,8 @@ def _allowed_hosts() -> list[str]:
         for ip in socket.gethostbyname_ex(name)[2]:
             if ip and ip not in hosts:
                 hosts.append(ip)
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_allowed_hosts", exc)
     extra = os.getenv("LENSWRIGHT_ALLOWED_HOSTS", "")
     for host in extra.split(","):
         host = host.strip()
@@ -461,8 +463,8 @@ def _device():
             return "cuda"
         if mps_available():
             return "mps"
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_device", exc)
     try:
         from unified.onnx_env import available_providers
         provs = available_providers()
@@ -470,8 +472,8 @@ def _device():
             return "cuda"
         if "DmlExecutionProvider" in provs:
             return "directml"
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_device", exc)
     return "cpu"
 
 
@@ -603,8 +605,8 @@ _warm_lock = threading.Lock()
 def _release_vlm_best_effort():
     try:
         release_vlm()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_vlm_best_effort", exc)
 
 
 def _release_sd_best_effort():
@@ -612,8 +614,8 @@ def _release_sd_best_effort():
         import diffusion_server as ds
         if getattr(ds, "_pipe", None) is not None:
             ds.unload_current_model()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "_release_sd_best_effort", exc)
 
 
 
@@ -679,11 +681,12 @@ def health():
     st = _manager.status()
     actual_model, _actual_kind = "", None
     try:
-        import diffusion_server as ds
-        if getattr(ds, "_pipe", None) is not None and getattr(ds, "_model_id", ""):
-            actual_model, _actual_kind = ds._model_id, "image"
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+        from unified import diffusion_engine
+        actual_model = diffusion_engine.loaded_model_id()
+        if actual_model:
+            _actual_kind = "image"
+    except Exception as exc:
+        suppressed(logger, "health", exc)
     if not actual_model and st["loaded_kind"] == "vlm":
         actual_model, _actual_kind = VLM_ID, "vlm"
     if not actual_model and st["loaded_kind"] == "audio":
@@ -854,8 +857,8 @@ def list_models():
             "downloadable": True,
             "has_source": _tts.is_installed(),
         })
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "list_models", exc)
 
     # Remaining catalog entries (upscale/VLM, plus any audio id not in
     # reg["audio_models"]) that are not already listed.
@@ -1125,8 +1128,8 @@ def image_progress(request_id: str):
         prog = getattr(ds, "_PROGRESS", {}).get(request_id)
         if prog:
             return {"id": request_id, **prog}
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "image_progress", exc)
     return {"id": request_id, "status": "unknown", "step": 0, "total": 0, "percent": 0}
 
 
@@ -1147,19 +1150,15 @@ def _try_real_generation(model_id, prompt, size, quality, negative_prompt="", gu
     """
     last_err = ""
     try:
-        import diffusion_server as ds
-        req_id = f"unified-{uuid.uuid4().hex[:8]}"
-        req = ds.ImageRequest(model=model_id, prompt=prompt, size=size,
-                              quality=quality, n=1, request_id=req_id)
-        # ensure_model_loaded does its own lock + 503 on load; just delegate here
+        from unified import diffusion_engine
         pixels = 0
         try:
             w, h = size.lower().split("x")
             pixels = int(w) * int(h)
         except Exception as e:
             logger.warning("canvas size parse failed: %s", e)
-        ds.ensure_model_loaded(model_id, pixels)
-        out = ds._generate_locked(req)
+        out = diffusion_engine.generate(model_id, prompt, size, quality,
+                                        pixels=pixels)
         imgs = out.get("data", [])
         if imgs and imgs[0].get("b64_json"):
             return imgs[0]["b64_json"], "diffusers"
@@ -1227,8 +1226,8 @@ def generations(req: GenRequest):
         from PIL import Image as _Image
         _im = _Image.open(io.BytesIO(base64.b64decode(data[0]["b64_json"])))
         real_size = f"{_im.width}x{_im.height}"
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "generations", exc)
     stored = []
     for item in data:
         meta = store_b64("image", ".png", item.get("b64_json", ""), rid)
@@ -1277,16 +1276,15 @@ async def edits(
     engine = None
     if raw:
         try:
-            import diffusion_server as ds
+            from unified import diffusion_engine
             try:
                 _w, _h = size.lower().split("x")
                 _pixels = int(_w) * int(_h)
             except Exception:
                 _pixels = 0
-            with ds._tracked_model_lock():
-                ds.ensure_model_loaded(model_id, _pixels)
-                res = await ds._run_edit(prompt or "edit", raw, 1, size, quality,
-                                         strength, "b64_json", rid)
+            res = await diffusion_engine.edit(
+                model_id, prompt or "edit", raw, size, quality, strength,
+                pixels=_pixels, request_id=rid)
             payload = (res.get("data") or [{}])[0].get("b64_json")
             if payload:
                 b64 = payload
@@ -1323,8 +1321,8 @@ async def edits(
         from PIL import Image as _Image
         _im = _Image.open(io.BytesIO(base64.b64decode(b64)))
         real_size = f"{_im.width}x{_im.height}"
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "edits", exc)
     meta = store_b64("image", ".png", b64, rid)
     return {"created": int(time.time()), "data": [{"b64_json": b64}],
             "request_id": rid, "engine": engine, "size": real_size,
@@ -1762,8 +1760,8 @@ def settings_info(request: Request):
         import torch
         torch_ok = True
         cuda = torch.cuda.is_available()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "settings_info", exc)
     try:
         from unified.hardware import summary as _hardware_summary
         hardware_summary = _hardware_summary()
@@ -1773,14 +1771,14 @@ def settings_info(request: Request):
     try:
         import onnxruntime  # noqa: F401
         onnx_ok = True
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "settings_info", exc)
     whisper_ok = False
     try:
         import faster_whisper  # noqa: F401
         whisper_ok = True
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "settings_info", exc)
     return {
         "version": "unified-0.1.0",
         # The port the request actually arrived on, not a hardcoded default.
@@ -1873,8 +1871,22 @@ from unified.media_routes import (
     whisper_resident,
 )
 from unified.media_routes import router as media_router
+from unified.server_context import ServerContext
+from unified import media_routes
 
 app.routes.extend(media_router.routes)
+media_routes.configure(ServerContext(
+    output_dir=lambda: OUTPUT_DIR,
+    manager=_manager,
+    engines_disabled=_engines_disabled,
+    raise_loading=_raise_loading,
+    release_sd=_release_sd_best_effort,
+    release_vlm=_release_vlm_best_effort,
+    resolve_image_model=_resolve_image_model,
+    try_real_generation=_try_real_generation,
+    whisper_service_url=WHISPER_SERVICE_URL,
+    task_scheduler=lambda: _task_scheduler,
+))
 
 
 def _load_local_settings():

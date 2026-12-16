@@ -1,3 +1,4 @@
+
 import logging
 logger = logging.getLogger(__name__)
 #!/usr/bin/env python3
@@ -20,6 +21,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from unified.error_log import suppressed
 
 BASE = Path(__file__).resolve().parent / "models"
 
@@ -521,8 +523,8 @@ def is_prepared(task) -> bool:
         try:
             if check(task):
                 return True
-        except Exception:
-            logger.debug("ignored exception", exc_info=True)
+        except Exception as exc:
+            suppressed(logger, "is_prepared", exc)
     return (BASE / task["target"] / READY_FILE).is_file()
 
 
@@ -665,8 +667,8 @@ def main():
     try:
         from unified import secrets as _secrets
         _secrets.load_and_apply()
-    except Exception:
-        logger.debug("ignored exception", exc_info=True)
+    except Exception as exc:
+        suppressed(logger, "main", exc)
 
     if args.list:
         print("Models:", flush=True)
