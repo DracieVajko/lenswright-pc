@@ -44,6 +44,11 @@ pub enum Msg {
         error: String,
     },
     HfResults(Vec<Value>),
+    /// Raw thumbnail bytes for an image output (path is the outputs rel path).
+    OutputThumb {
+        path: String,
+        bytes: Vec<u8>,
+    },
     Toast(String),
 }
 
@@ -99,6 +104,22 @@ impl Api {
             return Err(format_error(status.as_u16(), &text));
         }
         serde_json::from_str(&text).map_err(|e| format!("bad JSON from {path}: {e}"))
+    }
+
+    /// Fetch raw bytes (used for output thumbnails).
+    pub async fn get_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let r = self
+            .client
+            .get(self.url(path))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = r.status();
+        if !status.is_success() {
+            return Err(format!("HTTP {}", status.as_u16()));
+        }
+        let bytes = r.bytes().await.map_err(|e| e.to_string())?;
+        Ok(bytes.to_vec())
     }
 
     pub async fn post_json(&self, path: &str, body: &Value) -> Result<Value, String> {

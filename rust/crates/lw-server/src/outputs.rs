@@ -124,6 +124,7 @@ impl OutputStore {
                     "kind": k,
                     "size": size,
                     "modified": modified,
+                    "mtime": modified,
                     "path": format!("{k}/{name}"),
                     "url": format!("/v1/outputs/{k}/{name}"),
                 }));

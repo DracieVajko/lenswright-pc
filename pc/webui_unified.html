@@ -214,7 +214,7 @@ textarea { min-height: 88px; resize: vertical; }
 .output-row { display: flex; align-items: center; gap: var(--space-3); padding: 8px 0; border-bottom: 1px solid var(--border); }
 .output-row:last-child { border-bottom: 0; }
 .output-thumb { width: 48px; height: 48px; flex: none; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel2); }
-.output-icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: 10px; color: var(--muted); text-transform: uppercase; }
+.output-icon { width: 48px; height: 48px; flex: none; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel2); font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-size: 20px; line-height: 1; }
 .output-info { flex: 1; min-width: 0; }
 .output-name { display: block; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .output-actions { display: flex; align-items: center; gap: var(--space-2); }
@@ -829,7 +829,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <button class="icon-button" type="button" title="Close preview" aria-label="Close preview" onclick="document.getElementById('outputPreview').close()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
 </div>
 <div class="preview-body" id="outputPreviewBody"></div>
-<div class="preview-foot"><span class="hint" id="outputPreviewMeta" style="margin:0"></span><a class="dl ico-btn" id="outputPreviewDownload" href="#" target="_blank" rel="noopener">Open file</a></div>
+<div class="preview-foot"><span class="hint" id="outputPreviewMeta" style="margin:0"></span><button class="dl ico-btn" id="outputPreviewOpenApp" type="button" onclick="openOutputFile(_previewPath)">Open in app</button><a class="dl ico-btn" id="outputPreviewDownload" href="#" target="_blank" rel="noopener">Open raw</a></div>
 </dialog>
 <script>
 let MODELS = [];
@@ -2416,7 +2416,7 @@ async function loadOutputs(){
     const j = await (await fetch('/v1/outputs?limit=200')).json();
     document.getElementById('outputsDir').value = j.dir || '';
     box.innerHTML = '';
-    const _allFiles = j.files || [];
+    const _allFiles = j.outputs || j.files || [];
     _outShown = 0;
     const _q = ((document.getElementById('outputSearch')||{}).value||'').trim().toLowerCase();
     const _kind = (document.getElementById('outputKind')||{}).value||'';
@@ -2450,7 +2450,8 @@ async function loadOutputs(){
       if (f.kind === 'image') {
         thumb = document.createElement('img'); thumb.className = 'output-thumb'; thumb.src = f.url; thumb.alt = '';
       } else {
-        thumb = document.createElement('div'); thumb.className = 'output-icon'; thumb.textContent = (f.kind||'file').slice(0,4);
+        thumb = document.createElement('div'); thumb.className = 'output-icon'; thumb.textContent = outputGlyph(f.kind);
+        thumb.title = f.kind || 'file';
       }
       const info = document.createElement('div');
       info.className = 'output-info';
@@ -2459,10 +2460,14 @@ async function loadOutputs(){
       link.title = f.path || ''; link.textContent = f.name;
       const meta = document.createElement('div');
       meta.className = 'hint'; meta.style.margin = '0';
-      meta.textContent = (f.kind||'')+' · '+fmtSize(f.size)+' · '+fmtDate(f.mtime);
+      meta.textContent = (f.kind||'')+' · '+fmtSize(f.size)+' · '+fmtDate(f.modified || f.mtime);
       info.appendChild(link); info.appendChild(meta);
       const actions = document.createElement('div');
       actions.className = 'output-actions';
+      const opn = document.createElement('button');
+      opn.className = 'dl icon-button'; opn.title = 'Open in default app'; opn.setAttribute('aria-label','Open '+f.name+' in default app');
+      opn.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6"/></svg>';
+      opn.onclick = () => openOutputFile(f.path);
       const prev = document.createElement('button');
       prev.className = 'dl icon-button'; prev.title = 'Preview'; prev.setAttribute('aria-label','Preview '+f.name);
       prev.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -2471,7 +2476,7 @@ async function loadOutputs(){
       del.className = 'dl icon-button danger'; del.title = 'Delete'; del.setAttribute('aria-label','Delete '+f.name);
       del.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
       del.onclick = () => deleteOutput(f.path);
-      actions.appendChild(prev); actions.appendChild(del);
+      actions.appendChild(opn); actions.appendChild(prev); actions.appendChild(del);
       row.appendChild(chk); row.appendChild(thumb); row.appendChild(info); row.appendChild(actions);
       box.appendChild(row);
     }
@@ -2514,7 +2519,27 @@ async function deleteSelectedOutputs(){
   paths.forEach(function(p){ removeGalleryCard(String(p).split(/[\\/]/).pop()); });
   loadOutputs();
 }
+function outputGlyph(kind){
+  switch(kind){
+    case 'audio': return '\u{1F3B5}';
+    case 'video': return '\u{1F3AC}';
+    case 'text': return '\u{1F4C4}';
+    case 'image': return '\u{1F5BC}';
+    default: return '\u{1F4C1}';
+  }
+}
+let _previewPath = '';
+async function openOutputFile(path){
+  if(!path) return;
+  try {
+    const r = await fetch('/v1/outputs/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:path})});
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok){ log('open failed: '+(j.error||r.status)); alert(j.error||('Error '+r.status)); return; }
+    log('opened '+path+' in default app');
+  } catch(e){ log('open error: '+e); }
+}
 function openOutputPreview(f){
+  _previewPath = f.path || '';
   const dlg = document.getElementById('outputPreview'); if (!dlg) return;
   document.getElementById('outputPreviewTitle').textContent = f.name || 'Output';
   document.getElementById('outputPreviewKind').textContent = f.kind || 'output';
@@ -2522,10 +2547,14 @@ function openOutputPreview(f){
   if (f.size) _metaBits.push(fmtSize(f.size));
   if (f.mtime) _metaBits.push(fmtDate(f.mtime));
   document.getElementById('outputPreviewMeta').textContent = _metaBits.join(' · ');
-  const dl = document.getElementById('outputPreviewDownload'); if (dl) { dl.href = f.url; dl.textContent = 'Open file'; }
+  const dl = document.getElementById('outputPreviewDownload'); if (dl) { dl.href = f.url; }
   const body = document.getElementById('outputPreviewBody'); body.innerHTML = '';
   if (f.kind === 'image') {
     const img = document.createElement('img'); img.src = f.url; img.alt = f.name || ''; body.appendChild(img);
+  } else if (f.kind === 'audio') {
+    const au = document.createElement('audio'); au.controls = true; au.src = f.url; au.style.width = '100%'; body.appendChild(au);
+  } else if (f.kind === 'video') {
+    const vd = document.createElement('video'); vd.controls = true; vd.src = f.url; vd.style.width = '100%'; body.appendChild(vd);
   } else {
     const pre = document.createElement('pre'); pre.className = 'code'; pre.textContent = 'Loading preview…'; body.appendChild(pre);
     fetch(f.url).then(function(r){ return r.text(); }).then(function(t){ pre.textContent = t.slice(0,20000); })
@@ -2545,10 +2574,10 @@ async function deleteOutput(path){
 }
 async function openOutputsFolder(){
   try {
-    const r = await fetch('/v1/outputs/open', {method:'POST'});
-    const j = await r.json();
+    const r = await fetch('/v1/outputs/open', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({path:''})});
+    const j = await r.json().catch(()=>({}));
     if(!r.ok){ log('open folder failed: '+(j.error||r.status)); alert(j.error||('Error '+r.status)); return; }
-    log('opened '+j.opened);
+    log('opened '+(j.dir || 'outputs folder'));
   } catch(e){ log('open folder error: '+e); }
 }
 
