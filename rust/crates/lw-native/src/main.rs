@@ -280,43 +280,24 @@ fn uninstall_service() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Add or remove the per-user login autostart entry (HKCU Run key).
-#[cfg(windows)]
+/// Add or remove the per-user login autostart entry (Windows Run key, macOS
+/// LaunchAgent, Linux XDG autostart). Runs `--headless` at login.
 fn set_autostart(enable: bool) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
-    let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
-    let status = if enable {
-        std::process::Command::new("reg")
-            .args([
-                "add",
-                key,
-                "/v",
-                "Lenswright",
-                "/t",
-                "REG_SZ",
-                "/d",
-                &format!("\"{}\" --headless", exe.display()),
-                "/f",
-            ])
-            .status()?
+    if enable {
+        lw_server::autostart::enable_with(&exe, &["--headless"]).map_err(|e| anyhow::anyhow!(e))?;
+        let location = lw_server::autostart::info()["location"]
+            .as_str()
+            .unwrap_or("")
+            .to_string();
+        println!("Autostart enabled (runs --headless at login): {location}");
     } else {
-        std::process::Command::new("reg")
-            .args(["delete", key, "/v", "Lenswright", "/f"])
-            .status()?
-    };
-    if !status.success() {
-        anyhow::bail!("reg edit failed with status {status}");
+        lw_server::autostart::disable().map_err(|e| anyhow::anyhow!(e))?;
+        println!("Autostart disabled.");
     }
-    println!(
-        "Autostart {}.",
-        if enable {
-            "enabled (runs --headless at login)"
-        } else {
-            "disabled"
-        }
-    );
     Ok(())
 }
+
 /// Non-Windows builds keep the same flags but explain what to use instead.
 #[cfg(not(windows))]
 fn install_service() -> anyhow::Result<()> {
@@ -329,13 +310,4 @@ fn install_service() -> anyhow::Result<()> {
 #[cfg(not(windows))]
 fn uninstall_service() -> anyhow::Result<()> {
     anyhow::bail!("Windows services only exist on Windows.")
-}
-
-#[cfg(not(windows))]
-fn set_autostart(enable: bool) -> anyhow::Result<()> {
-    anyhow::bail!(
-        "login autostart is managed with a systemd user unit on Linux or a \
-         launchd agent on macOS (requested: {}).",
-        if enable { "enable" } else { "disable" }
-    )
 }

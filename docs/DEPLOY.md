@@ -50,7 +50,7 @@ Useful flags:
 | `--lazy-load-timeout 900` | unload a model after N seconds idle (default 900 = 15 min) |
 | `--no-lazy-load` | keep models loaded |
 | `--install-service` | install as a Windows service (auto-start, restart on crash) |
-| `--enable-autostart` | start at login (Windows, current user) |
+| `--enable-autostart` | start `--headless` at login (Windows Run key, macOS LaunchAgent, Linux XDG autostart) |
 
 ---
 
@@ -72,9 +72,23 @@ Logs: `%APPDATA%\Lenswright\logs\service.log`
 
 ### At login (desktop session)
 
+The desktop app has a **Settings → Startup** toggle (and the WebUI has the same
+checkbox under Settings → General). It writes the per-user login entry and
+starts `lenswright.exe --minimized`. The CLI flag works for the headless server:
+
 ```cmd
-lw-native.exe --enable-autostart
+lw-native.exe --enable-autostart    :: runs lw-native.exe --headless at login
+lw-native.exe --disable-autostart
 ```
+
+| OS | Where the login entry lives |
+|----|----------------------------|
+| Windows | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Lenswright` |
+| macOS | `~/Library/LaunchAgents/eu.lenswright.app.plist` (launchd, RunAtLoad) |
+| Linux | `$XDG_CONFIG_HOME/autostart/lenswright.desktop` (or `~/.config/autostart/`) |
+
+API: `GET /v1/autostart` reports `{supported, enabled, method, location}` and
+`POST /v1/autostart {"enabled": true|false}` toggles it.
 
 ### Firewall (to reach it from a phone)
 

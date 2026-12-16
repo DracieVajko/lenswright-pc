@@ -9,7 +9,7 @@ plan and `docs/DEPLOY.md` for deployment.
 | Crate | What it does |
 |---|---|
 | `lw-server` | Axum server: OpenAI-shaped API + the WebUI. Also owns the unified model catalogue, the lazy model manager, the scheduler and the job registry. |
-| `lw-native` | The headless server binary: config, settings, lazy-loading integration, headless server mode, Windows service and autostart installers. |
+| `lw-native` | The headless server binary: config, settings, lazy-loading integration, headless server mode, Windows service and cross-platform login autostart (Windows Run key, macOS LaunchAgent, Linux XDG). |
 | `lw-gui` | The native desktop app (`lenswright`): egui UI for Windows, macOS and Linux, laid out and styled like the WebUI (light default + dark toggle, hero panel, stat cards, console panel, recent outputs). Tabs: Overview, Generate, Transcribe, Upscale, Caption, Edit & Inpaint, Tools (local chat), Outputs, Models (catalogue download buttons + filters + Hugging Face search), Settings, Tasks. Embeds `lw-server` on loopback - no WebView, no browser. |
 | `lw-engine` | Model discovery (GGUF/ONNX/safetensors/NCNN/...), LES model + mmproj pairing (chat projector preferred over the OCR 4x one), command builders for `sd-cli`, `llama-mtmd-cli` and whisper.cpp, a PATH-resolving process runner with timeout and kill-on-drop, FFmpeg presets/builders, and output parsing (assistant-only text, think-block removal, decode tok/s). |
 | `lw-gguf` | Bounded GGUF header/metadata/tensor-directory reader. It never reads tensor data, so it is safe on multi-gigabyte files. Used for quant, architecture, context length and parameter count, and dequantizes F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0 rows (K-quants are parsed, not decoded yet). |
@@ -106,8 +106,10 @@ platforms.
 ./target/release/lw-native.exe --install-service
 sc start Lenswright
 
-# Autostart at login instead
+# Autostart at login instead (Windows Run key / macOS LaunchAgent / Linux XDG)
+# In the desktop app and WebUI this is Settings -> Startup (starts --minimized).
 ./target/release/lw-native.exe --enable-autostart
+./target/release/lw-native.exe --disable-autostart
 
 # List models / inspect a GGUF with the CLI
 ./target/release/lw models --models /path/to/models
