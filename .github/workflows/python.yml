@@ -2,7 +2,7 @@ name: python
 
 on:
   push:
-    branches: [main]
+    branches: [main, "desloppify/**"]
     paths: ["pc/**", "data/catalogue/**", ".github/workflows/python.yml"]
   pull_request:
     paths: ["pc/**", "data/catalogue/**", ".github/workflows/python.yml"]

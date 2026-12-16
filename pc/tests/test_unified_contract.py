@@ -21,7 +21,14 @@ def _routes():
 
 
 def _has(method, path):
-    return any(p.startswith(method) and path in p for p in _routes())
+    """Exact method + path match; parameterized routes match their prefix."""
+    for entry in _routes():
+        methods, _, route = entry.partition(" ")
+        if method not in methods.split(","):
+            continue
+        if route == path or route.startswith(path.rstrip("/") + "/{"):
+            return True
+    return False
 
 
 def test_unified_contract_paths_exist():

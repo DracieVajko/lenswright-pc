@@ -485,3 +485,8 @@ def inpaint_b64(model_dir: Path, image_b64: str, mask_b64: str, prompt: str,
                                              guidance, strength, size, steps, seed, mode, color),
         model_dir)
     return _pil_to_b64(img)
+
+
+# Public codec helpers (used by unified_server / other modules).
+b64_image_to_pil = _b64_image_to_pil
+pil_to_b64 = _pil_to_b64

@@ -474,6 +474,18 @@ async fn webui() -> Response {
         .into_response()
 }
 
+/// Move a corrupt persisted state file aside (`.corrupt`) so it is never
+/// silently overwritten on the next save. Returns a description for the log.
+pub(crate) fn quarantine_corrupt(path: &Path) -> String {
+    let mut backup = path.as_os_str().to_os_string();
+    backup.push(".corrupt");
+    let backup = PathBuf::from(backup);
+    match std::fs::rename(path, &backup) {
+        Ok(()) => backup.display().to_string(),
+        Err(e) => format!("{} (could not move aside: {e})", path.display()),
+    }
+}
+
 async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok", "engine": "lw-server"}))
 }

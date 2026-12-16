@@ -41,11 +41,28 @@ impl SecretsStore {
     }
 
     fn load(&self) -> Map<String, Value> {
-        std::fs::read_to_string(&self.path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default()
+        let Ok(text) = std::fs::read_to_string(&self.path) else {
+            return Map::new();
+        };
+        match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Object(map)) => map,
+            Ok(_) => {
+                let backup = crate::quarantine_corrupt(&self.path);
+                tracing::warn!(
+                    "secrets file {} is not a JSON object; moved to {backup}",
+                    self.path.display()
+                );
+                Map::new()
+            }
+            Err(e) => {
+                let backup = crate::quarantine_corrupt(&self.path);
+                tracing::warn!(
+                    "secrets file {} is invalid JSON ({e}); moved to {backup}",
+                    self.path.display()
+                );
+                Map::new()
+            }
+        }
     }
 
     /// Masked view matching the Python/WebUI contract: masked strings plus a
@@ -177,6 +194,23 @@ mod tests {
         assert_eq!(view["hf_token"], "");
         assert_eq!(view["_configured"]["hf_token"], false);
         std::fs::remove_file(p).unwrap();
+    }
+
+    #[test]
+    fn corrupt_secrets_file_is_quarantined_not_overwritten() {
+        let p = path();
+        std::fs::write(&p, b"{not json").unwrap();
+        let store = SecretsStore::new(&p);
+        let view = store.public_view();
+        assert_eq!(view["_configured"]["hf_token"], false);
+        assert!(!p.exists(), "corrupt file must be moved aside");
+        let mut backup = p.as_os_str().to_os_string();
+        backup.push(".corrupt");
+        assert_eq!(
+            std::fs::read(std::path::PathBuf::from(&backup)).unwrap(),
+            b"{not json"
+        );
+        std::fs::remove_file(std::path::PathBuf::from(backup)).unwrap();
     }
 
     #[test]
