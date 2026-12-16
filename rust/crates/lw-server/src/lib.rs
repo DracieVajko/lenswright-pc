@@ -23,6 +23,7 @@ pub mod outputs;
 pub mod realtime;
 pub mod registry;
 pub mod runtime_packages;
+pub mod auth;
 pub mod settings;
 pub mod svg;
 pub mod tasks;
@@ -34,7 +35,8 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -45,10 +47,27 @@ use lw_engine::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::auth::AuthConfig;
 use jobs::JobRegistry;
 use lazy_loader::LazyModelManager;
 use outputs::OutputStore;
 use settings::SecretsStore;
+use std::sync::Arc;
+use axum::http::Request;
+
+/// Security headers middleware.
+async fn security_headers(req: Request<axum::body::Body>, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    let headers = res.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
+    );
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
+    res
+}
 
 #[derive(Clone, Debug)]
 pub struct AppState {
@@ -165,7 +184,8 @@ where
     post(handler).layer(axum::extract::DefaultBodyLimit::max(limit))
 }
 
-pub fn router(state: AppState) -> Router {
+pub fn router(state: AppState, listen_lan: bool) -> Router {
+    let auth = AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), listen_lan);
     Router::new()
         .route("/", get(webui))
         .route("/webui", get(webui))
@@ -297,6 +317,13 @@ pub fn router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn(
             origin::reject_cross_origin_writes,
         ))
+        .layer(axum::middleware::from_fn_with_state(
+            auth.clone(),
+            auth::auth_middleware,
+        ))
+        .layer(axum::middleware::from_fn(
+            security_headers,
+        ))
         .with_state(state)
 }
 
@@ -421,14 +448,14 @@ fn open_target(path: &Path, folder: bool) -> Result<(), String> {
     }
 }
 
-pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Result<()> {
+pub async fn serve(state: AppState, addr: std::net::SocketAddr, listen_lan: bool) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!(
         "lw-server: listening on http://{addr} (models: {})",
         state.models_dir.display()
     );
     spawn_scheduler(state.clone());
-    axum::serve(listener, router(state))
+    axum::serve(listener, router(state, listen_lan))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
@@ -441,9 +468,10 @@ pub async fn serve(state: AppState, addr: std::net::SocketAddr) -> anyhow::Resul
 pub async fn serve_listener(
     state: AppState,
     listener: tokio::net::TcpListener,
+    listen_lan: bool,
 ) -> anyhow::Result<()> {
     spawn_scheduler(state.clone());
-    axum::serve(listener, router(state)).await?;
+    axum::serve(listener, router(state, listen_lan)).await?;
     Ok(())
 }
 
@@ -2303,7 +2331,7 @@ mod tests {
     #[tokio::test]
     async fn cross_origin_writes_are_rejected() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let request = |origin: &str| {
             Request::put("/v1/settings/secrets")
                 .header("host", "127.0.0.1:8102")
@@ -2326,7 +2354,7 @@ mod tests {
     #[tokio::test]
     async fn svg_route_sanitizes_and_stores() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let payload = json!({
             "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script><path d=\"M0 0 L5 5\" onclick=\"x()\"/></svg>",
             "request_id": "svg-test"
@@ -2368,7 +2396,7 @@ mod tests {
     #[tokio::test]
     async fn large_multipart_upload_is_accepted_and_spooled() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let big = vec![7u8; 3 * 1024 * 1024];
         let (boundary, body) = multipart_body(
             &[("name", "big"), ("kind", "custom"), ("engine", "custom")],
@@ -2403,7 +2431,7 @@ mod tests {
     #[tokio::test]
     async fn healthz_and_models() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
@@ -2422,7 +2450,7 @@ mod tests {
     #[tokio::test]
     async fn image_without_engine_is_503() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let body = json!({"prompt": "a cube"}).to_string();
         let res = app
             .oneshot(
@@ -2442,7 +2470,7 @@ mod tests {
         let dir = temp_models();
         let mut state = test_state(&dir);
         state.sd_cli = Some(dir.join("sd-cli"));
-        let app = router(state);
+        let app = router(state, false);
         let body = json!({"prompt": "a cube", "size": "big"}).to_string();
         let res = app
             .oneshot(
@@ -2460,7 +2488,7 @@ mod tests {
     #[tokio::test]
     async fn les_without_engine_is_503() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let body = json!({"prompt": "hello"}).to_string();
         let res = app
             .oneshot(
@@ -2503,7 +2531,7 @@ mod tests {
         );
         let mut state = test_state(&dir);
         state.les_cli = Some(fake);
-        let app = router(state);
+        let app = router(state, false);
         let body = json!({"prompt": "hi"}).to_string();
         let res = app
             .oneshot(
@@ -2564,7 +2592,7 @@ mod tests {
             b"weights",
         )
         .unwrap();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(
@@ -2597,7 +2625,7 @@ mod tests {
     #[tokio::test]
     async fn batch_routes_validate_and_report_unknown() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(
@@ -2630,7 +2658,7 @@ mod tests {
     #[tokio::test]
     async fn ffmpeg_presets_route_lists_every_group() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let res = app
             .oneshot(
                 Request::get("/v1/ffmpeg/presets")
@@ -2657,7 +2685,7 @@ mod tests {
         let rel = meta["path"].as_str().unwrap().to_string();
         let mut state = test_state(&dir);
         state.outputs = store;
-        let app = router(state);
+        let app = router(state, false);
         let res = app
             .clone()
             .oneshot(Request::get("/v1/outputs").body(Body::empty()).unwrap())
@@ -2707,7 +2735,7 @@ mod tests {
         state.ffmpeg = fake_ffmpeg;
         state.ffprobe = fake_ffprobe;
         state.outputs = OutputStore::new(dir.join("outputs"));
-        let app = router(state);
+        let app = router(state, false);
         let (boundary, body) =
             multipart_body(&[("preset", "mp3-128")], "tone.wav", b"RIFFfake-wav");
         let res = app
@@ -2733,7 +2761,7 @@ mod tests {
     #[tokio::test]
     async fn settings_and_secrets_routes() {
         let dir = temp_models();
-        let app = router(test_state(&dir));
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(Request::get("/v1/settings").body(Body::empty()).unwrap())
@@ -2777,7 +2805,7 @@ mod tests {
         let dir = temp_models();
         let state = test_state(&dir);
         let id = state.jobs.start("test");
-        let app = router(state);
+        let app = router(state, false);
         let res = app
             .clone()
             .oneshot(Request::get("/v1/jobs").body(Body::empty()).unwrap())
@@ -2820,7 +2848,7 @@ mod tests {
         );
         let mut state = test_state(&dir);
         state.les_cli = Some(fake);
-        let app = router(state);
+        let app = router(state, false);
         let body = json!({
             "messages": [
                 {"role": "system", "content": "Be brief."},
@@ -2871,7 +2899,7 @@ mod tests {
         );
         let mut state = test_state(&dir);
         state.sd_cli = Some(fake);
-        let app = router(state);
+        let app = router(state, false);
         let body = json!({"prompt": "a cube"}).to_string();
         let res = app
             .oneshot(
