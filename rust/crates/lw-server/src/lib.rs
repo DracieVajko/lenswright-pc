@@ -297,7 +297,11 @@ async fn list_outputs(State(state): State<AppState>, Query(q): Query<OutputsQuer
     let items = state
         .outputs
         .list(q.kind.as_deref(), q.limit.unwrap_or(200).clamp(1, 1000));
-    Json(json!({"outputs": items, "count": items.len()}))
+    Json(json!({
+        "dir": state.outputs.root().display().to_string(),
+        "outputs": items,
+        "count": items.len(),
+    }))
 }
 
 fn content_type(path: &Path) -> &'static str {
@@ -358,28 +362,49 @@ struct OpenRequest {
 
 async fn open_output(
     State(state): State<AppState>,
-    Json(req): Json<OpenRequest>,
+    body: Option<Json<OpenRequest>>,
 ) -> Result<Json<Value>, ApiError> {
+    let rel = body
+        .map(|Json(b)| b.path)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if rel.is_empty() {
+        // No path: open the outputs folder itself (file manager).
+        let root = state.outputs.root().to_path_buf();
+        open_target(&root, true).map_err(ApiError::Unavailable)?;
+        return Ok(Json(json!({
+            "opened": true,
+            "target": "folder",
+            "dir": root.display().to_string(),
+        })));
+    }
     let path = state
         .outputs
-        .path_for(&req.path)
-        .ok_or_else(|| ApiError::BadRequest(format!("unknown output: {}", req.path)))?;
-    let parent = path.parent().unwrap_or(&path).to_path_buf();
-    let status = if cfg!(windows) {
-        std::process::Command::new("explorer.exe")
-            .arg(&path)
-            .spawn()
-    } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-            .arg("-R")
-            .arg(&path)
-            .spawn()
+        .path_for(&rel)
+        .ok_or_else(|| ApiError::BadRequest(format!("unknown output: {rel}")))?;
+    open_target(&path, false).map_err(ApiError::Unavailable)?;
+    Ok(Json(json!({"opened": true, "target": "file", "path": rel})))
+}
+
+/// Open a file with its default application (Notepad, Photos, media player...)
+/// or a folder in the file manager. Never reveals the parent folder for a file.
+fn open_target(path: &Path, folder: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    let status = if folder {
+        std::process::Command::new("explorer.exe").arg(path).spawn()
     } else {
-        std::process::Command::new("xdg-open").arg(&parent).spawn()
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &path.display().to_string()])
+            .spawn()
     };
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open").arg(path).spawn();
     match status {
-        Ok(_) => Ok(Json(json!({"opened": true, "path": req.path}))),
-        Err(e) => Err(ApiError::Unavailable(format!("no file opener: {e}"))),
+        Ok(_) => Ok(()),
+        Err(e) => Err(format!("no file opener: {e}")),
     }
 }
 
@@ -2501,6 +2526,8 @@ mod tests {
             .unwrap();
         let body = body_json(res).await;
         assert_eq!(body["count"], 1);
+        assert!(body["dir"].as_str().is_some());
+        assert!(body["outputs"][0]["mtime"].as_u64().is_some());
         let res = app
             .clone()
             .oneshot(

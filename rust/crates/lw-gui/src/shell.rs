@@ -89,7 +89,10 @@ impl App {
                 for o in self.outputs.iter().take(4) {
                     let name = o["name"].as_str().unwrap_or("").to_string();
                     let kind = o["kind"].as_str().unwrap_or("").to_string();
+                    let path = o["path"].as_str().unwrap_or("");
+                    let tex = self.thumbs.get(path);
                     ui.horizontal(|ui| {
+                        theme::output_tile(ui, &pal, tex, &kind, 28.0);
                         ui.label(
                             RichText::new(kind.to_uppercase())
                                 .size(10.0)

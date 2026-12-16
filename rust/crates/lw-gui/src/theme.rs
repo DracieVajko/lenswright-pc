@@ -5,7 +5,10 @@
 //! Components mirror the WebUI classes: `.dl`, `.go`, `.btn-sage`, `.eyebrow`,
 //! `.stat-card`, `.status-block`, `.state`, `.hero-accent`, `.console-panel`.
 
-use egui::{Color32, Response, RichText, Rounding, Stroke, Ui, Vec2};
+use egui::{
+    pos2, Align2, Color32, FontId, Rect, Response, RichText, Rounding, Stroke, TextureHandle, Ui,
+    Vec2,
+};
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -283,6 +286,49 @@ fn button<'a>(pal: &Palette, text: &str, kind: BtnKind) -> egui::Button<'a> {
 }
 
 /// Standard button: `theme::btn(ui, &pal, "Refresh", BtnKind::Dl)`.
+/// Square preview tile for an output row: image thumbnail when available,
+/// otherwise a kind glyph (audio / video / text / image / file). Mirrors the
+/// WebUI `.output-thumb` / `.output-icon` and Android `ivOutputThumbnail`.
+pub fn output_tile(ui: &mut Ui, pal: &Palette, tex: Option<&TextureHandle>, kind: &str, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
+    let painter = ui.painter();
+    let rounding = Rounding::same(R_SM);
+    painter.rect_filled(rect, rounding, mix(pal.panel, pal.text, 0.04));
+    painter.rect_stroke(rect, rounding, Stroke::new(1.0, pal.border));
+    if let Some(tex) = tex {
+        let tsize = tex.size_vec2();
+        let (uw, uh) = if tsize.x <= 0.0 || tsize.y <= 0.0 {
+            (1.0, 1.0)
+        } else if tsize.x > tsize.y {
+            (tsize.y / tsize.x, 1.0)
+        } else {
+            (1.0, tsize.x / tsize.y)
+        };
+        let u0 = (1.0 - uw) / 2.0;
+        let v0 = (1.0 - uh) / 2.0;
+        let uv = Rect::from_min_max(pos2(u0, v0), pos2(u0 + uw, v0 + uh));
+        let inner = rect.shrink(1.0);
+        painter
+            .with_clip_rect(inner)
+            .image(tex.id(), inner, uv, Color32::from_white_alpha(255));
+    } else {
+        let glyph = match kind {
+            "audio" => "🎵",
+            "video" => "🎬",
+            "text" => "📄",
+            "image" => "🖼",
+            _ => "📁",
+        };
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            glyph,
+            FontId::proportional(size * 0.44),
+            pal.muted,
+        );
+    }
+}
+
 pub fn btn(ui: &mut Ui, pal: &Palette, text: &str, kind: BtnKind) -> Response {
     with_button_style(ui, pal, kind, |ui| ui.add(button(pal, text, kind)))
 }

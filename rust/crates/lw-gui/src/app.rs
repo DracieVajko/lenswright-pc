@@ -3,7 +3,7 @@
 //! One Rust process: the embedded `lw-server` runs on loopback in a background
 //! thread and this window is the UI. No WebView, no browser.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -113,6 +113,10 @@ pub struct App {
     pub models: Vec<Value>,
     pub catalogue: Vec<Value>,
     pub outputs: Vec<Value>,
+    /// Image preview thumbnails keyed by output rel path (e.g. "image/x.png").
+    pub thumbs: HashMap<String, TextureHandle>,
+    /// Thumbnail fetches already in flight so a refresh never duplicates them.
+    pub thumb_pending: HashSet<String>,
     pub tasks: Vec<Value>,
 
     // generate
@@ -218,6 +222,8 @@ impl App {
             models: Vec::new(),
             catalogue: Vec::new(),
             outputs: Vec::new(),
+            thumbs: HashMap::new(),
+            thumb_pending: HashSet::new(),
             tasks: Vec::new(),
             gen_model: String::new(),
             gen_prompt: String::new(),
@@ -479,7 +485,48 @@ impl App {
                 );
                 self.catalogue = rows;
             }
-            Msg::Outputs(rows) => self.outputs = rows,
+            Msg::Outputs(rows) => {
+                self.outputs = rows;
+                // Drop stale thumbnails, then fetch previews for new images.
+                let live: HashSet<String> = self
+                    .outputs
+                    .iter()
+                    .filter_map(|o| o["path"].as_str().map(str::to_string))
+                    .collect();
+                self.thumbs.retain(|k, _| live.contains(k));
+                self.thumb_pending.retain(|k| live.contains(k));
+                let mut wanted: Vec<(String, String)> = Vec::new();
+                for o in &self.outputs {
+                    if o["kind"].as_str() != Some("image") {
+                        continue;
+                    }
+                    let (Some(path), Some(url)) = (o["path"].as_str(), o["url"].as_str()) else {
+                        continue;
+                    };
+                    if self.thumbs.contains_key(path) || self.thumb_pending.contains(path) {
+                        continue;
+                    }
+                    wanted.push((path.to_string(), url.to_string()));
+                    if wanted.len() >= 24 {
+                        break;
+                    }
+                }
+                for (path, url) in wanted {
+                    self.thumb_pending.insert(path.clone());
+                    let api = self.api.clone();
+                    let tx = self.tx.clone();
+                    self.rt.spawn(async move {
+                        if let Ok(bytes) = api.get_bytes(&url).await {
+                            let _ = tx.send(Msg::OutputThumb { path, bytes });
+                        }
+                    });
+                }
+            }
+            Msg::OutputThumb { path, bytes } => {
+                if let Some(tex) = decode_thumb_texture(ctx, &path, &bytes) {
+                    self.thumbs.insert(path, tex);
+                }
+            }
             Msg::Tasks(rows) => self.tasks = rows,
             Msg::Image { tag, image, info } => {
                 match decode_texture(ctx, &format!("img-{tag}"), &image) {
@@ -1347,6 +1394,20 @@ pub fn decode_texture(ctx: &egui::Context, name: &str, b64: &str) -> Option<Text
         color,
         egui::TextureOptions::LINEAR,
     ))
+}
+
+/// Decode a small square preview (<= 96 px) from raw image bytes.
+pub fn decode_thumb_texture(
+    ctx: &egui::Context,
+    path: &str,
+    bytes: &[u8],
+) -> Option<TextureHandle> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let thumb = img.thumbnail(96, 96);
+    let rgba = thumb.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let color = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+    Some(ctx.load_texture(format!("thumb-{path}"), color, egui::TextureOptions::LINEAR))
 }
 
 #[allow(dead_code)]

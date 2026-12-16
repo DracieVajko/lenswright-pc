@@ -1285,14 +1285,19 @@ impl App {
             let name = o["name"].as_str().unwrap_or("").to_string();
             let kind = o["kind"].as_str().unwrap_or("").to_string();
             let size = o["size"].as_u64().unwrap_or(0);
+            let tex = self.thumbs.get(&path);
             ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(kind.to_uppercase())
-                        .size(10.0)
-                        .family(egui::FontFamily::Monospace)
-                        .color(pal.muted),
-                );
-                ui.label(RichText::new(name).size(13.0).color(pal.text));
+                theme::output_tile(ui, &pal, tex, &kind, 44.0);
+                ui.add_space(2.0);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(kind.to_uppercase())
+                            .size(10.0)
+                            .family(egui::FontFamily::Monospace)
+                            .color(pal.muted),
+                    );
+                    ui.label(RichText::new(name).size(13.0).color(pal.text));
+                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if theme::btn(ui, &pal, "Delete", BtnKind::Small).clicked() {
                         pending.push((path.clone(), "delete"));
