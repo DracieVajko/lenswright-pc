@@ -10,6 +10,16 @@ use crate::theme::{self, BtnKind, Palette};
 
 // ---------- small shared helpers ----------
 
+/// One settings row: label on the left, control on the right.
+fn param_row<R>(ui: &mut Ui, pal: &Palette, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(label).size(13.0).color(pal.muted));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add)
+            .inner
+    })
+    .inner
+}
+
 fn error_line(ui: &mut Ui, pal: &Palette, msg: &str) {
     ui.label(RichText::new(format!("⚠ {msg}")).size(12.0).color(pal.red));
 }
@@ -233,181 +243,162 @@ impl App {
 
     pub fn generate_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let pal = self.pal;
-        let on_accent = pal.on_brand;
-        let on_accent_dim = theme::mix(pal.brand_panel, pal.on_brand, 0.72);
         let image_models = self.models_of_kind(&["image"]);
-        let engine_count = self
-            .settings
-            .as_ref()
-            .map(|s| {
-                let e = &s["engines"];
-                [
-                    e["sd"]["available"].as_bool().unwrap_or(false),
-                    e["les"]["available"].as_bool().unwrap_or(false),
-                    e["whisper"]["available"].as_bool().unwrap_or(false),
-                ]
-                .iter()
-                .filter(|b| **b)
-                .count()
-            })
-            .unwrap_or(0);
-        let port = self
-            .settings
-            .as_ref()
-            .and_then(|s| s["port"].as_u64())
-            .unwrap_or(8101);
-        let model_count = image_models.len();
         let gen_busy = self.gen_busy;
+        let on_brand_dim = theme::mix(pal.brand_panel, pal.on_brand, 0.68);
 
+        // Hero: identity first, no metrics wall.
         theme::hero(ui, &pal, |ui| {
-            theme::eyebrow_color(ui, on_accent_dim, "Local AI workbench");
-            ui.label(RichText::new("Generate").size(28.0).color(on_accent));
             ui.label(
-                RichText::new("Diffusion, restoration and transcription on one local API")
-                    .size(13.0)
-                    .color(on_accent_dim),
+                RichText::new("Lenswright")
+                    .size(22.0)
+                    .strong()
+                    .color(pal.on_brand),
             );
-            ui.add_space(12.0);
-            ui.columns(3, |cols| {
-                let data = [
-                    ("MODELS", model_count.to_string(), "local image models"),
-                    (
-                        "ENGINES",
-                        engine_count.to_string(),
-                        "diffusion · whisper · upscale",
-                    ),
-                    ("API PORT", port.to_string(), "localhost"),
-                ];
-                for (i, (k, v, d)) in data.iter().enumerate() {
-                    let col = &mut cols[i];
-                    egui::Frame::none()
-                        .stroke(egui::Stroke::new(
-                            1.0_f32,
-                            theme::mix(pal.brand_panel, pal.on_brand, 0.65),
-                        ))
-                        .rounding(egui::Rounding::same(theme::R_SM))
-                        .inner_margin(egui::Margin::same(12.0))
-                        .show(col, |ui| {
-                            ui.label(
-                                RichText::new(*k)
-                                    .size(10.0)
-                                    .family(egui::FontFamily::Monospace)
-                                    .color(on_accent_dim),
-                            );
-                            ui.label(RichText::new(v).size(22.0).color(on_accent));
-                            ui.label(
-                                RichText::new(*d)
-                                    .size(10.0)
-                                    .family(egui::FontFamily::Monospace)
-                                    .color(on_accent_dim),
-                            );
-                        });
-                }
-            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new("Create stunning images locally with AI")
+                    .size(26.0)
+                    .color(pal.on_brand),
+            );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new("Lenswright · local diffusion, restoration and transcription")
+                    .size(13.0)
+                    .color(on_brand_dim),
+            );
         });
         ui.add_space(16.0);
 
-        // Prompt tools
-        theme::eyebrow(ui, &pal, "Prompt tools");
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if theme::btn(ui, &pal, "Sample prompts", BtnKind::Dl).clicked() {
-                const SAMPLES: &[&str] = &[
-                    "a neon sign reading OPEN LATE reflected in a rain puddle on a city street at night",
-                    "a cat in a moss garden, soft morning light, ceramic textures",
-                    "a tiny moss garden on a windowsill, rain on the glass, warm film photography",
-                    "a red fox curled beneath paper lanterns, ink wash style, gentle shadows",
-                    "a glass terrarium city at night, miniature streets, glowing storefronts",
-                ];
-                let pick = SAMPLES[(unix_now() as usize) % SAMPLES.len()];
-                self.gen_prompt = pick.to_string();
-                self.log("BTN", "generate", "sample prompt inserted");
-            }
-            if theme::btn(ui, &pal, "Add styles", BtnKind::Dl).clicked() {
-                const STYLES: &[&str] = &[
-                    "cinematic lighting",
-                    "golden hour",
-                    "high contrast",
-                    "monochrome",
-                    "pastel",
-                    "vibrant",
-                ];
-                let pick = STYLES[(unix_now() as usize) % STYLES.len()];
-                if !self.gen_prompt.trim().is_empty() {
-                    self.gen_prompt = format!("{}, {}", self.gen_prompt.trim(), pick);
-                }
-                self.log("BTN", "generate", "style added");
-            }
-        });
-        ui.add_space(10.0);
-
-        // Image model row (the WebUI's Image model select).
-        theme::eyebrow(ui, &pal, "Image model");
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let selected = if self.gen_model.is_empty() {
-                "(no image model installed)".to_string()
-            } else {
-                self.gen_model.clone()
-            };
-            egui::ComboBox::from_id_salt("gen_model")
-                .selected_text(selected)
-                .width(320.0)
-                .show_ui(ui, |ui| {
-                    if image_models.is_empty() {
-                        ui.label("Install an image model in Models");
+        // Prompt card: the one thing to do on this screen.
+        egui::Frame::none()
+            .fill(pal.panel)
+            .stroke(egui::Stroke::new(1.0_f32, pal.border))
+            .rounding(egui::Rounding::same(theme::R_MD))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.gen_prompt)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY)
+                        .frame(false)
+                        .hint_text(
+                            "A neon sign reading OPEN LATE reflected in a rain puddle…",
+                        ),
+                );
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if theme::btn(ui, &pal, "Sample prompts", BtnKind::Dl).clicked() {
+                        const SAMPLES: &[&str] = &[
+                            "a neon sign reading OPEN LATE reflected in a rain puddle on a city street at night",
+                            "a cat in a moss garden, soft morning light, ceramic textures",
+                            "a tiny moss garden on a windowsill, rain on the glass, warm film photography",
+                            "a red fox curled beneath paper lanterns, ink wash style, gentle shadows",
+                            "a glass terrarium city at night, miniature streets, glowing storefronts",
+                        ];
+                        let pick = SAMPLES[(unix_now() as usize) % SAMPLES.len()];
+                        self.gen_prompt = pick.to_string();
+                        self.log("BTN", "generate", "sample prompt inserted");
                     }
-                    for (id, label) in &image_models {
-                        ui.selectable_value(&mut self.gen_model, id.clone(), label);
+                    if theme::btn(ui, &pal, "Add styles", BtnKind::Dl).clicked() {
+                        const STYLES: &[&str] = &[
+                            "cinematic lighting",
+                            "golden hour",
+                            "high contrast",
+                            "monochrome",
+                            "pastel",
+                            "vibrant",
+                        ];
+                        let pick = STYLES[(unix_now() as usize) % STYLES.len()];
+                        if !self.gen_prompt.trim().is_empty() {
+                            self.gen_prompt = format!("{}, {}", self.gen_prompt.trim(), pick);
+                        }
+                        self.log("BTN", "generate", "style added");
                     }
                 });
-        });
-        ui.add_space(6.0);
+                ui.add_space(12.0);
+                if gen_busy {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        theme::hint(ui, &pal, "Generating…");
+                    });
+                } else if theme::wide(ui, &pal, "Generate", BtnKind::GoSage).clicked() {
+                    self.run_generate();
+                }
+            });
+        if let Some(err) = &self.gen_error {
+            ui.add_space(8.0);
+            error_line(ui, &pal, err);
+        }
+        ui.add_space(16.0);
 
-        // Parameters
+        // Parameters: label on the left, control on the right, one card.
         theme::eyebrow(ui, &pal, "Parameters");
         ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Size").size(12.0).color(pal.muted));
-            egui::ComboBox::from_id_salt("gen_size")
-                .selected_text(self.gen_size.clone())
-                .show_ui(ui, |ui| {
-                    for s in ["512x512", "512x768", "768x512", "768x768", "1024x1024"] {
-                        ui.selectable_value(&mut self.gen_size, s.to_string(), s);
-                    }
+        egui::Frame::none()
+            .fill(pal.panel)
+            .stroke(egui::Stroke::new(1.0_f32, pal.border))
+            .rounding(egui::Rounding::same(theme::R_MD))
+            .inner_margin(egui::Margin::same(16.0))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                param_row(ui, &pal, "Model", |ui| {
+                    let selected = if self.gen_model.is_empty() {
+                        "(no image model installed)".to_string()
+                    } else {
+                        self.gen_model.clone()
+                    };
+                    egui::ComboBox::from_id_salt("gen_model")
+                        .selected_text(selected)
+                        .width(220.0)
+                        .show_ui(ui, |ui| {
+                            if image_models.is_empty() {
+                                ui.label("Install an image model in Models");
+                            }
+                            for (id, label) in &image_models {
+                                ui.selectable_value(&mut self.gen_model, id.clone(), label);
+                            }
+                        });
                 });
-            ui.add_space(8.0);
-            ui.label(RichText::new("Steps").size(12.0).color(pal.muted));
-            ui.add(
-                egui::DragValue::new(&mut self.gen_steps)
-                    .range(1..=50)
-                    .speed(1.0),
-            );
-            ui.add_space(8.0);
-            ui.label(RichText::new("Guidance").size(12.0).color(pal.muted));
-            ui.add(
-                egui::DragValue::new(&mut self.gen_cfg)
-                    .range(1.0..=20.0)
-                    .speed(0.5)
-                    .fixed_decimals(1),
-            );
-            ui.add_space(8.0);
-            ui.label(RichText::new("Seed").size(12.0).color(pal.muted));
-            ui.add(
-                egui::DragValue::new(&mut self.gen_seed)
-                    .range(0..=i64::MAX)
-                    .speed(1.0),
-            );
-        });
-        ui.add_space(4.0);
+                ui.separator();
+                param_row(ui, &pal, "Size", |ui| {
+                    egui::ComboBox::from_id_salt("gen_size")
+                        .selected_text(self.gen_size.clone())
+                        .show_ui(ui, |ui| {
+                            for s in ["512x512", "512x768", "768x512", "768x768", "1024x1024"] {
+                                ui.selectable_value(&mut self.gen_size, s.to_string(), s);
+                            }
+                        });
+                });
+                ui.separator();
+                param_row(ui, &pal, "Seed", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.gen_seed)
+                            .range(0..=i64::MAX)
+                            .speed(1.0),
+                    );
+                });
+                ui.separator();
+                param_row(ui, &pal, "Steps", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.gen_steps)
+                            .range(1..=50)
+                            .speed(1.0),
+                    );
+                });
+                ui.separator();
+                param_row(ui, &pal, "Guidance", |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut self.gen_cfg)
+                            .range(1.0..=20.0)
+                            .speed(0.5)
+                            .fixed_decimals(1),
+                    );
+                });
+            });
+        ui.add_space(12.0);
 
-        theme::field_label(ui, &pal, "Prompt");
-        ui.add(
-            egui::TextEdit::multiline(&mut self.gen_prompt)
-                .desired_rows(3)
-                .desired_width(f32::INFINITY)
-                .hint_text("a cozy mountain cabin at sunset, pine forest, detailed"),
-        );
         theme::field_label(ui, &pal, "Negative prompt");
         ui.add(
             egui::TextEdit::multiline(&mut self.gen_negative)
@@ -415,29 +406,27 @@ impl App {
                 .desired_width(f32::INFINITY)
                 .hint_text("blurry, low quality, distorted, watermark"),
         );
-        ui.add_space(12.0);
 
-        if gen_busy {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                theme::hint(ui, &pal, "Generating…");
-            });
-        } else {
-            // WebUI uses the sage pill for the Generate CTA.
-            if theme::wide(ui, &pal, "Generate", BtnKind::GoSage).clicked() {
-                self.run_generate();
-            }
-        }
-        if let Some(err) = &self.gen_error {
-            ui.add_space(6.0);
-            error_line(ui, &pal, err);
-        }
         if let Some(res) = &self.gen_result {
-            ui.add_space(14.0);
-            ui.separator();
-            ui.add_space(10.0);
             let b64 = res.b64.clone();
-            if image_result_ui(ui, &pal, &res.tex, &res.info, &b64) {
+            let info = res.info.clone();
+            let tex = res.tex.clone();
+            ui.add_space(16.0);
+            let save = theme::card(ui, &pal, |ui| {
+                ui.label(RichText::new("Generated Image").size(18.0).strong());
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    for part in info.split('·') {
+                        let part = part.trim();
+                        if !part.is_empty() {
+                            theme::meta_pill(ui, &pal, part);
+                        }
+                    }
+                });
+                ui.add_space(10.0);
+                image_result_ui(ui, &pal, &tex, &info, &b64)
+            });
+            if save {
                 self.save_b64_png(&b64, &format!("lenswright-{}.png", unix_now()));
             }
         }

@@ -42,43 +42,43 @@ pub fn palette(dark: bool) -> Palette {
     if dark {
         Palette {
             dark,
-            bg: rgb(0x010120),
-            panel: rgb(0x010120),
-            panel2: rgb(0x1A1A3E),
-            input: rgb(0x14143A),
-            text: rgb(0xFFFFFF),
-            muted: rgb(0xB4B4CC),
-            border: rgb(0x35356B),
-            accent: rgb(0xBDBBFF),
-            accent_on: rgb(0x010120),
-            brand_panel: rgb(0x1A1A4A),
-            brand_panel_hi: rgb(0x33336E),
-            on_brand: rgb(0xFFFFFF),
-            red: rgb(0xE5484D),
-            warn: rgb(0xEAB308),
-            ok: rgb(0x3FB950),
-            sage: rgb(0xD8E8C6),
-            sage_ink: rgb(0x1C2A16),
+            bg: rgb(0x0B0B0D),
+            panel: rgb(0x151517),
+            panel2: rgb(0x1E1E21),
+            input: rgb(0x121214),
+            text: rgb(0xF2F2F4),
+            muted: rgb(0x9A9AA2),
+            border: rgb(0x26262B),
+            accent: rgb(0xA9CE8B),
+            accent_on: rgb(0x14200D),
+            brand_panel: rgb(0x101012),
+            brand_panel_hi: rgb(0x22301A),
+            on_brand: rgb(0xF5F6F3),
+            red: rgb(0xE06C75),
+            warn: rgb(0xE5C07B),
+            ok: rgb(0x8CC98C),
+            sage: rgb(0xA9CE8B),
+            sage_ink: rgb(0x14200D),
         }
     } else {
         Palette {
             dark,
-            bg: rgb(0xFFFFFF),
+            bg: rgb(0xF6F6F3),
             panel: rgb(0xFFFFFF),
-            panel2: rgb(0xF3F4F8),
+            panel2: rgb(0xEFEFEA),
             input: rgb(0xFFFFFF),
-            text: rgb(0x000000),
-            muted: rgb(0x666666),
-            border: rgb(0xEBEBEB),
-            accent: rgb(0x010120),
+            text: rgb(0x14140F),
+            muted: rgb(0x6B6B63),
+            border: rgb(0xE4E4DC),
+            accent: rgb(0x33511F),
             accent_on: rgb(0xFFFFFF),
-            brand_panel: rgb(0x010120),
-            brand_panel_hi: rgb(0x414158),
-            on_brand: rgb(0xFFFFFF),
-            red: rgb(0xDC2626),
-            warn: rgb(0xCA8A04),
-            ok: rgb(0x15803D),
-            sage: rgb(0xD8E8C6),
+            brand_panel: rgb(0x12140F),
+            brand_panel_hi: rgb(0x2A3A1F),
+            on_brand: rgb(0xF5F6F3),
+            red: rgb(0xC0392B),
+            warn: rgb(0xA97B00),
+            ok: rgb(0x2F7D32),
+            sage: rgb(0xCBE3B4),
             sage_ink: rgb(0x1C2A16),
         }
     }
@@ -91,8 +91,8 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
-pub const R_SM: f32 = 4.0;
-pub const R_MD: f32 = 8.0;
+pub const R_SM: f32 = 12.0;
+pub const R_MD: f32 = 20.0;
 
 /// Apply the palette to the whole egui context.
 pub fn apply(ctx: &egui::Context, pal: &Palette) {
@@ -340,6 +340,22 @@ pub fn wide(ui: &mut Ui, pal: &Palette, text: &str, kind: BtnKind) -> Response {
     with_button_style(ui, pal, kind, |ui| {
         ui.add_sized([w, c.height], button(pal, text, kind))
     })
+}
+
+/// Small rounded metadata label (`512x512`, `# seed`, elapsed).
+pub fn meta_pill(ui: &mut Ui, pal: &Palette, text: &str) {
+    egui::Frame::none()
+        .fill(pal.panel2)
+        .rounding(Rounding::same(R_SM))
+        .inner_margin(egui::Margin::symmetric(10.0, 4.0))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(text)
+                    .size(11.0)
+                    .family(egui::FontFamily::Monospace)
+                    .color(pal.muted),
+            );
+        });
 }
 
 /// `.eyebrow`: uppercase monospace 10px muted.

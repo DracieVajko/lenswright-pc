@@ -208,12 +208,12 @@ impl App {
         rt: tokio::runtime::Handle,
         start_minimized: bool,
     ) -> Self {
-        // WebUI defaults to the light theme; dark is a toggle.
+        // The app opens in the dark theme (the reference look); light stays a toggle.
         let dark = cc
             .storage
             .and_then(|s| s.get_string("theme_v2"))
             .map(|t| t == "dark")
-            .unwrap_or(false);
+            .unwrap_or(true);
         let pal = theme::palette(dark);
         theme::apply(&cc.egui_ctx, &pal);
         let (tx, rx) = channel();
