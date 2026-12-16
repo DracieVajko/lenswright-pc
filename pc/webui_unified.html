@@ -60,6 +60,7 @@
   --success: #15803d;
   --warn: #eab308;
   --danger: #dc2626;
+  --danger-on: #ffffff;
 
   /* ─── Typography ──────────────────────────────────────────────────
    * "The Future" for all display and body — negative tracking throughout.
@@ -160,7 +161,9 @@
   --success: oklch(0.86 0.14 145);
   --warn: oklch(0.85 0.12 85);
   --danger: oklch(0.76 0.15 20);
+  --danger-on: oklch(0.17 0.02 275);
 }
+input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
 body { font-family: var(--font-body); background: var(--bg); color: var(--fg); margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); -webkit-font-smoothing: antialiased; }
 .topbar { height: 64px; padding: 0 var(--space-6); background: var(--surface); border-bottom: 1px solid var(--border); display: flex; gap: var(--space-3); align-items: center; position: sticky; top: 0; z-index: 10; line-height: 1; }
 .topbar h1 { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 500; letter-spacing: var(--tracking-display); margin: 0; }
@@ -232,7 +235,7 @@ textarea { min-height: 88px; resize: vertical; }
 button { font-family: var(--font-body); font-size: var(--text-sm); color: var(--fg); background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 9px 12px; min-height: 36px; cursor: pointer; transition: background var(--motion-fast) var(--ease-standard); }
 button:hover { background: color-mix(in oklab, var(--panel2), var(--fg) 8%); }
 input[type=range] { accent-color: var(--accent); width: 100%; }
-input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+input[type=checkbox] { accent-color: var(--accent); width: 24px; height: 24px; }
 input[type=file] { max-width: 100%; background: var(--input); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px; font-family: var(--font-mono); font-size: 11px; }
 input[type=file]::file-selector-button { font-family: var(--font-body); font-size: 12px; font-weight: 500; color: var(--accent-on); background: var(--accent); border: 1px solid var(--accent); border-radius: var(--radius-sm); padding: 8px 12px; min-height: 34px; margin-right: 10px; cursor: pointer; transition: background var(--motion-fast) var(--ease-standard); }
 input[type=file]::file-selector-button:hover { background: var(--accent-hover); }
@@ -263,14 +266,14 @@ button:disabled, a[aria-disabled="true"] { cursor: not-allowed; opacity: .5; }
 figure { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
 figure img { width: 100%; display: block; }
 figcaption { font-size: 11px; padding: 10px; color: var(--muted); word-break: break-word; }
-figcaption a, a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
+a { color: var(--accent); text-decoration: none; }
+a:hover, figcaption a { text-decoration: underline; }
 #webConsole { font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; background: var(--input); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; min-height: 60px; max-height: 260px; overflow-y: auto; user-select: text; }
 img.preview { max-width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); margin-top: var(--space-2); }
 canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--border); cursor: crosshair; touch-action: none; }
 #txtout, #capout, #toolout { font-size: 13px; background: var(--input); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-top: var(--space-3); white-space: pre-wrap; min-height: 48px; }
 .console-panel { background: var(--accent); border-radius: var(--radius-md); padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-4); box-shadow: var(--elev-raised); max-height: 340px; overflow: hidden; }
-.console-panel .eyebrow { color: color-mix(in oklab, var(--accent-on), transparent 45%); }
+.console-panel .eyebrow { color: color-mix(in oklab, var(--accent-on), transparent 20%); }
 .console-panel a { color: var(--accent-on); }
 .console-panel #webConsole { flex: 1; min-height: 180px; background: color-mix(in oklab, var(--accent-on), transparent 94%); border-color: color-mix(in oklab, var(--accent-on), transparent 88%); color: var(--accent-on); }
 .empty { font-family: var(--font-mono); font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: var(--space-4); text-align: center; }
@@ -383,18 +386,18 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div style="margin-bottom:var(--space-5)">
 <div class="eyebrow">Parameters</div>
 <div class="row" style="margin-top:8px">
-<div><label>Aspect ratio</label><select id="param-aspect">
+<div><label for="param-aspect">Aspect ratio</label><select id="param-aspect">
 <option value="1:1">square (1:1)</option>
 <option value="4:3">landscape (4:3)</option>
 <option value="3:4">portrait (3:4)</option>
 <option value="16:9">wide (16:9)</option>
 <option value="9:16">tall (9:16)</option>
 <option value="custom">custom</option></select></div>
-<div><label>Width</label><input id="param-width" type="number" value="512" min="256" max="2048" style="width:100%"></div>
-<div><label>Height</label><input id="param-height" type="number" value="512" min="256" max="2048" style="width:100%"></div>
-<div><label>Seed</label><div class="stepper"><input id="param-seed" type="number" value="42" style="width:90px"><button id="seed-minus" type="button">−</button><button id="seed-plus" type="button">+</button></div></div>
-<div><label>Lock seed</label><input id="lock-seed" type="checkbox"></div>
-<div><label>Steps</label><div class="stepper"><input id="param-steps" type="number" value="6" min="1" max="100" style="width:64px"><button id="steps-minus" type="button">−</button><button id="steps-plus" type="button">+</button></div></div>
+<div><label for="param-width">Width</label><input id="param-width" type="number" value="512" min="256" max="2048" style="width:100%"></div>
+<div><label for="param-height">Height</label><input id="param-height" type="number" value="512" min="256" max="2048" style="width:100%"></div>
+<div><label for="param-seed">Seed</label><div class="stepper"><input id="param-seed" type="number" value="42" style="width:90px"><button id="seed-minus" type="button">−</button><button id="seed-plus" type="button">+</button></div></div>
+<div><label for="lock-seed">Lock seed</label><input id="lock-seed" type="checkbox"></div>
+<div><label for="param-steps">Steps</label><div class="stepper"><input id="param-steps" type="number" value="6" min="1" max="100" style="width:64px"><button id="steps-minus" type="button">−</button><button id="steps-plus" type="button">+</button></div></div>
 </div>
 <p class="hint">Size is rounded to 32 px. A locked seed is reused; an unlocked seed is generated by the server and shown on the result.</p>
 </div>
@@ -403,9 +406,9 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <textarea id="prompt" placeholder="a cozy mountain cabin at sunset, pine forest, detailed"></textarea>
 <label>Negative prompt</label>
 <textarea id="negprompt" placeholder="blurry, low quality, distorted, watermark"></textarea>
-<label>Guidance (1.0 = LCM fast; >1 uses negative prompt, slower)</label>
+<label for="guidance">Guidance (1.0 = LCM fast; >1 uses negative prompt, slower)</label>
 <input type="number" id="guidance" value="1.0" min="1" max="3" step="0.1" style="width:100%">
-<label>Repeats (number of images, 1-4)</label>
+<label for="repeats">Repeats (number of images, 1-4)</label>
 <input type="number" id="repeats" value="1" min="1" max="4" step="1" style="width:100%">
 <button class="go ico-btn btn-sage" id="btnTxt" onclick="generateTxt()" style="justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.5"/></svg>Generate</button>
 </div>
@@ -416,23 +419,23 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 </div>
 <div id="formImg" style="display:none">
 <label>Reference image</label>
-<input type="file" id="refimg" accept="image/*" onchange="previewRef(this,'refprev')">
+<input type="file" id="refimg" accept="image/*" aria-label="Reference image" onchange="previewRef(this,'refprev')">
 <img id="refprev" class="preview" style="display:none">
 <label>Prompt (what to change / style)</label>
 <textarea id="prompt2" placeholder="same cabin in winter, snow, night lights"></textarea>
 <label>Negative prompt</label>
 <textarea id="negprompt2" placeholder="blurry, low quality, distorted"></textarea>
 <div class="row">
-<div><label>Resolution</label><select id="size2" onchange="toggleCustom('size2','sizecustom2')">
+<div><label for="size2">Resolution</label><select id="size2" onchange="toggleCustom('size2','sizecustom2')">
 <option>256x256</option><option selected>512x512</option><option>768x768</option><option>1024x1024</option><option value="custom">custom…</option></select>
 <input id="sizecustom2" type="text" placeholder="WxH" style="display:none"></div>
-<div><label>Quality (effort)</label><select id="quality2"><option value="low">low</option><option value="medium" selected>medium</option><option value="high">high</option></select></div>
+<div><label for="quality2">Quality (effort)</label><select id="quality2"><option value="low">low</option><option value="medium" selected>medium</option><option value="high">high</option></select></div>
 </div>
-<label>Guidance (1.0 = LCM)</label>
+<label for="guidance2">Guidance (1.0 = LCM)</label>
 <input type="number" id="guidance2" value="1.0" min="1" max="3" step="0.1" style="width:100%">
-<label>Repeats (1-4)</label>
+<label for="repeats2">Repeats (1-4)</label>
 <input type="number" id="repeats2" value="1" min="1" max="4" step="1" style="width:100%">
-<label>Change strength: <span id="strval">0.75</span></label>
+<label for="strength">Change strength: <span id="strval">0.75</span></label>
 <input type="range" id="strength" min="0.1" max="1" step="0.05" value="0.75" style="width:100%" oninput="document.getElementById('strval').textContent=this.value">
 <button class="go" id="btnImg" onclick="generateImg()">Generate from reference</button>
 <button class="go" id="btnColorize" onclick="colorizeImg()" style="background:var(--accent);margin-top:8px">Colorize (DDColor, B&W → color)</button>
@@ -475,26 +478,26 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 
 <div id="formUp" style="display:none">
 <label>Image to upscale (Real-ESRGAN fast; SwinIR faithful; Z-Image generative refine)</label>
-<input type="file" id="upimg" accept="image/*" onchange="previewRef(this,'upprev')">
+<input type="file" id="upimg" accept="image/*" aria-label="Image to upscale" onchange="previewRef(this,'upprev')">
 <img id="upprev" class="preview" style="display:none">
 <div class="row">
-<div><label>Scale</label><select id="upscale"><option value="2" selected>2x</option><option value="3">3x</option><option value="4">4x</option></select></div>
-<div><label>Model</label><div class="modelrow"><select id="upmodel" onchange="try{localStorage.setItem('u_upmodel',this.value)}catch(e){}; syncDownloads()"><option value="RealESRGAN_x4v3">RealESRGAN x4</option></select><button class="dl" id="dlUpscale" onclick="downloadSelected('upscale')" style="display:none">Download</button></div><div class="hint" id="dlUpscaleHint"></div></div>
+<div><label for="upscale">Scale</label><select id="upscale"><option value="2" selected>2x</option><option value="3">3x</option><option value="4">4x</option></select></div>
+<div><label for="upmodel">Model</label><div class="modelrow"><select id="upmodel" onchange="try{localStorage.setItem('u_upmodel',this.value)}catch(e){}; syncDownloads()"><option value="RealESRGAN_x4v3">RealESRGAN x4</option></select><button class="dl" id="dlUpscale" onclick="downloadSelected('upscale')" style="display:none">Download</button></div><div class="hint" id="dlUpscaleHint"></div></div>
 </div>
 <div class="row">
 <div><label>Z-Image prompt (optional)</label><input type="text" id="upprompt" placeholder="high quality, sharp natural detail"></div>
-<div><label>Z-Image strength</label><input type="number" id="upstrength" value="0.33" min="0.05" max="0.9" step="0.05"></div>
+<div><label for="upstrength">Z-Image strength</label><input type="number" id="upstrength" value="0.33" min="0.05" max="0.9" step="0.05"></div>
 </div>
 <button class="go" id="btnUp" onclick="generateUp()">Upscale</button>
 </div>
 
 <div id="formTr" style="display:none">
 <label>Audio or video file (mp3/wav/m4a/webm/mp4, max 500 MB)</label>
-<input type="file" id="trfile" accept="audio/*,video/*">
+<input type="file" id="trfile" accept="audio/*,video/*" aria-label="Audio or video file">
 <div class="row">
-<div><label>Whisper model</label><div class="modelrow"><select id="trmodel" onchange="try{localStorage.setItem('u_trmodel',this.value)}catch(e){}; syncDownloads()"><option value="small">small</option></select><button class="dl" id="dlAudio" onclick="downloadSelected('audio')" style="display:none">Download</button></div><div class="hint" id="dlAudioHint"></div></div>
-<div><label>Language (empty = auto)</label><select id="trlang"><option value="">auto</option><option value="sk">sk</option><option value="cs">cs</option><option value="en">en</option></select></div>
-<div><label>Output</label><select id="trOutput"><option value="both" selected>transcript + subtitles</option><option value="txt">transcript (.txt)</option><option value="md">transcript (.md)</option><option value="srt">subtitles (.srt)</option><option value="vtt">subtitles (.vtt)</option><option value="json">json</option><option value="verbose_json">json + segments</option></select></div>
+<div><label for="trmodel">Whisper model</label><div class="modelrow"><select id="trmodel" onchange="try{localStorage.setItem('u_trmodel',this.value)}catch(e){}; syncDownloads()"><option value="small">small</option></select><button class="dl" id="dlAudio" onclick="downloadSelected('audio')" style="display:none">Download</button></div><div class="hint" id="dlAudioHint"></div></div>
+<div><label for="trlang">Language (empty = auto)</label><select id="trlang"><option value="">auto</option><option value="sk">sk</option><option value="cs">cs</option><option value="en">en</option></select></div>
+<div><label for="trOutput">Output</label><select id="trOutput"><option value="both" selected>transcript + subtitles</option><option value="txt">transcript (.txt)</option><option value="md">transcript (.md)</option><option value="srt">subtitles (.srt)</option><option value="vtt">subtitles (.vtt)</option><option value="json">json</option><option value="verbose_json">json + segments</option></select></div>
 </div>
 <div class="row">
 <div><label><input type="checkbox" id="trsplit"> Split into 30s chunks (remote WhisperApi only)</label></div>
@@ -502,8 +505,8 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div><label><input type="checkbox" id="trDelete" disabled> Delete source after success <span class="hint">(server-side Tasks only)</span></label></div>
 </div>
 <div class="row">
-<div><label>Post-process (configured LLM provider)</label><select id="trpp"><option value="" selected>none</option><option value="cleanup">cleanup (fix spelling/punctuation)</option><option value="translate">translate</option><option value="summarize">summarize</option><option value="rewrite">rewrite</option></select></div>
-<div><label>Post-process target language</label><select id="trpplang"><option value="sk" selected>sk</option><option value="cs">cs</option><option value="en">en</option><option value="de">de</option><option value="pl">pl</option><option value="uk">uk</option><option value="hu">hu</option></select></div>
+<div><label for="trpp">Post-process (configured LLM provider)</label><select id="trpp"><option value="" selected>none</option><option value="cleanup">cleanup (fix spelling/punctuation)</option><option value="translate">translate</option><option value="summarize">summarize</option><option value="rewrite">rewrite</option></select></div>
+<div><label for="trpplang">Post-process target language</label><select id="trpplang"><option value="sk" selected>sk</option><option value="cs">cs</option><option value="en">en</option><option value="de">de</option><option value="pl">pl</option><option value="uk">uk</option><option value="hu">hu</option></select></div>
 </div>
 <button class="go ico-btn" id="btnTr" onclick="generateTr()" style="justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Transcribe</button>
 <div class="hint" id="trjob"><span id="trjobText"></span> <a href="#" id="trstop" style="display:none;color:var(--danger)" onclick="cancelJob();return false">stop</a></div>
@@ -514,7 +517,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div class="row">
 <div><label><input type="checkbox" id="liveMic" checked> Microphone</label></div>
 <div><label><input type="checkbox" id="liveDevice" checked> Shared tab audio</label></div>
-<div><label>Language (empty = auto)</label><select id="liveLang"><option value="">auto</option><option value="sk">sk</option><option value="cs">cs</option><option value="en">en</option></select></div>
+<div><label for="liveLang">Language (empty = auto)</label><select id="liveLang"><option value="">auto</option><option value="sk">sk</option><option value="cs">cs</option><option value="en">en</option></select></div>
 </div>
 <div class="row" style="margin-top:8px">
 <button class="go ico-btn" id="btnLiveStart" onclick="startLive()" style="margin-top:0;justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Start live</button>
@@ -535,8 +538,8 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <label style="font-size:14px;font-weight:600;color:var(--text);margin:0">Upload batch (PC)</label>
 <div class="hint">The browser uploads the selected files. For a server-side folder job with optional source deletion, use the Tasks tab or the CLI runner. Default folder: <code>~/Music/Recordings</code>.</div>
 <div class="row">
-<div style="flex:2"><label>Folder</label><input id="batchFolder" type="text" value="~/Music/Recordings"></div>
-<div><label>Folder picker</label><input id="batchFiles" type="file" webkitdirectory multiple accept="audio/*,video/*"></div>
+<div style="flex:2"><label for="batchFolder">Folder</label><input id="batchFolder" type="text" value="~/Music/Recordings"></div>
+<div><label for="batchFiles">Folder picker</label><input id="batchFiles" type="file" webkitdirectory multiple accept="audio/*,video/*"></div>
 </div>
 <div class="row">
 <div><button class="go" id="batchRun" onclick="startBatch()">Run folder</button></div>
@@ -551,7 +554,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 
 <div id="formCap" style="display:none">
 <label>Image to describe (SmolVLM-500M, PC engine)</label>
-<input type="file" id="capimg" accept="image/*" onchange="previewRef(this,'capprev')">
+<input type="file" id="capimg" accept="image/*" aria-label="Image to caption" onchange="previewRef(this,'capprev')">
 <img id="capprev" class="preview" style="display:none">
 <label>Prompt</label>
 <textarea id="prompt4" placeholder="Describe the image in detail."></textarea>
@@ -562,8 +565,8 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div id="formTools" style="display:none">
 <label>FFmpeg Tools — convert, compress, extract, trim</label>
 <div class="row">
-<div><label>Input file</label><input type="file" id="toolfile" accept="*/*"></div>
-<div><label>Operation</label><select id="toolop" onchange="refreshToolPresets()">
+<div><label for="toolfile">Input file</label><input type="file" id="toolfile" accept="*/*"></div>
+<div><label for="toolop">Operation</label><select id="toolop" onchange="refreshToolPresets()">
 <option value="convert-video">Convert Video</option>
 <option value="convert-audio">Convert Audio</option>
 <option value="convert-image">Convert Image</option>
@@ -574,7 +577,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <option value="info">Media Info</option>
 </select></div>
 </div>
-<div id="toolPresetWrap" class="row" style="margin-top:8px"><div><label>Preset</label><select id="toolpreset"></select></div></div>
+<div id="toolPresetWrap" class="row" style="margin-top:8px"><div><label for="toolpreset">Preset</label><select id="toolpreset"></select></div></div>
 <div id="toolUpscaleWrap" class="row" style="margin-top:8px;display:none">
 <div><label>Scale</label><select id="vupscale"><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option></select></div>
 <div><label>Method</label><select id="vupmethod"><option value="auto">Auto (best available)</option><option value="vendor">Vendor GPU only</option><option value="realesrgan">Real-ESRGAN (frame-by-frame)</option></select></div>
@@ -584,7 +587,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <label>Custom flags (optional — overrides preset)</label>
 <textarea id="toolflags" rows="2" placeholder="-c:v libx264 -crf 23 -preset medium"></textarea>
 <div class="row" style="margin-top:6px">
-  <div><label>Output name</label><input type="text" id="tooloutname" value="output.mp4"></div>
+  <div><label for="tooloutname">Output name</label><input type="text" id="tooloutname" value="output.mp4"></div>
 </div>
 <div class="row" style="margin-top:8px;gap:8px">
   <button class="go" id="btnTool" onclick="runTool()" style="flex:1">Run preset</button>
@@ -596,15 +599,15 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <div id="formOutputs" style="display:none">
 <label>Output folder (every job writes its result here)</label>
 <div class="modelrow">
-<input id="outputsDir" type="text" readonly style="flex:1" value="…">
+<input id="outputsDir" type="text" aria-label="Outputs directory" readonly style="flex:1" value="…">
 <button class="dl ico-btn" onclick="openOutputsFolder()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h6l2 2h10v9H3z"/></svg>Open folder</button>
 <button class="dl ico-btn" style="background:var(--panel2);color:var(--text)" onclick="loadOutputs()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Refresh</button>
-<button class="dl ico-btn" style="background:var(--danger)" onclick="cleanupOutputs()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Delete all</button>
+<button class="dl ico-btn" style="background:var(--danger);color:var(--danger-on)" onclick="cleanupOutputs()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Delete all</button>
 </div>
 <div class="hint" id="outputsHint"></div>
 <div class="row" style="margin:var(--space-3) 0">
 <div style="flex:2"><input id="outputSearch" type="search" placeholder="Search file name" oninput="applyOutputFilter()"></div>
-<div style="flex:1"><select id="outputKind" onchange="applyOutputFilter()"><option value="">All kinds</option><option value="image">Images</option><option value="audio">Audio</option><option value="video">Video</option><option value="text">Text</option><option value="file">Other</option></select></div>
+<div style="flex:1"><select id="outputKind" aria-label="Output kind" onchange="applyOutputFilter()"><option value="">All kinds</option><option value="image">Images</option><option value="audio">Audio</option><option value="video">Video</option><option value="text">Text</option><option value="file">Other</option></select></div>
 </div>
 <div class="output-toolbar">
 <label style="display:flex;align-items:center;gap:8px;margin:0"><input type="checkbox" id="outputAll" onchange="toggleAllOutputs(this.checked)"> Select all</label>
@@ -632,13 +635,13 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <label style="margin-top:18px">Curated catalogue · metadata only</label>
 <div class="row" style="margin-bottom:8px">
 <div style="flex:2"><input id="catalogueSearch" type="search" placeholder="Search name, task, licence" oninput="loadCatalogue()"></div>
-<div><select id="catalogueTier" onchange="loadCatalogue()"><option value="">All tiers</option><option value="S">S</option><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></div>
-<div><select id="catalogueCategory" onchange="loadCatalogue()"><option value="">All categories</option><option value="image_generation">Image generation</option><option value="image_generation_editing">Generation + editing</option><option value="vision_language">Vision-language</option><option value="transcription">Transcription</option><option value="ocr">OCR</option><option value="ocr_document_ai">OCR + documents</option><option value="upscaling_restoration">Upscaling/restoration</option><option value="face_restoration">Face restoration</option><option value="colorization">Colorization</option><option value="background_removal">Background removal</option><option value="segmentation">Segmentation</option><option value="vision_language_vision_tasks">Vision tasks</option></select></div>
+<div><select id="catalogueTier" aria-label="Catalogue tier" onchange="loadCatalogue()"><option value="">All tiers</option><option value="S">S</option><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></div>
+<div><select id="catalogueCategory" aria-label="Catalogue category" onchange="loadCatalogue()"><option value="">All categories</option><option value="image_generation">Image generation</option><option value="image_generation_editing">Generation + editing</option><option value="vision_language">Vision-language</option><option value="transcription">Transcription</option><option value="ocr">OCR</option><option value="ocr_document_ai">OCR + documents</option><option value="upscaling_restoration">Upscaling/restoration</option><option value="face_restoration">Face restoration</option><option value="colorization">Colorization</option><option value="background_removal">Background removal</option><option value="segmentation">Segmentation</option><option value="vision_language_vision_tasks">Vision tasks</option></select></div>
 </div>
 <div class="row" style="margin-bottom:8px">
 <div style="flex:1"><input id="catalogueLicense" type="text" placeholder="Licence contains… (e.g. Apache, MIT, OpenRAIL)" onchange="loadCatalogue()"></div>
 <div style="flex:1"><input id="catalogueRuntime" type="text" placeholder="Runtime contains… (e.g. ONNX, Diffusers)" onchange="loadCatalogue()"></div>
-<div><select id="catalogueRam" onchange="loadCatalogue()"><option value="">Any device RAM</option><option value="4">4 GB</option><option value="6">6 GB</option><option value="8">8 GB</option><option value="12">12 GB</option><option value="16">16 GB</option><option value="24">24 GB</option><option value="32">32 GB</option></select></div>
+<div><select id="catalogueRam" aria-label="Device RAM filter" onchange="loadCatalogue()"><option value="">Any device RAM</option><option value="4">4 GB</option><option value="6">6 GB</option><option value="8">8 GB</option><option value="12">12 GB</option><option value="16">16 GB</option><option value="24">24 GB</option><option value="32">32 GB</option></select></div>
 </div>
 <div id="catalogueList"></div>
 
@@ -652,7 +655,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <label style="margin-top:18px">Add a direct download</label>
 <div class="row" style="margin-bottom:6px">
 <div style="flex:2"><input id="dlName" placeholder="model id (letters, digits, . _ -)"></div>
-<div><select id="dlKind"><option value="image">image</option><option value="audio">audio</option><option value="upscale">upscale</option><option value="ocr">ocr</option><option value="vlm">vlm</option><option value="custom">custom</option></select></div>
+<div><select id="dlKind" aria-label="Download model kind"><option value="image">image</option><option value="audio">audio</option><option value="upscale">upscale</option><option value="ocr">ocr</option><option value="vlm">vlm</option><option value="custom">custom</option></select></div>
 </div>
 <div class="row">
 <div style="flex:3"><input id="dlUrl" placeholder="https://.../model.gguf"></div>
@@ -663,10 +666,10 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <label style="margin-top:14px">Import a local file</label>
 <div class="row" style="margin-bottom:6px">
 <div style="flex:2"><input id="importName" placeholder="model id"></div>
-<div><select id="importKind"><option value="image">image</option><option value="audio">audio</option><option value="upscale">upscale</option><option value="ocr">ocr</option><option value="vlm">vlm</option><option value="custom">custom</option></select></div>
+<div><select id="importKind" aria-label="Imported model kind"><option value="image">image</option><option value="audio">audio</option><option value="upscale">upscale</option><option value="ocr">ocr</option><option value="vlm">vlm</option><option value="custom">custom</option></select></div>
 </div>
 <div class="row">
-<div style="flex:3"><input type="file" id="importFile"></div>
+<div style="flex:3"><input type="file" id="importFile" aria-label="Model file to import"></div>
 <div style="max-width:130px"><button class="go" style="margin-top:0" onclick="importModel()">Import</button></div>
 </div>
 <div class="hint" id="importState"></div>
@@ -814,7 +817,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <a class="ico-btn" id="webConsoleClear" href="#" onclick="clearLog();return false" style="font-size:11px"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>clear</a>
 </span>
 </div>
-<div id="webConsole" role="log" aria-live="polite">No activity yet. Actions and their results appear here.</div>
+<div id="webConsole" role="log" aria-live="polite" tabindex="0">No activity yet. Actions and their results appear here.</div>
 </div>
 <div class="panel" id="recentPanel">
 <div class="row-between" style="margin-bottom:var(--space-3)">
@@ -2845,8 +2848,9 @@ function catalogRow(m){
   const state = m.installed ? 'INSTALLED'
     : (m.install_state==='downloading' ? 'DOWNLOADING '+(m.install_progress||0)+'%'
     : (m.install_state==='error' || m.install_state==='failed' ? 'ERROR' : 'not installed'));
-  const color = m.installed ? '#7ee787'
-    : ((m.install_state==='error'||m.install_state==='failed') ? '#ff7b72' : '#d29922');
+  const color = m.installed ? 'var(--success)'
+    : ((m.install_state==='error'||m.install_state==='failed') ? 'var(--danger)'
+    : 'color-mix(in oklab, var(--warn), var(--fg) 30%)');
   const engine = m.engine ? ' · '+m.engine : '';
   info.innerHTML = '<b style="font-size:13px">'+esc(m.label||m.id)+'</b>'
     + '<div style="font-size:11px;color:var(--muted)">'+esc(m.id)+esc(engine)+' · '
@@ -2857,7 +2861,8 @@ function catalogRow(m){
   const btn = document.createElement('button');
   btn.className = 'go';
   btn.style.cssText = 'margin:0;width:130px;padding:6px;font-size:12px;'
-    + (m.installed ? 'background:var(--danger)' : 'background:#238636');
+    + (m.installed ? 'background:var(--danger);color:var(--danger-on)'
+                   : 'background:var(--accent);color:var(--accent-on)');
   const noSource = m.has_source === false;
   const downloading = m.install_state === 'downloading';
   const preparing = m.install_state === 'preparing';
