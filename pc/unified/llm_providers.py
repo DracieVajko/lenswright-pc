@@ -225,6 +225,66 @@ def process_with_external_llm(
                 logger.debug("ignored exception", exc_info=True)
 
 
+def _build_raw_payload(provider: str, model: str, prompt: str,
+                       temperature: float, max_tokens: int | None) -> tuple[dict, str]:
+    """Payload for a raw single-prompt call (used by the async AIClient adapter)."""
+    if provider == "ollama":
+        options: dict = {"temperature": temperature}
+        if max_tokens:
+            options["num_predict"] = max_tokens
+        return {"model": model, "prompt": prompt, "stream": False, "options": options}, "/api/generate"
+    payload: dict = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": temperature,
+        "stream": False,
+    }
+    if max_tokens:
+        payload["max_tokens"] = max_tokens
+    return payload, "/v1/chat/completions"
+
+
+def chat_completion(
+    prompt: str,
+    *,
+    model: str | None = None,
+    temperature: float = 0.7,
+    max_tokens: int | None = None,
+) -> tuple[str, str, str]:
+    """Raw single-prompt call against the configured external LLM provider.
+
+    This is the one transport used by both ``process_with_external_llm`` (below)
+    and ``unified.ai_client.AIClient`` (action extraction): provider, URL,
+    credentials and response parsing all come from ``_get_config()`` at call
+    time, so changed settings apply without restarting the process.
+
+    Returns ``(text, provider, model)``. Raises ``ProviderUnavailable`` when no
+    provider is configured, the request fails or the response is empty.
+    """
+    cfg = _get_config()
+    provider = cfg["provider"]
+    if provider in ("none", "", "disabled"):
+        raise ProviderUnavailable("no external LLM provider configured")
+    if not cfg["base_url"]:
+        raise ProviderUnavailable(f"LLM provider {provider} has no base URL")
+    effective_model = model or cfg["model"]
+    payload, path = _build_raw_payload(provider, effective_model, prompt, temperature, max_tokens)
+    headers = {"Content-Type": "application/json"}
+    if cfg["api_key"]:
+        headers["Authorization"] = f"Bearer {cfg['api_key']}"
+    try:
+        with httpx.Client(timeout=60.0) as client:
+            resp = client.post(cfg["base_url"] + path, json=payload, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+    except Exception as e:
+        raise ProviderUnavailable(str(e)[:300]) from e
+    text = _extract_response_text(provider, data)
+    if not text.strip():
+        raise ProviderUnavailable("external LLM returned an empty response")
+    return text.strip(), provider, effective_model
+
+
 def _extract_response_text(provider: str, data: dict) -> str:
     """Extract generated text from provider-specific response shapes."""
     if provider == "ollama":

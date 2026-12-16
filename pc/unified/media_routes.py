@@ -323,7 +323,9 @@ def upscale_vendors():
         from unified.vendor_upscale import get_upscaler_info
         return get_upscaler_info()
     except Exception as e:
-        return {"error": str(e)[:200], "best": "realesrgan", "vendor": "unknown"}
+        return JSONResponse(status_code=500,
+                            content={"error": str(e)[:200], "best": "realesrgan",
+                                     "vendor": "unknown"})
 
 
 @router.get("/v1/tasks")
@@ -1105,6 +1107,11 @@ def whisper_resident() -> list:
 
 def whisper_in_flight() -> int:
     return _WHISPER_IN_FLIGHT
+
+
+def realtime_ws_connections() -> int:
+    """Number of connected realtime WebSocket clients."""
+    return _REALTIME_WS_CONNECTIONS
 
 
 def whisper_idle_seconds() -> float | None:
@@ -3036,3 +3043,7 @@ class InstallRequest(BaseModel):
     id: str = ""
 
 
+
+
+# Public capability name for other modules (unified_server).
+transcribe_with_whisper = _transcribe_with_whisper

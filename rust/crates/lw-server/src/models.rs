@@ -104,11 +104,28 @@ impl ModelManager {
     }
 
     fn load(&self) -> Vec<Value> {
-        std::fs::read_to_string(&self.registry)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default()
+        let Ok(text) = std::fs::read_to_string(&self.registry) else {
+            return Vec::new();
+        };
+        match serde_json::from_str::<Value>(&text) {
+            Ok(Value::Array(items)) => items,
+            Ok(_) => {
+                let backup = crate::quarantine_corrupt(&self.registry);
+                tracing::warn!(
+                    "custom model registry {} is not a JSON array; moved to {backup}",
+                    self.registry.display()
+                );
+                Vec::new()
+            }
+            Err(e) => {
+                let backup = crate::quarantine_corrupt(&self.registry);
+                tracing::warn!(
+                    "custom model registry {} is invalid JSON ({e}); moved to {backup}",
+                    self.registry.display()
+                );
+                Vec::new()
+            }
+        }
     }
 
     fn save(&self, items: &[Value]) -> Result<(), String> {

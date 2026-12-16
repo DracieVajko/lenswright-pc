@@ -141,8 +141,7 @@ def should_idle_unload(mm, limit: int) -> bool:
     if mm.in_flight() > 0:
         return False
     try:
-        from unified.media_routes import _REALTIME_WS_CONNECTIONS
-        if _REALTIME_WS_CONNECTIONS > 0:
+        if realtime_ws_connections() > 0:
             return False
     except Exception:
         logger.debug("ignored exception", exc_info=True)
@@ -208,7 +207,7 @@ def _release_idle_asr(limit: int) -> None:
             return
         if _mr.whisper_in_flight() > 0:
             return
-        if getattr(_mr, "_REALTIME_WS_CONNECTIONS", 0) > 0:
+        if _mr.realtime_ws_connections() > 0:
             return  # a live realtime session still needs the model
         residents = _mr.whisper_resident()
         if not residents:
@@ -250,7 +249,6 @@ async def lifespan(application):
     # delete a source file without first writing its transcript.
     try:
         from unified.task_scheduler import TaskScheduler
-        from unified.media_routes import _transcribe_with_whisper
         from unified.llm_providers import process_with_external_llm
 
         def _task_transcribe(path, model, language):
@@ -260,7 +258,7 @@ async def lifespan(application):
             _manager.ensure("audio", wanted)
             _manager.set_loading("audio", wanted, True)
             try:
-                text, lang, _segments = _transcribe_with_whisper(
+                text, lang, _segments = transcribe_with_whisper(
                     path, wanted, language or "sk")
                 return text, lang
             finally:
@@ -645,8 +643,7 @@ def healthz():
     # supervisors (and Cindy's 3-5s timeout) can probe during long transcriptions.
     resident = 0
     try:
-        from unified.media_routes import _WHISPER_CACHE
-        resident = len(_WHISPER_CACHE)
+        resident = len(whisper_resident())
     except Exception:
         resident = 0
     loaded = False
@@ -695,9 +692,9 @@ def health():
     # manager, so report what is actually resident instead of bookkeeping.
     whisper_name = ""
     try:
-        from unified.media_routes import _WHISPER_CACHE
-        if _WHISPER_CACHE:
-            src = str(next(iter(_WHISPER_CACHE))[0])
+        _residents = whisper_resident()
+        if _residents:
+            src = str(_residents[0])
             whisper_name = Path(src).name.replace("faster-whisper-", "") or src
     except Exception:
         whisper_name = ""
@@ -722,7 +719,7 @@ def health():
         # audio sekcia (WhisperApi kompat)
         "audio_model": whisper_name or reg.get("default_audio_model", "turbo"),
         "audio_loaded": bool(whisper_name) or st["loaded_kind"] == "audio",
-        "audio_whisper_models_resident": len(_WHISPER_CACHE),
+        "audio_whisper_models_resident": len(whisper_resident()),
         # ASR residency: same idle unload as OCR, reported the same way.
         **_asr_health(),
         # OCR/VLM residency: these models are loaded outside _manager and are
@@ -1438,10 +1435,10 @@ def outpaint(req: OutpaintRequest):
     try:
         import numpy as np  # noqa: F401
         from unified.lcm_onnx_numpy import (
-            _b64_image_to_pil,
-            _pil_to_b64,
+            b64_image_to_pil,
             find_lcm_dir,
             inpaint_b64,
+            pil_to_b64,
         )
     except Exception as e:
         return JSONResponse(status_code=503, content={
@@ -1453,7 +1450,7 @@ def outpaint(req: OutpaintRequest):
             "detail": "LCM ONNX pipeline not found; install LCM_Dreamshaper_ONNX"})
 
     try:
-        src = _b64_image_to_pil(req.image).convert("RGB")
+        src = b64_image_to_pil(req.image).convert("RGB")
     except Exception as e:
         return JSONResponse(status_code=400, content={"error": f"bad image b64: {str(e)[:120]}"})
 
@@ -1488,7 +1485,7 @@ def outpaint(req: OutpaintRequest):
     mask = _border_mask(new_w, new_h, left, right, top, bottom)
     size = max(256, min(512, max(new_w, new_h)))
     try:
-        out_b64 = inpaint_b64(d, _pil_to_b64(padded), _pil_to_b64(mask),
+        out_b64 = inpaint_b64(d, pil_to_b64(padded), pil_to_b64(mask),
                               req.prompt, negative_prompt=req.negative_prompt,
                               guidance=float(req.guidance or 1.0),
                               strength=float(req.strength or 0.99),
@@ -1870,7 +1867,10 @@ def models_delete(req: DeleteModelRequest):
 
 from unified.media_routes import (
     ALLOWED_WHISPER,
+    realtime_ws_connections,
     store_b64,
+    transcribe_with_whisper,
+    whisper_resident,
 )
 from unified.media_routes import router as media_router
 

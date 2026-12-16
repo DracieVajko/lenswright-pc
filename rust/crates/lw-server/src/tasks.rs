@@ -73,10 +73,23 @@ impl TaskRegistry {
         let Ok(text) = std::fs::read_to_string(&self.path) else {
             return;
         };
-        let Ok(value) = serde_json::from_str::<Value>(&text) else {
-            return;
+        let value = match serde_json::from_str::<Value>(&text) {
+            Ok(value) => value,
+            Err(e) => {
+                let backup = crate::quarantine_corrupt(&self.path);
+                tracing::warn!(
+                    "tasks file {} is invalid JSON ({e}); moved to {backup}",
+                    self.path.display()
+                );
+                return;
+            }
         };
         let Some(array) = value.as_array() else {
+            let backup = crate::quarantine_corrupt(&self.path);
+            tracing::warn!(
+                "tasks file {} is not a JSON array; moved to {backup}",
+                self.path.display()
+            );
             return;
         };
         let mut inner = self.inner.lock().unwrap();

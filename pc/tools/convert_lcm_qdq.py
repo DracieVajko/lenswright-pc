@@ -32,7 +32,6 @@ def main(src: Path, dst: Path) -> None:
 
     removed = set()
     new_nodes = []
-    new_inits = []
 
     count = 0
     skipped = 0
@@ -44,7 +43,6 @@ def main(src: Path, dst: Path) -> None:
         if dq is None or dq.op_type != "DynamicQuantizeLinear":
             skipped += 1
             continue
-        x_float = dq.input[0]
         x_scale = dq.output[1]
         x_zp_out = dq.output[2]
 
@@ -91,7 +89,6 @@ def main(src: Path, dst: Path) -> None:
         ))
 
         conv_inputs = [x_deq_out, w_deq_out] + ([bias] if bias else [])
-        attrs = {a.name: a for a in n.attribute}
         kwargs = {}
         for a in n.attribute:
             if a.name == "kernel_shape":
