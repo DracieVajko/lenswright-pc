@@ -456,10 +456,90 @@ pub async fn info(State(state): State<AppState>, mp: Multipart) -> Result<Json<V
     Ok(Json(json!({"info": value, "request_id": up.rid()})))
 }
 
+/// Reject flags that turn the runner into an arbitrary file reader.
+/// Mirrors the Python endpoint's guards: no second input, no path tokens,
+/// no filters or options that open local files.
+pub(crate) fn validate_raw_args(args: &[String]) -> Result<(), String> {
+    for arg in args {
+        let lower = arg.to_ascii_lowercase();
+        for tok in lower.split_whitespace() {
+            if tok == "-i" || tok.starts_with("-i=") {
+                return Err("'-i' is not allowed (the uploaded file is the input)".into());
+            }
+            if tok.starts_with("-attach")
+                || tok.starts_with("-dump_attachment")
+                || tok.starts_with("-passlogfile")
+                || tok.starts_with("-filter_script")
+                || tok.starts_with("-filter_complex_script")
+                || tok.starts_with("-stream_loop")
+            {
+                return Err(format!(
+                    "option not allowed: {}",
+                    tok.chars().take(40).collect::<String>()
+                ));
+            }
+            let filter = tok
+                .split(['=', ':'])
+                .next()
+                .unwrap_or("")
+                .trim_start_matches(|c: char| c == ',' || c == '[');
+            if matches!(
+                filter,
+                "movie" | "amovie" | "subtitles" | "textfile" | "fontfile" | "frei0r" | "ladspa"
+            ) {
+                return Err(format!("file-opening filter not allowed: {filter}="));
+            }
+            let drive = tok.len() > 1
+                && tok.as_bytes()[0].is_ascii_alphabetic()
+                && tok.as_bytes()[1] == b':';
+            if tok.contains('/') || tok.contains('\\') || tok.contains("..") || drive {
+                return Err(format!(
+                    "paths are not allowed in flags: {}",
+                    tok.chars().take(60).collect::<String>()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn raw_args(up: &Upload, input: &Path, output: &Path) -> Result<Vec<String>, String> {
+    let fill = |a: &str| {
+        a.replace("{input}", &input.display().to_string())
+            .replace("{output}", &output.display().to_string())
+    };
+    // Two clients: the WebUI sends `flags` (ffmpeg adds input and output),
+    // power users send repeated `arg` fields with {input}/{output}.
+    if up.args.is_empty() {
+        let flags = up.field("flags", "");
+        let toks: Vec<String> = flags.split_whitespace().map(str::to_string).collect();
+        validate_raw_args(&toks)?;
+        let mut args = vec![
+            "-y".to_string(),
+            "-i".to_string(),
+            input.display().to_string(),
+        ];
+        args.extend(toks);
+        args.push(output.display().to_string());
+        Ok(args)
+    } else {
+        validate_raw_args(&up.args)?;
+        Ok(up.args.iter().map(|a| fill(a)).collect())
+    }
+}
+
 pub async fn raw(State(state): State<AppState>, mp: Multipart) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
     let out_ext = {
-        let ext = up.field("output_ext", "bin");
+        let mut ext = up.field("output_ext", "");
+        if ext.is_empty() {
+            let name = up.field("output_name", "output.bin");
+            ext = Path::new(&name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("bin")
+                .to_string();
+        }
         if ext.starts_with('.') {
             ext
         } else {
@@ -467,14 +547,7 @@ pub async fn raw(State(state): State<AppState>, mp: Multipart) -> Result<Json<Va
         }
     };
     let out = run_transform(&state, &up, &out_ext, |input, output| {
-        Ok(up
-            .args
-            .iter()
-            .map(|a| {
-                a.replace("{input}", &input.display().to_string())
-                    .replace("{output}", &output.display().to_string())
-            })
-            .collect())
+        raw_args(&up, input, output)
     })
     .await?;
     Ok(Json(out))
@@ -483,6 +556,32 @@ pub async fn raw(State(state): State<AppState>, mp: Multipart) -> Result<Json<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn raw_args_reject_file_reads() {
+        for bad in [
+            vec!["-i".to_string(), "C:/Windows/win.ini".to_string()],
+            vec!["-vf".to_string(), "subtitles=C:/x.srt".to_string()],
+            vec!["-vf".to_string(), "movie=C:/x.png".to_string()],
+            vec!["-attach".to_string(), "C:/x".to_string()],
+            vec!["../../x".to_string()],
+            vec!["-f".to_string(), "concat".to_string(), "C:/x".to_string()],
+        ] {
+            assert!(validate_raw_args(&bad).is_err(), "{bad:?}");
+        }
+        for good in [
+            vec!["-vf".to_string(), "scale=320:240".to_string()],
+            vec![
+                "-crf".to_string(),
+                "18".to_string(),
+                "-c:v".to_string(),
+                "libx264".to_string(),
+            ],
+            vec!["-frames:v".to_string(), "1".to_string()],
+        ] {
+            assert!(validate_raw_args(&good).is_ok(), "{good:?}");
+        }
+    }
 
     #[test]
     fn spool_file_is_deleted_on_drop() {

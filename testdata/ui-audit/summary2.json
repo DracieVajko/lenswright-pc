@@ -1,0 +1,122 @@
+{
+ "base": "http://127.0.0.1:8765/webui",
+ "axe_by_tab": {
+  "Overview": {
+   "link-in-text-block": [
+    "figure:nth-child(1) > figcaption > a",
+    "figure:nth-child(2) > figcaption > a",
+    "figure:nth-child(3) > figcaption > a"
+   ]
+  },
+  "Txt": {
+   "link-in-text-block": [
+    "figure:nth-child(1) > figcaption > a",
+    "figure:nth-child(2) > figcaption > a",
+    "figure:nth-child(3) > figcaption > a"
+   ]
+  },
+  "Up": {
+   "link-in-text-block": [
+    "figure:nth-child(1) > figcaption > a",
+    "figure:nth-child(2) > figcaption > a",
+    "figure:nth-child(3) > figcaption > a"
+   ]
+  },
+  "Img": {
+   "link-in-text-block": [
+    "figure:nth-child(1) > figcaption > a",
+    "figure:nth-child(2) > figcaption > a",
+    "figure:nth-child(3) > figcaption > a"
+   ]
+  },
+  "Models": {
+   "color-contrast": [
+    "details:nth-child(4) > div > div:nth-child(1) > .go"
+   ]
+  }
+ },
+ "screens": [
+  "chromium-375x812-light",
+  "chromium-375x812-dark",
+  "chromium-768x1024-light",
+  "chromium-768x1024-dark",
+  "chromium-1280x800-light",
+  "chromium-1280x800-dark",
+  "chromium-1920x1080-light",
+  "chromium-1920x1080-dark",
+  "firefox-1280x800-light",
+  "firefox-1280x800-dark",
+  "webkit-1280x800-light",
+  "webkit-1280x800-dark"
+ ],
+ "journey": [
+  {
+   "tab": "Overview",
+   "visible": true
+  },
+  {
+   "tab": "Txt",
+   "visible": true
+  },
+  {
+   "tab": "Tr",
+   "visible": true
+  },
+  {
+   "tab": "Up",
+   "visible": true
+  },
+  {
+   "tab": "Cap",
+   "visible": true
+  },
+  {
+   "tab": "Img",
+   "visible": true
+  },
+  {
+   "tab": "Tools",
+   "visible": true
+  },
+  {
+   "tab": "Outputs",
+   "visible": true
+  },
+  {
+   "tab": "Models",
+   "visible": true
+  },
+  {
+   "tab": "Settings",
+   "visible": true
+  },
+  {
+   "tab": "Tasks",
+   "visible": true
+  }
+ ],
+ "keyboard": {
+  "tab_order": [
+   "BUTTON",
+   "themeBtn",
+   "tabOverview",
+   "tabTxt",
+   "tabTr",
+   "tabUp"
+  ]
+ },
+ "reflow": {
+  "320": {
+   "scroll": 320,
+   "client": 320
+  }
+ },
+ "rtl": {
+  "scroll": 1280,
+  "client": 1280
+ },
+ "errors": [],
+ "empty_generate": [
+  "Enter a prompt"
+ ]
+}
