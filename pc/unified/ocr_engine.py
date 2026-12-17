@@ -451,15 +451,18 @@ def acquire_ocr_engine(model_id: str = "auto") -> OCREngine:
     return _engines[mid]
 
 
-def reset_ocr_engine(model_id: str | None = None):
+def reset_ocr_engine(model_id: str | None = None) -> bool:
+    """Drop resident OCR engine(s); True when at least one was released."""
     if model_id is None:
+        released = bool(_engines)
         for eng in _engines.values():
             eng.release()
         _engines.clear()
-    else:
-        eng = _engines.pop(model_id, None)
-        if eng is not None:
-            eng.release()
+        return released
+    eng = _engines.pop(model_id, None)
+    if eng is not None:
+        eng.release()
+    return eng is not None
 
 
 def ocr_resident() -> list[str]:
