@@ -48,7 +48,8 @@ def test_tab_screenshots_match_baselines(browser, live_server, theme, width, hei
         # between runs and shift every element below them; hide them and stop
         # animations so the screenshots are deterministic.
         page.add_style_tag(content="""
-            .console-panel, #recentPanel, #toast { display: none !important; }
+            .console-panel, #recentPanel, #toast, #outputsList, #outputsHint,
+            #outputsDir { display: none !important; }
             * { transition: none !important; animation: none !important; }
         """)
         update = os.environ.get("UPDATE_BASELINES") == "1"
