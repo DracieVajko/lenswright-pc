@@ -20,6 +20,9 @@ pub struct NativeSettings {
     pub start_minimized: bool,
     /// Models root last used, so autostart does not depend on the cwd.
     pub models_dir: Option<PathBuf>,
+    /// Device role: "server" (hosts API), "client" (connects to remote),
+    /// "slave" (follows another device), "acceptor" (accepts connections).
+    pub device_role: String,
 }
 
 impl Default for NativeSettings {
@@ -29,6 +32,7 @@ impl Default for NativeSettings {
             port: 8101,
             start_minimized: false,
             models_dir: None,
+            device_role: "server".to_string(),
         }
     }
 }
@@ -76,6 +80,7 @@ mod tests {
             port: 9000,
             start_minimized: true,
             models_dir: Some(PathBuf::from("D:/models")),
+            device_role: "client".to_string(),
         };
         s.save(&dir).unwrap();
         let back = NativeSettings::load(&dir);
@@ -83,6 +88,7 @@ mod tests {
         assert_eq!(back.port, 9000);
         assert!(back.start_minimized);
         assert_eq!(back.models_dir.as_deref(), Some(Path::new("D:/models")));
+        assert_eq!(back.device_role, "client");
         assert_eq!(back.bind_ip(), "0.0.0.0");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -93,5 +99,6 @@ mod tests {
         assert!(!s.listen_lan);
         assert_eq!(s.port, 8101);
         assert_eq!(s.bind_ip(), "127.0.0.1");
+        assert_eq!(s.device_role, "server");
     }
 }

@@ -114,45 +114,27 @@ impl App {
     }
 }
 
-/// Minimize the main window once at startup (`--minimized`, login autostart).
-#[cfg(windows)]
-fn minimize_own_window(_ctx: &egui::Context) {
-    #[link(name = "user32")]
-    extern "system" {
-        fn FindWindowW(class: *const u16, title: *const u16) -> *mut core::ffi::c_void;
-        fn ShowWindow(hwnd: *mut core::ffi::c_void, cmd: i32) -> i32;
-    }
-    let title: Vec<u16> = "Lenswright\0".encode_utf16().collect();
-    unsafe {
-        let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-        if !hwnd.is_null() {
-            // The window starts hidden, so show it already minimized instead
-            // of minimizing a visible one (that flashed open first).
-            ShowWindow(hwnd, 7); // SW_SHOWMINNOACTIVE
-        }
-    }
-}
-
-#[cfg(not(windows))]
-fn minimize_own_window(ctx: &egui::Context) {
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-}
-
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if let Some(at) = self.minimize_at {
             // The window is shown after its first painted frame; minimizing
             // before that is undone by winit's show. Wait briefly instead.
             if Instant::now() >= at {
                 self.minimize_at = None;
-                minimize_own_window(ctx);
+                crate::desktop::minimize_own_window(ctx);
             } else {
                 ctx.request_repaint_after(at - Instant::now());
             }
         }
         while let Ok(msg) = self.rx.try_recv() {
             self.handle_msg(ctx, msg);
+        }
+
+        // Closing the window keeps the server alive: minimize instead of quit.
+        // (Cancel the close request so eframe does not tear the window down.)
+        if ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            crate::desktop::minimize_own_window(ctx);
         }
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw
