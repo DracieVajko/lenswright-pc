@@ -70,17 +70,26 @@ class AIResponse:
     latency_ms: int | None = None
 
 
+def normalize_provider(name: str | None) -> AIProvider | None:
+    """Map any accepted provider alias to its enum (None when unknown)."""
+    return _PROVIDER_MAP.get((name or "").strip().lower())
+
+
+def _aliases_for(provider: AIProvider) -> list[str]:
+    return [alias for alias, value in _PROVIDER_MAP.items() if value is provider]
+
+
 class AIClient:
     """Async facade over the single configured external LLM provider."""
 
     def _resolved(self) -> AIProviderConfig | None:
-        cfg = llm_providers._get_config()
+        cfg = llm_providers.get_config()
         name = cfg["provider"]
         if name in ("none", "", "disabled", "custom") and not cfg["base_url"]:
             return None
         if not cfg["base_url"]:
             return None
-        provider = _PROVIDER_MAP.get(name)
+        provider = normalize_provider(name)
         if provider is None:
             return None
         return AIProviderConfig(
@@ -91,16 +100,35 @@ class AIClient:
         )
 
     def get_provider(self, name: str | None = None) -> AIProviderConfig | None:
-        if name not in (None, "", "lenswright"):
+        """Resolve a provider by alias; None/''/'lenswright' mean the default.
+
+        Every alias accepted by the configuration (openai, ollama, lmstudio,
+        gemini, mistral, ...) resolves here when it names the configured
+        provider - one accepted set for get_provider, set_default and
+        list_providers.
+        """
+        cfg = self._resolved()
+        if cfg is None:
             return None
-        return self._resolved()
+        if name in (None, "", "lenswright"):
+            return cfg
+        return cfg if normalize_provider(name) is cfg.provider else None
 
     def list_providers(self) -> list[str]:
-        return ["lenswright"] if self._resolved() is not None else []
+        """Names that get_provider accepts for the current configuration."""
+        cfg = self._resolved()
+        if cfg is None:
+            return []
+        return ["lenswright"] + _aliases_for(cfg.provider)
 
     def set_default(self, name: str) -> bool:
         # There is exactly one provider configuration (LENSWRIGHT_LLM_*).
-        return name in ("lenswright", self._resolved().provider.value if self._resolved() else "")
+        cfg = self._resolved()
+        if name in (None, "", "lenswright"):
+            return cfg is not None
+        if cfg is None:
+            return False
+        return normalize_provider(name) is cfg.provider
 
     async def complete(
         self,
@@ -111,7 +139,7 @@ class AIClient:
         max_tokens: int | None = None,
     ) -> AIResponse:
         """Generate a completion with the configured provider (off the event loop)."""
-        if provider not in (None, "", "lenswright"):
+        if self.get_provider(provider) is None:
             raise ValueError(f"Unknown provider: {provider}")
         start = time.time()
         text, used_provider, used_model = await asyncio.to_thread(

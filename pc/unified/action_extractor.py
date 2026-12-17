@@ -158,7 +158,14 @@ Output: [{"action_type": "todo", "confidence": 0.8, "raw_text": "Buy milk and eg
 
         provider_obj = self.client.get_provider(provider)
         if provider_obj is None:
-            logger.warning("No AI provider available for action extraction")
+            # Say why: an unknown name and an unconfigured provider are
+            # different problems, and silence hid both.
+            available = self.client.list_providers()
+            logger.warning(
+                "No AI provider available for action extraction "
+                "(requested=%r, available=%s)",
+                provider, ", ".join(available) if available else "none configured",
+            )
             return []
 
         prompt = self._build_prompt(text)
