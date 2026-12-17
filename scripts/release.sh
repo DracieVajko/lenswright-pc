@@ -54,10 +54,16 @@ PLIST
     ;;
   Linux)
     echo "-- Linux artifact --"
+    # x86_64 on desktops, aarch64 on a Raspberry Pi and similar boards.
+    ARCH="$(uname -m)"
+    case "$ARCH" in
+      x86_64|amd64) ARCH=x64 ;;
+      aarch64|arm64) ARCH=arm64 ;;
+    esac
     TMP="$(mktemp -d)"; mkdir -p "$TMP/Lenswright"
     cp "$TARGET_DIR/lenswright" "$TMP/Lenswright/"
     cp assets/icon/lenswright.256.png "$TMP/Lenswright/icon.png"
-    (cd "$TMP" && tar czf "$ROOT/dist/Lenswright-$VERSION-linux-x64.tar.gz" Lenswright)
+    (cd "$TMP" && tar czf "$ROOT/dist/Lenswright-$VERSION-linux-$ARCH.tar.gz" Lenswright)
     rm -rf "$TMP"
     ;;
 esac
