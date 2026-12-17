@@ -1,5 +1,5 @@
 """ONNX provider selection without loading onnxruntime."""
-import unified.onnx_env as oe
+import unified.models.onnx_env as oe
 
 
 def test_override_cpu(monkeypatch):

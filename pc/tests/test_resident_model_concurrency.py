@@ -1,8 +1,8 @@
-"""Concurrency + regression tests for unified.resident_model."""
+"""Concurrency + regression tests for unified.models.resident_model."""
 import threading
 import time
 
-from unified.resident_model import ResidentModelGate
+from unified.models.resident_model import ResidentModelGate
 
 
 def test_basic_switch_and_unload():

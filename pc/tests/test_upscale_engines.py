@@ -4,7 +4,7 @@ import io
 
 import pytest
 from PIL import Image
-from unified.upscale import upscale_image_b64
+from unified.media.upscale import upscale_image_b64
 
 
 def _img_b64(size=16, color=(255, 0, 0)):
@@ -31,7 +31,7 @@ def test_swinir_dispatch(monkeypatch):
         return {"image": _png_b64(64), "elapsed": 0.1,
                 "engine": "swinir-realsr-x4", "scale": 4}
 
-    monkeypatch.setattr("unified.swinir.upscale_b64", fake_swinir)
+    monkeypatch.setattr("unified.media.swinir.upscale_b64", fake_swinir)
     out = upscale_image_b64(_img_b64(16), 2, "swinir-realsr-x4")
     assert out["engine"] == "swinir-realsr-x4"
     assert out["model"] == "swinir-realsr-x4"
@@ -41,7 +41,7 @@ def test_swinir_dispatch(monkeypatch):
 
 def test_zimage_requires_installed_model(monkeypatch):
     monkeypatch.setenv("LENSWRIGHT_UPSCALE_ENGINE", "pillow")
-    monkeypatch.setattr("unified.zimage.is_installed", lambda: False)
+    monkeypatch.setattr("unified.media.zimage.is_installed", lambda: False)
     with pytest.raises(RuntimeError, match="not installed"):
         upscale_image_b64(_img_b64(8), 2, "z-image-turbo")
 
@@ -55,8 +55,8 @@ def test_zimage_dispatch(monkeypatch):
         return {"image": _png_b64(32), "elapsed": 1.0,
                 "engine": "zimage-turbo", "strength": strength, "steps": 9}
 
-    monkeypatch.setattr("unified.zimage.is_installed", lambda: True)
-    monkeypatch.setattr("unified.zimage.refine_b64", fake_refine)
+    monkeypatch.setattr("unified.media.zimage.is_installed", lambda: True)
+    monkeypatch.setattr("unified.media.zimage.refine_b64", fake_refine)
     out = upscale_image_b64(_img_b64(16), 2, "z-image-turbo",
                             prompt="a sharp photo", strength=0.4, seed=7)
     assert out["engine"] == "zimage-turbo+realesrgan"

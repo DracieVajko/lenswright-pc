@@ -13,7 +13,7 @@ from PIL import Image
 
 torch = pytest.importorskip("torch")
 
-from unified import ocr_engine as oc  # noqa: E402
+from unified.media import ocr_engine as oc  # noqa: E402
 
 
 class FakeProcessor:

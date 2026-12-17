@@ -1,7 +1,7 @@
 """Model manager (PC): catalog, installed detection, uninstall guard."""
 
 import pytest
-import unified.model_catalog as mm
+import unified.models.model_catalog as mm
 
 
 def test_catalog_has_known_models():

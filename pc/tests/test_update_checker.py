@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from unified import update_checker as uc
+from unified.runtime import update_checker as uc
 
 
 def _has_git() -> bool:

@@ -2,7 +2,7 @@
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import compatibility as compat
+from unified.models import compatibility as compat
 
 
 def _profile(ram=32.0, vram=12.0, disk=100.0, runtimes=None):

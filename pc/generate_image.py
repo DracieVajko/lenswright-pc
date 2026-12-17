@@ -306,7 +306,7 @@ def cmd_caption(a):
 
 
 def cmd_models(_):
-    from unified.model_catalog import catalog
+    from unified.models.model_catalog import catalog
     rows = catalog()
     print(f"{'ID':<28} {'KIND':<9} {'SIZE':>9}  {'INSTALLED':<10} LABEL")
     for m in rows:
@@ -317,7 +317,7 @@ def cmd_models(_):
 
 
 def cmd_install(a):
-    from unified.model_catalog import install_blocking
+    from unified.models.model_catalog import install_blocking
     for mid in a.ids:
         print(f"[{mid}] installing…", flush=True)
         try:
@@ -333,7 +333,7 @@ def cmd_install(a):
 
 
 def cmd_uninstall(a):
-    from unified.model_catalog import uninstall
+    from unified.models.model_catalog import uninstall
     for mid in a.ids:
         try:
             res = uninstall(mid)
@@ -365,7 +365,7 @@ def cmd_status(_):
 
 
 def cmd_video(a):
-    from unified.ffmpeg_tools import convert_video
+    from unified.media.ffmpeg_tools import convert_video
     out, info = convert_video(
         Path(a.input), preset=a.preset,
         output_path=Path(a.output) if a.output else None,
@@ -378,7 +378,7 @@ def cmd_video(a):
 
 
 def cmd_audio(a):
-    from unified.ffmpeg_tools import convert_audio
+    from unified.media.ffmpeg_tools import convert_audio
     out, info = convert_audio(
         Path(a.input), preset=a.preset,
         output_path=Path(a.output) if a.output else None,
@@ -390,7 +390,7 @@ def cmd_audio(a):
 
 
 def cmd_extract(a):
-    from unified.ffmpeg_tools import extract_audio
+    from unified.media.ffmpeg_tools import extract_audio
     out, _info = extract_audio(
         Path(a.input), output_path=Path(a.output) if a.output else None,
         audio_format=a.format,
@@ -399,7 +399,7 @@ def cmd_extract(a):
 
 
 def cmd_trim(a):
-    from unified.ffmpeg_tools import trim_media
+    from unified.media.ffmpeg_tools import trim_media
     out, info = trim_media(
         Path(a.input), a.start, a.end,
         output_path=Path(a.output) if a.output else None,
@@ -409,7 +409,7 @@ def cmd_trim(a):
 
 
 def cmd_compress(a):
-    from unified.ffmpeg_tools import compress_video
+    from unified.media.ffmpeg_tools import compress_video
     out, _info = compress_video(
         Path(a.input), a.size_mb,
         output_path=Path(a.output) if a.output else None,
@@ -421,19 +421,19 @@ def cmd_compress(a):
 def cmd_mediainfo(a):
     import json as _json
 
-    from unified.ffmpeg_tools import get_media_info
+    from unified.media.ffmpeg_tools import get_media_info
     print(_json.dumps(get_media_info(Path(a.input)), indent=2))
 
 
 def cmd_presets(_):
     import json as _json
 
-    from unified.ffmpeg_tools import get_presets
+    from unified.media.ffmpeg_tools import get_presets
     print(_json.dumps(get_presets(), indent=2))
 
 
 def cmd_search(a):
-    from unified.model_finder import search_hf
+    from unified.models.model_finder import search_hf
     res = search_hf(a.query, limit=a.limit, filter_task=a.task or "")
     print(f"{'ID':<52} {'DOWNLOADS':>9} {'LIKES':>6}  PIPELINE")
     for m in res["models"]:
@@ -444,7 +444,7 @@ def cmd_search(a):
 def cmd_add(a):
     import time as _t
 
-    from unified.model_finder import add_state, start_add
+    from unified.models.model_finder import add_state, start_add
     res = start_add(a.repo_id, a.name)
     name = res.get("id", a.name)
     print(f"adding {a.repo_id} -> models/{name} …", flush=True)
@@ -459,7 +459,7 @@ def cmd_add(a):
 
 
 def cmd_custom(_):
-    from unified.model_finder import custom_models
+    from unified.models.model_finder import custom_models
     res = custom_models()
     if not res["models"]:
         print("no custom models")
@@ -469,7 +469,7 @@ def cmd_custom(_):
 
 
 def cmd_delete(a):
-    from unified.model_finder import delete_custom
+    from unified.models.model_finder import delete_custom
     try:
         res = delete_custom(a.name)
         print(f"deleted {res['name']} removed={res['removed']}")

@@ -1,5 +1,5 @@
 """FFmpeg preset metadata; no ffmpeg process is started."""
-import unified.ffmpeg_tools as ft
+import unified.media.ffmpeg_tools as ft
 
 
 def test_presets_have_all_families():

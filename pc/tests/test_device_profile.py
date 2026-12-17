@@ -2,7 +2,7 @@
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import device_profile as dp
+from unified.runtime import device_profile as dp
 
 
 def test_profile_shape_and_unknowns(monkeypatch):

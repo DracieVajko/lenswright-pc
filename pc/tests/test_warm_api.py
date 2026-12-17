@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import ocr_engine as oc
+from unified.media import ocr_engine as oc
 
 
 @pytest.fixture()

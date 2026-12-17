@@ -1,7 +1,7 @@
 """Idle unload decision: must not unload during a request or below the limit."""
 import time
 
-from unified.resident_model import ResidentModelGate
+from unified.models.resident_model import ResidentModelGate
 from unified_server import should_idle_unload
 
 

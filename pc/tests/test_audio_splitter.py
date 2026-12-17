@@ -1,7 +1,7 @@
 """Audio splitter helpers that do not invoke ffmpeg."""
 import pytest
 
-import unified.audio_splitter as aud
+import unified.audio.audio_splitter as aud
 
 
 def test_format_timestamp():

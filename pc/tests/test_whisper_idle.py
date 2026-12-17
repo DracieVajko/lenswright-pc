@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from unified import media_routes as mr
+from unified.media import media_routes as mr
 
 
 @pytest.fixture()

@@ -4,7 +4,7 @@ import tarfile
 
 import pytest
 
-from unified.tts_engine import _safe_extract
+from unified.audio.tts_engine import _safe_extract
 
 
 def _tar(entries: dict[str, bytes]) -> tarfile.TarFile:

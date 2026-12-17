@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import diagnostics
+from unified.runtime import diagnostics
 
 
 def _profile():

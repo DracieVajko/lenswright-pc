@@ -1,6 +1,6 @@
 """Local AI monitor — loaded-model detection, slot acquire/wait, unload."""
 import pytest
-from unified import llm_monitor
+from unified.runtime import llm_monitor
 
 
 class _Resp:

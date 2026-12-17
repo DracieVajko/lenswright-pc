@@ -5,7 +5,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from unified.audio_proxy import transcribe_via_service
+from unified.audio.audio_proxy import transcribe_via_service
 
 
 class _Stub(BaseHTTPRequestHandler):

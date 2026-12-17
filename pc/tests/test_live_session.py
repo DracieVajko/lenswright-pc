@@ -1,6 +1,6 @@
 import pytest
 from pathlib import Path
-from unified.live_session import (
+from unified.audio.live_session import (
     SOURCES, LiveSessionStore, UnknownSession, BadSource, SessionClosed,
 )
 

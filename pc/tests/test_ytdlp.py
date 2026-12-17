@@ -1,12 +1,12 @@
 """yt-dlp wrapper: bad URL, missing yt-dlp, success, and argument safety."""
 import pytest
 
-from unified import ytdlp
-from unified.ytdlp import DownloadFailed, YtDlpMissing, download_audio
+from unified.media import ytdlp
+from unified.media.ytdlp import DownloadFailed, YtDlpMissing, download_audio
 
 
 def test_missing_ytdlp(monkeypatch):
-    monkeypatch.setattr("unified.ytdlp._have_ytdlp", lambda: False)
+    monkeypatch.setattr("unified.media.ytdlp._have_ytdlp", lambda: False)
     with pytest.raises(YtDlpMissing):
         download_audio("https://example.com/x", tmpdir="/tmp")
 
@@ -21,8 +21,8 @@ def test_download_audio_success(monkeypatch, tmp_path):
         out = tmp_path / "out.wav"
         out.write_bytes(b"RIFF" + b"\x00" * 64)
         return str(out)
-    monkeypatch.setattr("unified.ytdlp._have_ytdlp", lambda: True)
-    monkeypatch.setattr("unified.ytdlp._run", fake)
+    monkeypatch.setattr("unified.media.ytdlp._have_ytdlp", lambda: True)
+    monkeypatch.setattr("unified.media.ytdlp._run", fake)
     p = download_audio("https://example.com/x.wav", tmpdir=str(tmp_path))
     assert p.endswith(".wav") and (tmp_path / "out.wav").exists()
 

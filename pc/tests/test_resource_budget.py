@@ -1,7 +1,7 @@
 """Resource budget: unknowns stay unknown, heavy jobs do not overlap."""
 import pytest
 
-from unified import resource_budget as rb
+from unified.runtime import resource_budget as rb
 
 
 def test_diffusion_matches_existing_planner_estimate():

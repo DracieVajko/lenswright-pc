@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture()
 def settings_file(tmp_path, monkeypatch):
     path = tmp_path / "settings.local.json"
-    monkeypatch.setattr("unified.secrets.SETTINGS_PATH", path)
+    monkeypatch.setattr("unified.http.secrets.SETTINGS_PATH", path)
     return path
 
 

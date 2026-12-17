@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from unified import restore as rs
+from unified.media import restore as rs
 
 PC_DIR = Path(__file__).resolve().parents[1]
 RUN_MODEL_TESTS = os.environ.get("LENSWRIGHT_RUN_MODEL_TESTS") == "1"
@@ -94,7 +94,7 @@ def test_import_without_torch_and_diffusers(tmp_path):
 
         sys.meta_path.insert(0, Blocker())
 
-        from unified import restore as rs
+        from unified.media import restore as rs
 
         assert not [m for m in sys.modules if m.split(".")[0] in BLOCKED]
         assert rs.MODEL_ID == "instruct-pix2pix"
@@ -185,7 +185,7 @@ def test_restore_api_contract(monkeypatch):
     # Force all engines "unavailable" so the contract path is deterministic:
     # Z-Image off, and an empty diffusion registry so no SD checkpoint exists.
     monkeypatch.setattr(rs, "_ensure_pipeline", lambda: None)
-    import unified.zimage as _zimage
+    import unified.media.zimage as _zimage
     monkeypatch.setattr(_zimage, "is_installed", lambda: False)
     import diffusion_server as _ds
     monkeypatch.setattr(_ds, "ensure_registry", lambda: {})

@@ -5,7 +5,7 @@ The guard exists because an oversized load can fault inside `torch_cpu.dll`
 """
 import pytest
 
-from unified import ram
+from unified.runtime import ram
 
 
 def test_checkpoint_gb_counts_weight_files_only(tmp_path):
@@ -62,7 +62,7 @@ def test_zimage_refuses_before_touching_diffusers(monkeypatch):
     import sys
     import types
 
-    from unified import zimage
+    from unified.media import zimage
 
     fake_torch = types.SimpleNamespace(
         cuda=types.SimpleNamespace(is_available=lambda: True))
@@ -74,7 +74,7 @@ def test_zimage_refuses_before_touching_diffusers(monkeypatch):
 
 
 def test_qwen_asr_refuses_before_importing_qwen_asr(monkeypatch):
-    from unified import hf_asr
+    from unified.audio import hf_asr
 
     monkeypatch.setattr(hf_asr, "_models", {})
     monkeypatch.setattr(ram, "refusal", lambda *a, **k: "not enough free RAM for ASR")

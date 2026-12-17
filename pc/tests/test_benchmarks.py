@@ -4,9 +4,7 @@ import json
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import benchmarks as bm
-
-
+from unified.runtime import benchmarks as bm
 def _record(**overrides):
     record = {
         "kind": "image",

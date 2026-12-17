@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
     import download_models
-    from unified import ocr_engine
+    from unified.media import ocr_engine
 except ImportError:
     download_models = None
     ocr_engine = None

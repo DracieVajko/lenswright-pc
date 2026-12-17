@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from unified import catalogue
+from unified.models import catalogue
 
 
 def test_overlay_has_liquid_and_cloud_note():
@@ -23,7 +23,7 @@ def test_pc_catalogue_merges_overlay_without_changing_snapshot():
 
 
 def test_pc_installable_catalog_has_liquid_fusion_download():
-    from unified import model_catalog
+    from unified.models import model_catalog
 
     rows = {r["id"]: r for r in model_catalog.catalog()}
     assert "liquid-fusion-vl-2b" in rows

@@ -1,7 +1,6 @@
 """ASR engine helpers — install detection, env gate, language mapping."""
 
-from unified import sherpa_asr
-
+from unified.audio import sherpa_asr
 # ---------------------------------------------------------------------------
 # Sherpa-ONNX
 # ---------------------------------------------------------------------------
