@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Repo hygiene gate. Enable with:  git config core.hooksPath .githooks
+#
+# Rules (AGENTS.md):
+#  - no model weights, downloaded executables, logs, outputs or crash dumps
+#  - no file over 20 MB
+#  - README must mention the current VERSION (when VERSION exists)
+#  - README installation section must exist
+set -u
+
+fail() { echo "pre-commit: $*" >&2; exit 1; }
+
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged" ] && exit 0
+
+# 1. Forbidden paths / extensions.
+forbidden='(^|/)(models?|outputs?|logs?|dist|target|build|\.gradle|\.cxx|\.venv|node_modules)/|\.(gguf|onnx|onnx\.data|litertlm|safetensors|tflite|pt|ckpt|bin|exe|msi|dmg|AppImage|apk|aab|so|dll|dylib|aar|hprof|log|tmp|orig|rej)$|(^|/)hs_err_pid|(^|/)core$'
+while IFS= read -r f; do
+  case "$f" in
+    */gradle-wrapper.jar|*/gradlew*) continue ;;   # required tooling
+  esac
+  if printf '%s' "$f" | grep -Eq "$forbidden"; then
+    fail "refusing to commit '$f' (models/binaries/logs/outputs are never committed)"
+  fi
+done <<< "$staged"
+
+# 2. Size limit (20 MB) - binaries belong in GitHub Releases, not git.
+while IFS= read -r f; do
+  [ -f "$f" ] || continue
+  size=$(wc -c < "$f" | tr -d ' ')
+  if [ "$size" -gt 20971520 ]; then
+    fail "'$f' is $((size/1048576)) MB (limit 20 MB) - upload it to Releases instead"
+  fi
+done <<< "$staged"
+
+# 3. README freshness: version + installation section.
+if git ls-files --error-unmatch VERSION >/dev/null 2>&1 && [ -f VERSION ]; then
+  ver=$(tr -d ' \r\n' < VERSION)
+  if git diff --cached --name-only | grep -qx README.md || echo "$staged" | grep -q .; then
+    grep -q "$ver" README.md || fail "README.md does not mention the current VERSION ($ver) - update it"
+  fi
+fi
+grep -qi "## Installation\|# Installation" README.md 2>/dev/null \
+  || fail "README.md has no Installation section - add one"
+
+echo "pre-commit: hygiene checks passed"

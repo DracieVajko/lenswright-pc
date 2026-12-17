@@ -1,20 +1,40 @@
-# Lenswright
+# Lenswright PC
 
-Local-first AI workbench for PC and Android. One OpenAI-compatible server,
-one model catalogue, one WebUI - everything runs on your own hardware.
+Local-first AI workbench for the PC (Windows, macOS, Linux). One
+OpenAI-compatible server, one model catalogue, one WebUI - everything runs on
+your own hardware. Version **0.9.2**.
+
+The Android app lives in its own repository:
+[DracieVajko/lenswright](https://github.com/DracieVajko/lenswright).
 
 - **Chat & completions** with local GGUF models (llama.cpp)
 - **Image generation & editing** (stable-diffusion.cpp)
 - **Audio transcription & translation** (whisper.cpp)
 - **Vision, OCR, upscaling, restoration, FFmpeg media tools** and a live
   transcription WebSocket
-- **One unified model catalogue** shared by the PC server and the Android app
+- **One unified model catalogue** shared with the Android app over the LAN API
 - Runs as a normal app, a 24/7 Windows service, a systemd unit or a launchd
   agent - with lazy model loading to keep RAM low
 
-## Quick start
+## Installation
 
-### Windows
+### Prebuilt (recommended)
+
+Download the latest release from
+[GitHub Releases](https://github.com/DracieVajko/lenswright-pc/releases):
+
+| Platform | File | Notes |
+|---|---|---|
+| Windows | `Lenswright-0.9.2-windows-x64-setup.exe` | Installer (Start Menu, optional autostart), or `-portable.zip` without installing |
+| macOS | `Lenswright-0.9.2-macos-<arch>.zip` | Unzip and open `Lenswright.app` |
+| Linux | `Lenswright-0.9.2-linux-x64.tar.gz` | Extract and run `Lenswright/lenswright` |
+
+The Windows installer needs no admin rights (per-user install). Models are
+downloaded by the app on first use - they are never bundled.
+
+### From source
+
+#### Windows
 
 ```powershell
 git clone https://github.com/DracieVajko/lenswright-pc.git
