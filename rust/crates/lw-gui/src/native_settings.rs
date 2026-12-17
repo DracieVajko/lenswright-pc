@@ -58,6 +58,9 @@ impl NativeSettings {
         std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))
     }
 
+    /// Whether the server binds to the LAN or loopback. Used by tests and
+    /// callers that need the effective bind address.
+    #[allow(dead_code)]
     pub fn bind_ip(&self) -> &'static str {
         if self.listen_lan {
             "0.0.0.0"

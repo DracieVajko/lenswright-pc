@@ -25,8 +25,10 @@ pub fn resample_pcm16(pcm: &[u8], from: u32) -> Vec<u8> {
         return pcm.to_vec();
     }
     let samples: Vec<i16> = pcm
-        .chunks_exact(2)
-        .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| i16::from_le_bytes(*pair))
         .collect();
     if samples.is_empty() {
         return Vec::new();

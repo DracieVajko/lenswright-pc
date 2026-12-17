@@ -482,7 +482,7 @@ pub(crate) fn validate_raw_args(args: &[String]) -> Result<(), String> {
                 .split(['=', ':'])
                 .next()
                 .unwrap_or("")
-                .trim_start_matches(|c: char| c == ',' || c == '[');
+                .trim_start_matches([',', '[']);
             if matches!(
                 filter,
                 "movie" | "amovie" | "subtitles" | "textfile" | "fontfile" | "frei0r" | "ladspa"

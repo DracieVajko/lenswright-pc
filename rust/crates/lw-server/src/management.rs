@@ -13,6 +13,9 @@ fn arr(items: &[&str]) -> Value {
     Value::Array(items.iter().map(|s| json!(s)).collect())
 }
 
+// A table-like record builder: the arguments are one JSON row, not a
+// behavioural API, so named fields would only add ceremony.
+#[allow(clippy::too_many_arguments)]
 fn studio(
     id: &str,
     label: &str,
@@ -138,7 +141,7 @@ pub fn recommend(query: &str) -> Value {
             scored.push((score, studio));
         }
     }
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     match scored.into_iter().next() {
         Some((score, studio)) if score > 0 => json!({
             "studio": studio,

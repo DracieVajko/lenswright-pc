@@ -32,7 +32,7 @@ impl BatchState {
             "state": self.state,
             "total": self.total,
             "done": self.done,
-            "percent": if self.total == 0 { 0 } else { self.done * 100 / self.total },
+            "percent": self.done.saturating_mul(100).checked_div(self.total).unwrap_or(0),
             "results": self.results,
             "errors": self.errors,
             "started": self.started,

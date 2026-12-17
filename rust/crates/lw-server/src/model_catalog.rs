@@ -143,7 +143,7 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
             "label": entry.and_then(|e| e["label"].as_str()).unwrap_or(id),
             "description": format!("{} file(s) on disk", group.len()),
             "size_gb": (size_gb * 100.0).round() / 100.0,
-            "size_mb": (bytes / 1_000_000) as u64,
+            "size_mb": bytes / 1_000_000,
             "size_bytes": bytes,
             "estimated_ram_gb": need,
             "quant": quant,

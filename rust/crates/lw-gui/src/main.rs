@@ -7,12 +7,12 @@
 
 mod api;
 mod app;
+mod desktop;
 mod native_settings;
 mod screens;
 mod server;
 mod shell;
 mod theme;
-mod desktop;
 
 use std::path::PathBuf;
 
@@ -67,7 +67,13 @@ fn main() -> anyhow::Result<()> {
     let start_minimized = args.minimized || native.start_minimized;
     let port = args.port.unwrap_or(native.port);
 
-    let (addr, rt) = server::start(models, data_dir.clone(), port, native.listen_lan, native.device_role.clone())?;
+    let (addr, rt) = server::start(
+        models,
+        data_dir.clone(),
+        port,
+        native.listen_lan,
+        native.device_role.clone(),
+    )?;
     let base = format!("http://{addr}");
     eprintln!("Lenswright native: server on {base}");
 

@@ -243,7 +243,7 @@ impl Default for AdvancedSettings {
 }
 
 /// Engine binary path overrides.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct EngineOverrides {
     /// Path to stable-diffusion.cpp (sd-cli).
     pub sd_cli: Option<PathBuf>,
@@ -255,18 +255,6 @@ pub struct EngineOverrides {
     pub ffmpeg: Option<PathBuf>,
     /// Path to ffprobe.
     pub ffprobe: Option<PathBuf>,
-}
-
-impl Default for EngineOverrides {
-    fn default() -> Self {
-        Self {
-            sd_cli: None,
-            les_cli: None,
-            whisper_cli: None,
-            ffmpeg: None,
-            ffprobe: None,
-        }
-    }
 }
 
 /// Secure secrets storage (API keys, tokens).

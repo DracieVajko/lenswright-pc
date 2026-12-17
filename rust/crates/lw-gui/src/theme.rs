@@ -171,8 +171,6 @@ pub enum BtnKind {
     GoSage,
     /// `button.dl` - white surface button with border, 40px, 12px.
     Dl,
-    /// plain `button` - panel2 fill with border, 36px, 14px.
-    Default,
     /// compact `button.dl` for rows (32px, 12px).
     Small,
 }
@@ -224,17 +222,6 @@ fn button_colors(pal: &Palette, kind: BtnKind) -> BtnColors {
             radius: R_SM,
             height: 40.0,
             font: 12.0,
-        },
-        BtnKind::Default => BtnColors {
-            bg: pal.panel2,
-            hover: mix(pal.panel2, pal.text, 0.08),
-            active: mix(pal.panel2, pal.text, 0.14),
-            fg: pal.text,
-            border: pal.border,
-            hover_border: mix(pal.border, pal.text, 0.2),
-            radius: R_SM,
-            height: 36.0,
-            font: 14.0,
         },
         BtnKind::Small => BtnColors {
             bg: pal.panel,
@@ -294,7 +281,7 @@ pub fn output_tile(ui: &mut Ui, pal: &Palette, tex: Option<&TextureHandle>, kind
     let painter = ui.painter();
     let rounding = Rounding::same(R_SM);
     painter.rect_filled(rect, rounding, mix(pal.panel, pal.text, 0.04));
-    painter.rect_stroke(rect, rounding, Stroke::new(1.0, pal.border));
+    painter.rect_stroke(rect, rounding, Stroke::new(1.0_f32, pal.border));
     if let Some(tex) = tex {
         let tsize = tex.size_vec2();
         let (uw, uh) = if tsize.x <= 0.0 || tsize.y <= 0.0 {

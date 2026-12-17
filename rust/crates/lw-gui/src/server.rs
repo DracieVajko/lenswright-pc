@@ -55,7 +55,9 @@ pub fn start(
         };
         let addr = listener.local_addr()?;
         tokio::spawn(async move {
-            if let Err(e) = lw_server::serve_listener(state, listener, listen_lan, device_role).await {
+            if let Err(e) =
+                lw_server::serve_listener(state, listener, listen_lan, device_role).await
+            {
                 tracing::error!("embedded server stopped: {e}");
             }
         });

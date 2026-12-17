@@ -3,11 +3,11 @@
 
 use std::time::Instant;
 
-use egui::{Color32, RichText, Ui};
+use egui::{RichText, Ui};
 
 use crate::app::{App, Tab};
 use crate::screens::fmt_elapsed;
-use crate::theme::{self, BtnKind, Palette};
+use crate::theme::{self, BtnKind};
 
 impl App {
     fn console_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
@@ -115,7 +115,7 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if let Some(at) = self.minimize_at {
             // The window is shown after its first painted frame; minimizing
             // before that is undone by winit's show. Wait briefly instead.
