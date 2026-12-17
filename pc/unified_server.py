@@ -545,17 +545,20 @@ class OutpaintRequest(BaseModel):
 
 
 class HarmonizeRequest(BaseModel):
+    """Shared harmonize contract (same fields as the diffusion server).
+
+    color_match / seam_fix are strengths in 0..1; JSON booleans coerce
+    (true -> 1.0, false -> 0.0) so older clients keep working.
+    """
     image: str = ""
-    prompt: str = ""
     model: str | None = ""
-    color_match: bool = True
-    seam_fix: bool = True
+    color_match: float = 0.65
+    seam_fix: float = 0.0
     body_mask: str | None = ""
     seam_mask: str | None = ""
     mask: str | None = ""
     strength: float = 0.5
     max_side: int = 1024
-    steps: int = 0
     request_id: str | None = ""
 
 
@@ -1487,22 +1490,44 @@ def outpaint(req: OutpaintRequest):
             "margins": {"left": left, "right": right, "top": top, "bottom": bottom}}
 
 
+def _shrink_b64(image_b64: str, max_side: int) -> str:
+    """Downscale a base64 image so its longest side is at most max_side."""
+    import base64
+    import io as _io
+
+    from PIL import Image
+
+    try:
+        raw = base64.b64decode(image_b64)
+        img = Image.open(_io.BytesIO(raw))
+    except Exception:
+        return image_b64  # let harmonize_b64 report the bad payload
+    if max(img.size) <= max_side:
+        return image_b64
+    img.thumbnail((max_side, max_side))
+    buf = _io.BytesIO()
+    img.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
 @app.post("/v1/images/harmonize")
 def harmonize(req: HarmonizeRequest):
     rid = req.request_id or f"req-{uuid.uuid4().hex[:8]}"
-    model_id = _resolve_image_model(req.model)
     if not req.image:
         return JSONResponse(status_code=400, content={"error": "missing image b64"})
-    try:
-        _manager.ensure("image", model_id)
-    except ModelLoadingError as e:
-        return _raise_loading(e)
+    # CPU-only (NumPy) operation: no image model is loaded or gated.
     t0 = time.time()
-    mask = req.mask or req.body_mask or req.seam_mask or ""
+    # body_mask is the region to harmonize; seam_mask is the alpha edge band.
+    # The CPU path blends a single mask, so prefer the body and fall back to
+    # the legacy single `mask` or the seam band when that is all we got.
+    mask = req.body_mask or req.mask or req.seam_mask or ""
     try:
         from unified.lcm_onnx_numpy import harmonize_b64
-        out = harmonize_b64(req.image, mask, color_match=req.color_match,
-                            seam_fix=req.seam_fix, strength=req.strength)
+        image_b64 = req.image
+        if req.max_side and req.max_side > 0:
+            image_b64 = _shrink_b64(image_b64, int(req.max_side))
+        out = harmonize_b64(image_b64, mask, color_match=bool(req.color_match),
+                            seam_fix=bool(req.seam_fix), strength=req.strength)
         return {"image": out, "elapsed": round(time.time() - t0, 2),
                 "request_id": rid, "engine": "cpu-harmonize"}
     except ValueError as e:
