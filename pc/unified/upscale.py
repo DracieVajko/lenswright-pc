@@ -16,6 +16,7 @@ from pathlib import Path
 
 from PIL import Image
 from unified.error_log import suppressed
+from unified.image_decode import decode_image_b64
 
 logger = logging.getLogger(__name__)
 
@@ -246,14 +247,7 @@ def upscale_image_b64(image_b64: str, scale: int = 2,
                       strength: float = 0.33, seed: int = 0) -> dict:
     if scale not in (2, 3, 4):
         raise ValueError(f"scale must be 2/3/4, got {scale}")
-    try:
-        raw = base64.b64decode(image_b64)
-    except Exception as e:
-        raise ValueError(f"bad base64 image: {e}")
-    try:
-        img = Image.open(io.BytesIO(raw)).convert("RGB")
-    except Exception as e:
-        raise ValueError(f"bad image bytes: {e}")
+    img = decode_image_b64(image_b64)
     w, h = img.size
     nw, nh = w * scale, h * scale
     if max(nw, nh) > MAX_SIDE:
