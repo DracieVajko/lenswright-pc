@@ -1798,6 +1798,15 @@ async def transcribe_batch(
     if not files or all(f.filename == "" for f in files):
         return JSONResponse(status_code=400, content={"error": "No files provided"})
 
+    # One format contract for single and batch: OpenAI response_format is
+    # honoured, and an unsupported value is a 400 before any file is read.
+    fmt = _resolve_output_format(response_format, output_format)
+    if fmt not in ("txt", "md", "srt", "json"):
+        return JSONResponse(status_code=400, content={
+            "error": f"Unsupported output format: {fmt}",
+            "detail": "supported: txt, md, srt, json (response_format: json, text, srt, vtt, verbose_json)",
+        })
+
     rid = request_id or f"req-{uuid.uuid4().hex[:8]}"
     results = []
 
@@ -1903,7 +1912,7 @@ async def transcribe_batch(
                 )
 
                 result_text = format_transcription(
-                    segments_list, output_format, language or "unknown")
+                    segments_list, fmt, language or "unknown")
 
                 results.append({
                     "name": file.filename,
@@ -1917,7 +1926,7 @@ async def transcribe_batch(
                     "duration": round(duration_hint, 2),
                     "segments": segments_list,
                     "outputs": [_store_output(
-                        "text", f".{output_format}",
+                        "text", f".{fmt}",
                         result_text.encode("utf-8"),
                         rid, stem=f"batch-{len(results) + 1}")],
                 })
@@ -1958,7 +1967,7 @@ async def transcribe_batch(
 
         if keep_segments:
             # One labelled block per input file, keeping each file's own result.
-            if output_format == "json":
+            if fmt == "json":
                 combined_text = json.dumps(
                     {r["name"]: r.get("segments", []) for r in successful},
                     ensure_ascii=False, indent=1)
@@ -1967,23 +1976,24 @@ async def transcribe_batch(
                     f"## {r['name']}\n\n{r['formatted']}" for r in successful)
         else:
             combined_text = format_transcription(
-                all_segments, output_format, language or "unknown")
+                all_segments, fmt, language or "unknown")
 
         combined_outputs = [_store_output(
-            "text", f".{output_format}",
+            "text", f".{fmt}",
             combined_text.encode("utf-8"),
             rid, stem="batch-combined")]
 
-    return {
-        "rid": rid,
+    failed = len([r for r in results if r.get("status") == "error"])
+    return JSONResponse(status_code=200 if successful else 500, content={
+        "request_id": rid,
         "total": len(results),
         "successful": len(successful),
-        "failed": len([r for r in results if r.get("status") == "error"]),
-        "format": output_format,
+        "failed": failed,
+        "format": fmt,
         "results": results,
         "combined_text": combined_text,
         "combined_outputs": combined_outputs if combined_outputs else None,
-    }
+    })
 
 
 @router.websocket("/v1/realtime")
