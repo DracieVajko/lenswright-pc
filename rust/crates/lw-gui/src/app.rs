@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use egui::{Color32, TextureHandle};
-use native_dialog::Dialog;
 use serde_json::Value;
 
 use crate::api::{Api, Msg};
@@ -730,7 +729,7 @@ impl App {
                 let state = value["state"].as_str().unwrap_or("").to_string();
                 let pct = value["percent"].as_u64().unwrap_or(0);
                 // Update catalogue status rows that point at this download id.
-                for (_, st) in self.cat_status.iter_mut() {
+                for st in self.cat_status.values_mut() {
                     if st.ends_with(&format!("|{id}")) || st == &id {
                         *st = format!("{state} {pct}%|{id}");
                     }
@@ -937,7 +936,7 @@ impl App {
     }
 
     pub fn pick_upscale_file(&mut self, path: PathBuf) {
-        self.up_dims = image::image_dimensions(&path).ok().map(|(w, h)| (w, h));
+        self.up_dims = image::image_dimensions(&path).ok();
         self.up_file = Some(path);
         self.up_error = None;
     }
@@ -1393,7 +1392,7 @@ impl App {
             }
         };
         let res = native_dialog::FileDialogBuilder::default()
-            .add_filter("PNG image", &["png"])
+            .add_filter("PNG image", ["png"])
             .set_filename(suggested)
             .save_single_file()
             .show();

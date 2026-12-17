@@ -5,7 +5,7 @@
 //! and optimized for 24/7 operation with minimal resource usage.
 
 use clap::Parser;
-use tracing::{error, info, warn};
+use tracing::info;
 
 use lw_native::settings::Settings;
 use lw_native::{run_headless, NativeConfig};

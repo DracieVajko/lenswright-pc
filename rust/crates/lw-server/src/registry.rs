@@ -280,7 +280,7 @@ fn session_id() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    format!("{:032x}", nanos as u128)
+    format!("{:032x}", nanos)
 }
 
 pub fn record_benchmark(record: &Value, store: &PathBuf) -> Result<Value, String> {

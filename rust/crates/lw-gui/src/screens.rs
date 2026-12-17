@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use egui::{Color32, RichText, TextureHandle, Ui};
+use egui::{RichText, TextureHandle, Ui};
 use serde_json::Value;
 
 use crate::app::{unix_now, App, EditMode};
@@ -92,7 +92,7 @@ fn fmt_size(bytes: u64) -> String {
 
 /// Human generation time: "37.2 s" under a minute, "1m 24s" above.
 pub fn fmt_elapsed(secs: f64) -> String {
-    if !(secs > 0.0) {
+    if secs.is_nan() || secs <= 0.0 {
         return String::new();
     }
     if secs < 60.0 {
@@ -1183,10 +1183,10 @@ impl App {
                                     open_url(url);
                                 }
                             }
-                            if repo.is_some() {
-                                if theme::btn(ui, &pal, "Download", BtnKind::Dl).clicked() {
-                                    to_download.push(cat_id.clone());
-                                }
+                            if repo.is_some()
+                                && theme::btn(ui, &pal, "Download", BtnKind::Dl).clicked()
+                            {
+                                to_download.push(cat_id.clone());
                             }
                         }
                     }
@@ -1503,7 +1503,7 @@ impl App {
         if save_native {
             match self.native.save(&self.data_dir) {
                 Ok(()) => self.toast("Settings saved"),
-                Err(e) => self.toast(&format!("Settings not saved: {e}")),
+                Err(e) => self.toast(format!("Settings not saved: {e}")),
             }
         }
     }
