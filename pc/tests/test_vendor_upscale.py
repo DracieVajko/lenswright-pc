@@ -1,5 +1,5 @@
 """Vendor upscaler detection selects backends from stubbed probes."""
-from unified import vendor_upscale as vu
+from unified.media import vendor_upscale as vu
 
 
 def test_detect_available_upscalers_for_amd(monkeypatch):

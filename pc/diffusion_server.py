@@ -49,7 +49,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from unified.ram import free_ram_gb, total_ram_gb
+from unified.runtime.ram import free_ram_gb, total_ram_gb
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)

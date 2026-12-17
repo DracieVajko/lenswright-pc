@@ -5,7 +5,7 @@ import io
 import numpy as np
 import pytest
 from PIL import Image
-from unified import lcm_onnx_numpy as lcm
+from unified.media import lcm_onnx_numpy as lcm
 
 
 def _png_b64(size=(32, 24), color=(200, 50, 50)) -> str:

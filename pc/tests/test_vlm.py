@@ -4,7 +4,7 @@ import io
 
 import pytest
 from PIL import Image
-from unified.vlm import EngineMissing, caption_image_b64, find_vlm_dir
+from unified.media.vlm import EngineMissing, caption_image_b64, find_vlm_dir
 
 
 def _red_dot_b64(size=32):
@@ -77,7 +77,7 @@ def test_caption_artifact_stores_returned_text(monkeypatch, tmp_path):
     # caption text, not an empty file from a mismatched field name.
     monkeypatch.delenv("UNIFIED_NO_ENGINE", raising=False)
     import unified_server as us
-    from unified import media_routes as mr
+    from unified.media import media_routes as mr
     from fastapi.testclient import TestClient
 
     monkeypatch.setattr(us, "OUTPUT_DIR", tmp_path)

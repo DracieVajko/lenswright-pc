@@ -1,5 +1,5 @@
 """The settings LLM namespace must drive action extraction."""
-from unified.ai_client import AIClient, AIProvider
+from unified.llm.ai_client import AIClient, AIProvider
 
 
 def test_lenswright_llm_env_registers_and_defaults(monkeypatch):

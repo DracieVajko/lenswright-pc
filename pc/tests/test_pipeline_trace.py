@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from unified import pipeline_trace as pt
+from unified.runtime import pipeline_trace as pt
 
 
 def _gradient(h=8, w=8, c=3):

@@ -5,7 +5,7 @@ them installed it must initialise the registry. The tests below therefore key
 off what is actually installed instead of assuming one environment.
 """
 import pytest
-from unified import engine
+from unified.models import engine
 
 
 def _stack_available() -> bool:
@@ -21,7 +21,7 @@ def test_init_matches_installed_stack():
     ok = engine.init_diffusion_engine()
     if _stack_available():
         # Import inside the branch: diffusion_server.py assumes torch at
-        # module level (`import torch`, DTYPE_MAP), and unified.engine imports
+        # module level (`import torch`, DTYPE_MAP), and unified.models.engine imports
         # it only after _have_torch() proved the stack. Without torch (CI)
         # this import would kill the whole suite at collection.
         import diffusion_server as ds

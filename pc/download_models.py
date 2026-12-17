@@ -665,7 +665,7 @@ def main():
     # Pick up HF_TOKEN / LENSWRIGHT_LLM_* saved from the WebUI Settings tab so a
     # gated repo works from the CLI without exporting anything manually.
     try:
-        from unified import secrets as _secrets
+        from unified.http import secrets as _secrets
         _secrets.load_and_apply()
     except Exception as exc:
         suppressed(logger, "main", exc)

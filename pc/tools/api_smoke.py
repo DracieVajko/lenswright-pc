@@ -42,7 +42,7 @@ def nvidia_mem():
         return {"vram_error": str(e)}
 
 def ram_mem():
-    from unified.ram import system_memory_gb
+    from unified.runtime.ram import system_memory_gb
     total, avail = system_memory_gb()
     if total is None or avail is None:
         return {"ram_error": "memory unknown on this platform"}

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from unified import runtime_packages as rp
+from unified.models import runtime_packages as rp
 
 
 def _sha(data: bytes) -> str:

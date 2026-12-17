@@ -1,7 +1,7 @@
 """One TTS contract: both backends return (bytes, mime) for the same call."""
 import inspect
 
-from unified import audio_codec, kitten_tts, tts_engine
+from unified.audio import audio_codec, kitten_tts, tts_engine
 
 
 def test_backends_share_synthesize_bytes_signature():

@@ -2,7 +2,7 @@
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import doctor
+from unified.runtime import doctor
 
 
 def _profile(free=100.0, ram=32.0):

@@ -2,7 +2,7 @@
 import pytest
 import unified_server as us
 from fastapi.testclient import TestClient
-from unified import media_routes as mr
+from unified.media import media_routes as mr
 
 
 def test_output_path_accepts_normal_relative_path(tmp_path, monkeypatch):

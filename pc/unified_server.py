@@ -48,28 +48,28 @@ from unified import apply_env_alias
 
 apply_env_alias()
 
-from unified.engine import init_diffusion_engine, try_real_inpaint
-from unified import catalogue as catalogue_mod
-from unified.compatibility import evaluate as evaluate_compatibility
-from unified import diffusion_engine
-from unified.device_profile import device_profile
-from unified import doctor as doctor_mod
-from unified import benchmarks as benchmarks_mod
-from unified import diagnostics as diagnostics_mod
-from unified import runtime_packages as runtime_packages_mod
-from unified import studios as studios_mod
-from unified.origin_guard import origin_allowed
-from unified.registry import build_registry
-from unified.resident_model import ModelLoadingError, ResidentModelGate
-from unified.runtime_registry import get_manifest, get_runtime_registry, runtime_inventory
-from unified.upscale import (
+from unified.models.engine import init_diffusion_engine, try_real_inpaint
+from unified.models import catalogue as catalogue_mod
+from unified.models.compatibility import evaluate as evaluate_compatibility
+from unified.models import diffusion_engine
+from unified.runtime.device_profile import device_profile
+from unified.runtime import doctor as doctor_mod
+from unified.runtime import benchmarks as benchmarks_mod
+from unified.runtime import diagnostics as diagnostics_mod
+from unified.models import runtime_packages as runtime_packages_mod
+from unified.models import studios as studios_mod
+from unified.http.origin_guard import origin_allowed
+from unified.models.registry import build_registry
+from unified.models.resident_model import ModelLoadingError, ResidentModelGate
+from unified.models.runtime_registry import get_manifest, get_runtime_registry, runtime_inventory
+from unified.media.upscale import (
     upscale_image_b64,
 )
-from unified.vlm import MODEL_ID as VLM_ID
-from unified.vlm import release as release_vlm
+from unified.media.vlm import MODEL_ID as VLM_ID
+from unified.media.vlm import release as release_vlm
 
 try:
-    from unified import model_catalog as _mm
+    from unified.models import model_catalog as _mm
 except Exception as exc:  # fail loudly at startup, never dereference None later
     raise RuntimeError(f"model_catalog unavailable: {exc}") from exc
 
@@ -111,12 +111,12 @@ def _module_release(module_name: str):
 def _release_engines(reason: str = ""):
     """Release real weights on switch/idle (the manager keeps bookkeeping only)."""
     _release_one("diffusion pipeline", diffusion_engine.unload)
-    for module_name in ("unified.lcm_onnx_numpy", "unified.upscale",
-                        "unified.zimage", "unified.colorize", "unified.swinir"):
+    for module_name in ("unified.media.lcm_onnx_numpy", "unified.media.upscale",
+                        "unified.media.zimage", "unified.media.colorize", "unified.media.swinir"):
         _release_one(module_name, _module_release(module_name))
 
     def _release_whisper() -> None:
-        from unified import media_routes as _mr
+        from unified.media import media_routes as _mr
         _mr.release_whisper_cache()
 
     _release_one("whisper cache", _release_whisper)
@@ -143,7 +143,7 @@ async def _idle_unloader():
         # Close abandoned live transcription sessions (idle > 1800s, no open
         # sockets). Guarded so a sweep failure cannot stop the unloader.
         try:
-            from unified.media_routes import get_live_store
+            from unified.media.media_routes import get_live_store
             get_live_store().sweep_idle()
         except Exception as e:
             logger.warning("idle sweep: %s", e)
@@ -167,7 +167,7 @@ def _release_idle_ocr(limit: int) -> None:
     an image model was requested afterwards.
     """
     try:
-        from unified import ocr_engine as _ocr
+        from unified.media import ocr_engine as _ocr
         idle = _ocr.ocr_idle_seconds()
         if idle is None or idle < limit:
             return
@@ -190,7 +190,7 @@ def _release_idle_asr(limit: int) -> None:
     this, one transcription kept RAM (and a CUDA context) until restart.
     """
     try:
-        from unified import media_routes as _mr
+        from unified.media import media_routes as _mr
         idle = _mr.whisper_idle_seconds()
         if idle is None or idle < limit:
             return
@@ -237,8 +237,8 @@ async def lifespan(application):
     # scheduler gets the real transcription/LLM callbacks so a task can never
     # delete a source file without first writing its transcript.
     try:
-        from unified.task_scheduler import TaskScheduler
-        from unified.llm_providers import process_with_external_llm
+        from unified.runtime.task_scheduler import TaskScheduler
+        from unified.llm.llm_providers import process_with_external_llm
 
         def _task_transcribe(path, model, language):
             # Scheduled work must enter the same single-resident gate as the
@@ -443,7 +443,7 @@ if _cors_origins_value:
 
 def _device():
     try:
-        from unified.hardware import mps_available, rocm_available, cuda_available
+        from unified.runtime.hardware import mps_available, rocm_available, cuda_available
         if rocm_available():
             return "rocm"
         if cuda_available():
@@ -453,7 +453,7 @@ def _device():
     except Exception as exc:
         suppressed(logger, "_device", exc)
     try:
-        from unified.onnx_env import available_providers
+        from unified.models.onnx_env import available_providers
         provs = available_providers()
         if "CUDAExecutionProvider" in provs:
             return "cuda"
@@ -466,7 +466,7 @@ def _device():
 
 def _onnx_provider_label():
     try:
-        from unified.onnx_env import pick_providers, provider_label
+        from unified.models.onnx_env import pick_providers, provider_label
         return provider_label(pick_providers("qdq"))
     except Exception:
         return "unknown"
@@ -650,7 +650,7 @@ def healthz():
         whisper_name = ""
     configured = "turbo"
     try:
-        from unified.registry import build_registry
+        from unified.models.registry import build_registry
         configured = build_registry().get("default_audio_model", "turbo")
     except Exception:
         configured = "turbo"
@@ -671,7 +671,7 @@ def health():
     st = _manager.status()
     actual_model, _actual_kind = "", None
     try:
-        from unified import diffusion_engine
+        from unified.models import diffusion_engine
         actual_model = diffusion_engine.loaded_model_id()
         if actual_model:
             _actual_kind = "image"
@@ -724,7 +724,7 @@ def health():
 
 def _ocr_health() -> dict:
     try:
-        from unified import ocr_engine as _ocr
+        from unified.media import ocr_engine as _ocr
         return {
             "ocr_loaded": _ocr.ocr_resident(),
             "ocr_in_flight": _ocr.ocr_in_flight(),
@@ -745,7 +745,7 @@ def _ram_free_gb() -> float | None:
 
 def _asr_health() -> dict:
     try:
-        from unified import media_routes as _mr
+        from unified.media import media_routes as _mr
         return {
             "audio_in_flight": _mr.whisper_in_flight(),
             "audio_idle_seconds": _mr.whisper_idle_seconds(),
@@ -778,7 +778,7 @@ def list_models():
     # The installable catalog is the source of truth for `installed` and kind;
     # build_registry's `missing` flag is not always populated.
     try:
-        from unified import model_catalog as _mm
+        from unified.models import model_catalog as _mm
     except Exception:
         _mm = None
     try:
@@ -834,7 +834,7 @@ def list_models():
 
     # TTS: Supertonic 3 (multilingual, on-device on PC).
     try:
-        from unified import tts_engine as _tts
+        from unified.audio import tts_engine as _tts
         data.append({
             "id": "supertonic-3", "object": "model", "owned_by": "supertone",
             "kind": "tts", "label": "Supertonic 3 TTS (31 languages)",
@@ -1140,7 +1140,7 @@ def _try_real_generation(model_id, prompt, size, quality, negative_prompt="", gu
     """
     last_err = ""
     try:
-        from unified import diffusion_engine
+        from unified.models import diffusion_engine
         pixels = 0
         try:
             w, h = size.lower().split("x")
@@ -1158,7 +1158,7 @@ def _try_real_generation(model_id, prompt, size, quality, negative_prompt="", gu
 
     # ONNX LCM fallback (no torch/diffusers required)
     try:
-        from unified.lcm_onnx_numpy import find_lcm_dir, generate_b64
+        from unified.media.lcm_onnx_numpy import find_lcm_dir, generate_b64
         d = find_lcm_dir()
         if d is not None:
             try:
@@ -1266,7 +1266,7 @@ async def edits(
     engine = None
     if raw:
         try:
-            from unified import diffusion_engine
+            from unified.models import diffusion_engine
             try:
                 _w, _h = size.lower().split("x")
                 _pixels = int(_w) * int(_h)
@@ -1284,7 +1284,7 @@ async def edits(
         except Exception as e:
             logger.warning(f"diffusers edit failed: {str(e)[:160]}")
     try:
-        from unified.lcm_onnx_numpy import find_lcm_dir, img2img_b64
+        from unified.media.lcm_onnx_numpy import find_lcm_dir, img2img_b64
         d = find_lcm_dir()
         if b64 is None and d is not None and raw:
             import base64 as _b64
@@ -1341,7 +1341,7 @@ def inpaint(req: InpaintRequest):
     if req.mask:
         real = None
         try:
-            from unified.lcm_onnx_numpy import find_lcm_dir, inpaint_b64
+            from unified.media.lcm_onnx_numpy import find_lcm_dir, inpaint_b64
             d = find_lcm_dir()
             if d is not None:
                 try:
@@ -1422,7 +1422,7 @@ def outpaint(req: OutpaintRequest):
         return _raise_loading(e)
     try:
         import numpy as np  # noqa: F401
-        from unified.lcm_onnx_numpy import (
+        from unified.media.lcm_onnx_numpy import (
             b64_image_to_pil,
             find_lcm_dir,
             inpaint_b64,
@@ -1522,7 +1522,7 @@ def harmonize(req: HarmonizeRequest):
     # the legacy single `mask` or the seam band when that is all we got.
     mask = req.body_mask or req.mask or req.seam_mask or ""
     try:
-        from unified.lcm_onnx_numpy import harmonize_b64
+        from unified.media.lcm_onnx_numpy import harmonize_b64
         image_b64 = req.image
         if req.max_side and req.max_side > 0:
             image_b64 = _shrink_b64(image_b64, int(req.max_side))
@@ -1573,7 +1573,7 @@ def upscale(req: UpscaleRequest):
     return out
 
 
-# --- media routes moved to unified.media_routes ---
+# --- media routes moved to unified.media.media_routes ---
 @app.get("/v1/models/catalog")
 def models_catalog():
     """Catalog of installable models + state (installed/downloading/…)."""
@@ -1591,7 +1591,7 @@ def models_catalog():
 @app.get("/v1/models/transports")
 def models_transports(largest_file_bytes: int | None = None):
     """Which download transports work here (HTTP/Xet) and why not."""
-    from unified.download_transport import transport_capabilities
+    from unified.models.download_transport import transport_capabilities
     return transport_capabilities(largest_file_bytes=largest_file_bytes)
 
 
@@ -1647,8 +1647,7 @@ async def models_warm(req: WarmRequest):
     started. Poll `GET /v1/models/warm/{model}` for the outcome instead of
     waiting several minutes on a cold `/v1/images/ocr` call.
     """
-    from unified import ocr_engine as _ocr
-
+    from unified.media import ocr_engine as _ocr
     requested = (req.model or "auto").strip()
     if requested.lower() != "auto" and requested not in _ocr.OCR_SPECS:
         return JSONResponse(status_code=400, content={
@@ -1687,7 +1686,7 @@ async def warm_ocr_in_background(model_id: str) -> None:
 
 
 def _warm_ocr_model(model_id: str) -> tuple[bool, str]:
-    from unified.ocr_engine import acquire_ocr_engine
+    from unified.media.ocr_engine import acquire_ocr_engine
 
     try:
         eng = acquire_ocr_engine(model_id)
@@ -1709,7 +1708,7 @@ def models_warm_status(model_id: str):
     # Warm-up stores state under the resolved id, so poll with "auto" (or any
     # alias) must resolve the same way before looking it up.
     try:
-        from unified import ocr_engine as _ocr
+        from unified.media import ocr_engine as _ocr
         resolved = _ocr.resolve_ocr_model(model_id)
     except Exception:
         resolved = model_id
@@ -1727,7 +1726,7 @@ def _warm_payload(model_id: str) -> dict:
     entry = dict(_warm_state.get(model_id) or {"model": model_id, "state": "unknown"})
     if entry.get("state") == "ready":
         try:
-            from unified.ocr_engine import ocr_ready
+            from unified.media.ocr_engine import ocr_ready
             if not ocr_ready(model_id):
                 entry["state"] = "unloaded"
         except Exception as e:
@@ -1775,7 +1774,7 @@ def settings_info(request: Request):
     except Exception as exc:
         suppressed(logger, "settings_info", exc)
     try:
-        from unified.hardware import summary as _hardware_summary
+        from unified.runtime.hardware import summary as _hardware_summary
         hardware_summary = _hardware_summary()
     except Exception:
         hardware_summary = {}
@@ -1818,9 +1817,7 @@ def settings_info(request: Request):
 
 # ---------- model finder / custom models ----------
 
-from unified import model_finder as _mf
-
-
+from unified.models import model_finder as _mf
 class AddModelRequest(BaseModel):
     repo_id: str = ""
     name: str = ""
@@ -1875,17 +1872,16 @@ def models_delete(req: DeleteModelRequest):
         return JSONResponse(status_code=500, content={"error": str(e)[:200]})
 
 
-from unified.media_routes import (
+from unified.media.media_routes import (
     ALLOWED_WHISPER,
     realtime_ws_connections,
     store_b64,
     transcribe_with_whisper,
     whisper_resident,
 )
-from unified.media_routes import router as media_router
-from unified.server_context import ServerContext
-from unified import media_routes
-
+from unified.media.media_routes import router as media_router
+from unified.runtime.server_context import ServerContext
+from unified.media import media_routes
 app.routes.extend(media_router.routes)
 media_routes.configure(ServerContext(
     output_dir=lambda: OUTPUT_DIR,
@@ -1904,7 +1900,7 @@ media_routes.configure(ServerContext(
 def _load_local_settings():
     """Apply settings.local.json (HF token, LLM provider) before any request."""
     try:
-        from unified import secrets
+        from unified.http import secrets
         secrets.load_and_apply()
         if secrets.hf_token():
             logger.info("HF token loaded from settings (value redacted)")

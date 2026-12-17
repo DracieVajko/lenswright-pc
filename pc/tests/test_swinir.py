@@ -12,7 +12,7 @@ import types
 import numpy as np
 import pytest
 from PIL import Image
-from unified import swinir as sw
+from unified.media import swinir as sw
 
 RUN_MODEL_TESTS = os.environ.get("LENSWRIGHT_RUN_MODEL_TESTS") == "1"
 

@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified.runtime_registry import (
+from unified.models.runtime_registry import (
     RuntimeManifestError,
     get_runtime_registry,
     load_manifests,

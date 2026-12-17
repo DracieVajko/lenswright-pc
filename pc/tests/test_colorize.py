@@ -11,7 +11,7 @@ import os
 
 import pytest
 from PIL import Image
-from unified import colorize as cz
+from unified.media import colorize as cz
 
 RUN_MODEL_TESTS = os.environ.get("LENSWRIGHT_RUN_MODEL_TESTS") == "1"
 

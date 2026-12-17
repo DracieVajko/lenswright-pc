@@ -1,7 +1,7 @@
 """DOCX extraction stays bounded; temp files are created safely."""
 import zipfile
 
-from unified import document_extract as de
+from unified.media import document_extract as de
 
 NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 

@@ -2,7 +2,8 @@
 import types
 import wave
 
-from unified import asr, hf_asr, sherpa_asr
+from unified.audio import asr
+from unified.audio import hf_asr, sherpa_asr
 
 
 def test_explicit_model_selects_engine():

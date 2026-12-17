@@ -1,4 +1,4 @@
-from unified.download_transport import transport_capabilities
+from unified.models.download_transport import transport_capabilities
 
 
 def test_reports_http_and_xet_with_reasons():
@@ -12,7 +12,7 @@ def test_reports_http_and_xet_with_reasons():
 
 
 def test_http_ceiling_is_reported_for_huge_files():
-    from unified.download_transport import HTTP_MAX_FILE_BYTES
+    from unified.models.download_transport import HTTP_MAX_FILE_BYTES
 
     caps = transport_capabilities(largest_file_bytes=HTTP_MAX_FILE_BYTES + 1)
     assert caps["http"]["available"] is False

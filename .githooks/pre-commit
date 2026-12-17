@@ -6,6 +6,9 @@
 #  - no file over 20 MB
 #  - README must mention the current VERSION (when VERSION exists)
 #  - README installation section must exist
+#
+# Batched on purpose: one grep for names and one `git cat-file --batch-check`
+# for sizes keeps the hook fast on Windows, where every subprocess costs.
 set -u
 
 fail() { echo "pre-commit: $*" >&2; exit 1; }
@@ -13,32 +16,27 @@ fail() { echo "pre-commit: $*" >&2; exit 1; }
 staged=$(git diff --cached --name-only --diff-filter=ACM)
 [ -z "$staged" ] && exit 0
 
-# 1. Forbidden paths / extensions.
+# 1. Forbidden paths / extensions (one grep over the whole list).
 forbidden='(^|/)(models?|outputs?|logs?|dist|target|build|\.gradle|\.cxx|\.venv|node_modules)/|\.(gguf|onnx|onnx\.data|litertlm|safetensors|tflite|pt|ckpt|bin|exe|msi|dmg|AppImage|apk|aab|so|dll|dylib|aar|hprof|log|tmp|orig|rej)$|(^|/)hs_err_pid|(^|/)core$'
-while IFS= read -r f; do
-  case "$f" in
-    */gradle-wrapper.jar|*/gradlew*) continue ;;   # required tooling
-  esac
-  if printf '%s' "$f" | grep -Eq "$forbidden"; then
-    fail "refusing to commit '$f' (models/binaries/logs/outputs are never committed)"
-  fi
-done <<< "$staged"
+bad=$(printf '%s\n' "$staged" | grep -Ev '^.*/gradle-wrapper\.jar$|^.*/gradlew(\.bat)?$' | grep -E "$forbidden" || true)
+if [ -n "$bad" ]; then
+  fail "refusing to commit (models/binaries/logs/outputs are never committed):
+$bad"
+fi
 
 # 2. Size limit (20 MB) - binaries belong in GitHub Releases, not git.
-while IFS= read -r f; do
-  [ -f "$f" ] || continue
-  size=$(wc -c < "$f" | tr -d ' ')
-  if [ "$size" -gt 20971520 ]; then
-    fail "'$f' is $((size/1048576)) MB (limit 20 MB) - upload it to Releases instead"
-  fi
-done <<< "$staged"
+too_big=$(printf '%s\n' "$staged" | sed 's|^|:|' \
+  | git cat-file --batch-check='%(objectsize) %(rest)' 2>/dev/null \
+  | awk '$1 > 20971520 { printf "  %s is %.1f MB (limit 20 MB)\n", $2, $1/1048576 }')
+if [ -n "$too_big" ]; then
+  fail "files too large - upload them to Releases instead:
+$too_big"
+fi
 
 # 3. README freshness: version + installation section.
-if git ls-files --error-unmatch VERSION >/dev/null 2>&1 && [ -f VERSION ]; then
+if [ -f VERSION ]; then
   ver=$(tr -d ' \r\n' < VERSION)
-  if git diff --cached --name-only | grep -qx README.md || echo "$staged" | grep -q .; then
-    grep -q "$ver" README.md || fail "README.md does not mention the current VERSION ($ver) - update it"
-  fi
+  grep -q "$ver" README.md || fail "README.md does not mention the current VERSION ($ver) - update it"
 fi
 grep -qi "## Installation\|# Installation" README.md 2>/dev/null \
   || fail "README.md has no Installation section - add one"

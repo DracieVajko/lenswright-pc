@@ -6,7 +6,7 @@ must hold on every machine.
 """
 from types import SimpleNamespace
 
-from unified import hardware
+from unified.runtime import hardware
 
 
 class _FakeCuda:

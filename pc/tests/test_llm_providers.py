@@ -1,5 +1,5 @@
 """Post-processing prompt selection — operations must not be sent literally."""
-from unified import llm_providers
+from unified.llm import llm_providers
 
 
 def test_operation_selects_its_prompt():

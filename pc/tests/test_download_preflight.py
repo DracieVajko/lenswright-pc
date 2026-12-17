@@ -1,4 +1,4 @@
-from unified import download_transport as dt
+from unified.models import download_transport as dt
 
 
 def test_preflight_refuses_when_no_transport_can_carry_the_file(monkeypatch):
@@ -25,11 +25,11 @@ def test_preflight_refuses_on_insufficient_disk():
 
 def test_start_install_refuses_when_transport_is_unavailable(monkeypatch):
     import pytest
-    from unified import model_catalog
+    from unified.models import model_catalog
 
     monkeypatch.setattr(model_catalog, "free_disk_gb", lambda path=None: 500.0)
     monkeypatch.setattr(
-        "unified.download_transport.preflight_bytes",
+        "unified.models.download_transport.preflight_bytes",
         lambda **_: {"ok": False, "transport": None, "reason": "no transport"},
     )
     with pytest.raises(model_catalog.DownloadTransportError, match="no transport"):
@@ -39,7 +39,7 @@ def test_start_install_refuses_when_transport_is_unavailable(monkeypatch):
 def test_preflight_route_returns_transport(monkeypatch):
     from fastapi.testclient import TestClient
     import unified_server as us
-    from unified import model_catalog
+    from unified.models import model_catalog
 
     monkeypatch.setattr(model_catalog, "free_disk_gb", lambda path=None: 500.0)
     r = TestClient(us.app).post("/v1/models/preflight", json={"id": "DreamShaper_8"})
@@ -52,7 +52,7 @@ def test_preflight_route_returns_transport(monkeypatch):
 def test_install_route_maps_transport_refusal_to_409(monkeypatch):
     from fastapi.testclient import TestClient
     import unified_server as us
-    from unified import model_catalog
+    from unified.models import model_catalog
 
     def refuse(model_id):
         raise model_catalog.DownloadTransportError("no transport")

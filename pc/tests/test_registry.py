@@ -1,7 +1,7 @@
 """Registry defaults and models.json fallback."""
 import json
 
-import unified.registry as reg
+import unified.models.registry as reg
 
 
 def test_build_registry_has_both_families(monkeypatch, tmp_path):

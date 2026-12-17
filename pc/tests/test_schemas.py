@@ -83,13 +83,13 @@ def test_model_manifest_rejects_unknown_task():
 
 
 def test_device_profile_matches_schema():
-    from unified.device_profile import device_profile
+    from unified.runtime.device_profile import device_profile
 
     _validator("device-profile.schema.json").validate(device_profile())
 
 
 def test_device_profile_schema_rejects_unknown_platform():
-    from unified.device_profile import device_profile
+    from unified.runtime.device_profile import device_profile
 
     profile = device_profile()
     profile["platform"] = "amiga"

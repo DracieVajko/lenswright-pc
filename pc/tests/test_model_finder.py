@@ -3,7 +3,7 @@ import logging
 logger = logging.getLogger(__name__)
 import pytest
 
-from unified import model_finder as mf
+from unified.models import model_finder as mf
 
 
 def test_catalog_ids_include_audio_ocr_and_restoration():

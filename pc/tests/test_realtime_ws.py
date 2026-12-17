@@ -1,7 +1,7 @@
 """OpenAI transcription WebSocket: Cindy's event sequence, no model load."""
 import base64
 
-import unified.media_routes as mr
+import unified.media.media_routes as mr
 import unified_server as us
 from fastapi.testclient import TestClient
 

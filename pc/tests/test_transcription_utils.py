@@ -1,7 +1,7 @@
 """Pure formatting/chunking helpers in transcription_utils."""
 import json
 
-import unified.transcription_utils as tu
+import unified.audio.transcription_utils as tu
 
 
 def test_timestamp_formats():

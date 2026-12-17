@@ -2,7 +2,7 @@
 import asyncio
 import dataclasses
 
-import unified.media_routes as mr
+import unified.media.media_routes as mr
 
 
 def test_transcribe_alias_forwards_only_known_fields(monkeypatch):

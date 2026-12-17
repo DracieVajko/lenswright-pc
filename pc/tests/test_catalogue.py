@@ -2,7 +2,7 @@
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import catalogue
+from unified.models import catalogue
 
 
 def test_catalogue_has_both_platform_snapshots():

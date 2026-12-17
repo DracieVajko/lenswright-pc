@@ -2,11 +2,11 @@
 import asyncio
 from pathlib import Path
 
-from unified.media_routes import transcribe_with_vad
+from unified.media.media_routes import transcribe_with_vad
 
 
 def test_vad_without_model_returns_empty_for_fallback(monkeypatch):
-    monkeypatch.setattr("unified.silero_vad.is_installed", lambda: False)
+    monkeypatch.setattr("unified.audio.silero_vad.is_installed", lambda: False)
     text, lang = asyncio.run(
         transcribe_with_vad(Path("missing.wav"), "small", "sk"))
     assert text == ""
@@ -14,7 +14,7 @@ def test_vad_without_model_returns_empty_for_fallback(monkeypatch):
 
 
 def test_vad_without_language_reports_unknown(monkeypatch):
-    monkeypatch.setattr("unified.silero_vad.is_installed", lambda: False)
+    monkeypatch.setattr("unified.audio.silero_vad.is_installed", lambda: False)
     text, lang = asyncio.run(
         transcribe_with_vad(Path("missing.wav"), "small", None))
     assert text == ""
@@ -29,10 +29,10 @@ def test_vad_uses_segment_transcriber(monkeypatch):
         text, lang = fn("segment.wav", language)
         return text, lang, [(0.0, 1.0)]
 
-    monkeypatch.setattr("unified.silero_vad.is_installed", lambda: True)
-    monkeypatch.setattr("unified.silero_vad.transcribe_with_vad", fake_transcribe_with_vad)
+    monkeypatch.setattr("unified.audio.silero_vad.is_installed", lambda: True)
+    monkeypatch.setattr("unified.audio.silero_vad.transcribe_with_vad", fake_transcribe_with_vad)
     monkeypatch.setattr(
-        "unified.media_routes._transcribe_with_whisper",
+        "unified.media.media_routes._transcribe_with_whisper",
         lambda path, wanted, lang, rid="", translate=False: ("hello", lang or "en", []),
     )
     text, lang = asyncio.run(

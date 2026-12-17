@@ -8,9 +8,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from unified import nemotron_asr
-from unified.audio_splitter import get_audio_duration
-from unified.ffmpeg_tools import extract_audio
-from unified.transcription_utils import (
+from unified.audio.audio_splitter import get_audio_duration
+from unified.media.ffmpeg_tools import extract_audio
+from unified.audio.transcription_utils import (
     format_transcription,
     split_text_into_chunks,
     validate_video_file,
@@ -113,7 +113,7 @@ def test_external_llm_postprocess(text: str):
     print("KROK 6: External LLM post-processing (sumarizacia stretnutia)")
     print("=" * 70)
     try:
-        from unified.llm_providers import process_with_external_llm
+        from unified.llm.llm_providers import process_with_external_llm
         result = process_with_external_llm(text, operation="meeting_notes")
         print(f"Vysledok (prvych 1000 znakov): {result[:1000]}")
         results["external-llm-summary"] = result

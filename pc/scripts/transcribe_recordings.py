@@ -10,7 +10,7 @@ CUDA float16 with CPU int8 fallback) and writes, next to each recording:
                        into timestamped chunks small enough for one AI context
 
 A transcript that fails the deterministic quality gate in
-unified.transcription_utils is transcribed again with stronger decoding
+unified.audio.transcription_utils is transcribed again with stronger decoding
 settings, cheapest first. Every rejected attempt is kept as <name>.roughN.* so
 nothing is lost, and the best attempt becomes the real transcript.
 
@@ -39,8 +39,8 @@ OUT_DIR = ROOT
 # `unified` lives in pc/, one level above this script.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from unified.meeting_digest import render_digest  # noqa: E402
-from unified.transcription_utils import assess_transcript_quality  # noqa: E402
+from unified.llm.meeting_digest import render_digest  # noqa: E402
+from unified.audio.transcription_utils import assess_transcript_quality  # noqa: E402
 
 # Decoding attempts, cheapest first: (label, beam, vad, extra gain in dB).
 # The base attempt uses whatever LENSWRIGHT_ASR_BEAM / LENSWRIGHT_ASR_VAD say.

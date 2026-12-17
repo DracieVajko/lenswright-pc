@@ -1,7 +1,7 @@
 """Lazy loading: ResidentModelGate idle unload + engine switching."""
 import time
 
-from unified.resident_model import ResidentModelGate
+from unified.models.resident_model import ResidentModelGate
 
 
 def test_touch_updates_last_used():

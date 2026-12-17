@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from unified import secrets
+from unified.http import secrets
 
 
 @pytest.fixture()

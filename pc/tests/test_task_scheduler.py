@@ -3,13 +3,13 @@
 import pytest
 
 import unified_server as us
-from unified import media_routes as mr
-from unified.task_scheduler import TaskScheduler
+from unified.media import media_routes as mr
+from unified.runtime.task_scheduler import TaskScheduler
 
 
 def _scheduler(tmp_path, monkeypatch, transcribe_fn):
     monkeypatch.setattr(
-        "unified.task_scheduler.TASKS_FILE", tmp_path / "tasks.json")
+        "unified.runtime.task_scheduler.TASKS_FILE", tmp_path / "tasks.json")
     return TaskScheduler(output_dir=tmp_path / "out", transcribe_fn=transcribe_fn)
 
 
@@ -111,7 +111,7 @@ def test_lifespan_publishes_the_task_scheduler(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("UNIFIED_NO_ENGINE", "1")
-    monkeypatch.setattr("unified.task_scheduler.TASKS_FILE", tmp_path / "tasks.json")
+    monkeypatch.setattr("unified.runtime.task_scheduler.TASKS_FILE", tmp_path / "tasks.json")
     monkeypatch.setattr(us, "_task_scheduler", None, raising=False)
     with TestClient(us.app) as client:
         r = client.get("/v1/tasks")

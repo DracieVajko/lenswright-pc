@@ -2,7 +2,7 @@
 from fastapi.testclient import TestClient
 
 import unified_server as us
-from unified import studios
+from unified.models import studios
 
 
 def _profile(ram=64.0, vram=24.0, disk=500.0):

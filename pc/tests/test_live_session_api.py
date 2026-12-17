@@ -4,7 +4,7 @@ import unified_server as us
 
 def test_live_api_open_append_close(tmp_path, monkeypatch):
     monkeypatch.setattr(us, "OUTPUT_DIR", tmp_path)
-    import unified.media_routes as mr
+    import unified.media.media_routes as mr
     mr._LIVE_STORE = None
     client = TestClient(us.app)
     s = client.post("/v1/live/sessions", json={"language": "sk"}).json()

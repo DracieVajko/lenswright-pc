@@ -3,7 +3,7 @@ import itertools
 
 import numpy as np
 from PIL import Image
-from unified import zimage
+from unified.media import zimage
 
 
 def test_positions_cover_edges():

@@ -2,7 +2,7 @@
 from pathlib import Path
 
 import pytest
-from unified.ffmpeg_pre import (
+from unified.media.ffmpeg_pre import (
     EmptyFile,
     UnsupportedFormat,
     normalize_audio_to_wav16k,

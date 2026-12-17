@@ -1,5 +1,5 @@
-"""Deterministic digest helpers in unified.meeting_digest."""
-import unified.meeting_digest as md
+"""Deterministic digest helpers in unified.llm.meeting_digest."""
+import unified.llm.meeting_digest as md
 
 SEGMENTS = [
     {"start": 0.0, "end": 10.0, "text": "hello there"},
