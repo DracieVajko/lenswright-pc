@@ -13,7 +13,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use lazy_loader::{LazyModelConfig, LazyModelManager};
-use tokio::sync::RwLock;
 
 /// Configuration for the native application.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -108,6 +107,9 @@ impl NativeConfig {
 }
 
 /// Application state with lazy model loading.
+// The fields are held to keep the server, its socket and the shutdown channel
+// alive for the whole process lifetime; they are deliberately not read.
+#[allow(dead_code)]
 pub struct AppState {
     /// Server state.
     server_state: lw_server::AppState,
@@ -240,7 +242,8 @@ async fn start_embedded_server(
     // Spawn server task
     let listen_lan = bind == "0.0.0.0";
     tokio::spawn(async move {
-        let server_future = lw_server::serve_listener(state, listener, listen_lan, "server");
+        let server_future =
+            lw_server::serve_listener(state, listener, listen_lan, "server".to_string());
         tokio::select! {
             result = server_future => {
                 if let Err(e) = result {

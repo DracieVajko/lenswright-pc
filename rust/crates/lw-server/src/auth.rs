@@ -7,7 +7,7 @@
 
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -36,21 +36,32 @@ impl AuthConfig {
             .filter(|v| !v.is_empty())
     }
 
-    /// Load token from settings (secrets store).
+    /// Load the server API token from settings (secrets store).
+    ///
+    /// This is a dedicated credential: the LLM provider key is NOT a server
+    /// password and must never authenticate API requests.
     fn token_from_settings(settings: &SecretsStore) -> Option<String> {
         let view = settings.public_view();
-        view["llm"]["api_key"]
+        view["api_token"]
             .as_str()
             .filter(|s| !s.is_empty() && !s.starts_with("****"))
             .map(|s| s.to_string())
     }
 
     pub fn new(settings: Arc<SecretsStore>, enforce: bool) -> Self {
-        Self {
+        let configured = Self {
             env_token: Self::token_from_env(),
             settings,
             enforce,
+        };
+        if enforce && configured.effective_token().is_none() {
+            tracing::warn!(
+                "server listens on the local network but no API token is set: \
+                 set LENSWRIGHT_API_TOKEN or the api_token secret to require \
+                 Authorization on /v1/*"
+            );
         }
+        configured
     }
 
     /// Get the effective token (env takes priority over settings).
@@ -78,6 +89,19 @@ impl AuthConfig {
     }
 }
 
+/// Compare two byte strings without early exit, so response timing does not
+/// leak how many leading token characters matched.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 pub async fn auth_middleware(State(auth): State<AuthConfig>, req: Request, next: Next) -> Response {
     let path = req.uri().path();
     if !auth.required_for(path) {
@@ -99,7 +123,7 @@ pub async fn auth_middleware(State(auth): State<AuthConfig>, req: Request, next:
         .or_else(|| auth_header.strip_prefix("bearer "))
         .unwrap_or("");
 
-    if provided != expected {
+    if !constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({
@@ -149,6 +173,15 @@ mod tests {
         assert!(!cfg.required_for("/healthz"));
         assert!(!cfg.required_for("/"));
         assert!(!cfg.required_for("/webui"));
+    }
+
+    #[test]
+    fn constant_time_eq_matches_normal_equality() {
+        assert!(constant_time_eq(b"secret", b"secret"));
+        assert!(!constant_time_eq(b"secret", b"secreT"));
+        assert!(!constant_time_eq(b"secret", b"secre"));
+        assert!(!constant_time_eq(b"", b"x"));
+        assert!(constant_time_eq(b"", b""));
     }
 
     #[tokio::test]

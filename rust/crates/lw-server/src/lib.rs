@@ -4,6 +4,7 @@
 //! inference here.
 
 pub mod audio;
+pub mod auth;
 pub mod autostart;
 pub mod batch;
 pub mod catalogue;
@@ -23,7 +24,6 @@ pub mod outputs;
 pub mod realtime;
 pub mod registry;
 pub mod runtime_packages;
-pub mod auth;
 pub mod settings;
 pub mod svg;
 pub mod tasks;
@@ -48,24 +48,29 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::auth::AuthConfig;
+use axum::http::Request;
 use jobs::JobRegistry;
 use lazy_loader::LazyModelManager;
 use outputs::OutputStore;
 use settings::SecretsStore;
-use std::sync::Arc;
-use axum::http::Request;
 
 /// Security headers middleware.
 async fn security_headers(req: Request<axum::body::Body>, next: Next) -> Response {
     let mut res = next.run(req).await;
     let headers = res.headers_mut();
-    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
     );
-    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
     res
 }
 
@@ -185,6 +190,7 @@ where
 }
 
 pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
+    tracing::info!("device role: {device_role}");
     let auth = AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), listen_lan);
     Router::new()
         .route("/", get(webui))
@@ -321,9 +327,7 @@ pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
             auth.clone(),
             auth::auth_middleware,
         ))
-        .layer(axum::middleware::from_fn(
-            security_headers,
-        ))
+        .layer(axum::middleware::from_fn(security_headers))
         .with_state(state)
 }
 
@@ -431,20 +435,64 @@ async fn open_output_file(
 /// or a folder in the file manager. Never reveals the parent folder for a file.
 fn open_target(path: &Path, folder: bool) -> Result<(), String> {
     #[cfg(target_os = "windows")]
-    let status = if folder {
-        std::process::Command::new("explorer.exe").arg(path).spawn()
-    } else {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &path.display().to_string()])
-            .spawn()
-    };
+    {
+        if folder {
+            return std::process::Command::new("explorer.exe")
+                .arg(path)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("no file opener: {e}"));
+        }
+        // ShellExecuteW instead of `cmd /C start`: no shell re-parsing, so a
+        // file name containing &, | or quotes cannot inject a command.
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut core::ffi::c_void,
+                operation: *const u16,
+                file: *const u16,
+                parameters: *const u16,
+                directory: *const u16,
+                show: i32,
+            ) -> isize;
+        }
+        fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+            use std::os::windows::ffi::OsStrExt;
+            s.encode_wide().chain(std::iter::once(0)).collect()
+        }
+        let file = wide(path.as_os_str());
+        let code = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1, // SW_SHOWNORMAL
+            )
+        };
+        // ShellExecuteW returns a fake HINSTANCE; > 32 means success.
+        if code > 32 {
+            Ok(())
+        } else {
+            Err(format!("ShellExecuteW failed with code {code}"))
+        }
+    }
     #[cfg(target_os = "macos")]
-    let status = std::process::Command::new("open").arg(path).spawn();
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("no file opener: {e}"))
+    }
     #[cfg(all(unix, not(target_os = "macos")))]
-    let status = std::process::Command::new("xdg-open").arg(path).spawn();
-    match status {
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!("no file opener: {e}")),
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("no file opener: {e}"))
     }
 }
 

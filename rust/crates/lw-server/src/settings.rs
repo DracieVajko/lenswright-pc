@@ -94,11 +94,18 @@ impl SecretsStore {
         if !llm.contains_key("model") {
             llm.insert("model".into(), Value::String(String::new()));
         }
+        let api_token = stored
+            .get("api_token")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         json!({
             "hf_token": mask(&hf),
+            "api_token": mask(&api_token),
             "llm": Value::Object(llm),
             "_configured": {
                 "hf_token": !hf.trim().is_empty(),
+                "api_token": !api_token.trim().is_empty(),
                 "llm_api_key": !api.trim().is_empty(),
             },
         })
@@ -116,6 +123,12 @@ impl SecretsStore {
             let value = clean(hf);
             if !value.starts_with("****") {
                 stored.insert("hf_token".into(), Value::String(value));
+            }
+        }
+        if let Some(token) = incoming.get("api_token").and_then(Value::as_str) {
+            let value = clean(token);
+            if !value.starts_with("****") {
+                stored.insert("api_token".into(), Value::String(value));
             }
         }
         if let Some(llm) = incoming.get("llm").and_then(Value::as_object) {
@@ -189,6 +202,11 @@ mod tests {
         assert_eq!(view["llm"]["api_key"], "****9999");
         assert_eq!(view["llm"]["model"], "gpt-x");
         assert_eq!(view["_configured"]["hf_token"], true);
+        // The server API token is a dedicated secret, not the LLM key.
+        let view = store.save(&json!({"api_token": "srv-token-7777"})).unwrap();
+        assert_eq!(view["api_token"], "****7777");
+        assert_eq!(view["_configured"]["api_token"], true);
+        assert_eq!(view["_configured"]["llm_api_key"], true);
         // Empty string clears a secret.
         let view = store.save(&json!({"hf_token": ""})).unwrap();
         assert_eq!(view["hf_token"], "");

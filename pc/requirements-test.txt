@@ -1,5 +1,6 @@
 # Test-only dependencies for the PC test suite.
 # These are NOT needed for the production runtime.
 jsonschema==4.25.1
-pytest==8.4.1
+# 9.x: 8.4.1 is affected by GHSA-6w46-j5rx-g56g (tmpdir handling).
+pytest==9.2.0
 pyyaml==6.0.3
