@@ -15,6 +15,7 @@ pub fn start(
     data_dir: PathBuf,
     port: u16,
     listen_lan: bool,
+    device_role: String,
 ) -> anyhow::Result<(SocketAddr, tokio::runtime::Runtime)> {
     // AppState::new() reads LW_DATA_DIR to place outputs/jobs/tasks, so set it
     // before constructing the state.
@@ -54,7 +55,7 @@ pub fn start(
         };
         let addr = listener.local_addr()?;
         tokio::spawn(async move {
-            if let Err(e) = lw_server::serve_listener(state, listener, listen_lan).await {
+            if let Err(e) = lw_server::serve_listener(state, listener, listen_lan, device_role).await {
                 tracing::error!("embedded server stopped: {e}");
             }
         });

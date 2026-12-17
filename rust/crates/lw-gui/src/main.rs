@@ -12,6 +12,7 @@ mod screens;
 mod server;
 mod shell;
 mod theme;
+mod desktop;
 
 use std::path::PathBuf;
 
@@ -66,7 +67,7 @@ fn main() -> anyhow::Result<()> {
     let start_minimized = args.minimized || native.start_minimized;
     let port = args.port.unwrap_or(native.port);
 
-    let (addr, rt) = server::start(models, data_dir.clone(), port, native.listen_lan)?;
+    let (addr, rt) = server::start(models, data_dir.clone(), port, native.listen_lan, native.device_role.clone())?;
     let base = format!("http://{addr}");
     eprintln!("Lenswright native: server on {base}");
 
@@ -76,10 +77,27 @@ fn main() -> anyhow::Result<()> {
         }
     }
 
+    // Load window icon from embedded RGBA bytes (256x256)
+    let icon_bytes = include_bytes!("../../../../assets/icon/lenswright.256.rgba");
+    let icon = egui::IconData {
+        rgba: icon_bytes.to_vec(),
+        width: 256,
+        height: 256,
+    };
+
+    // Ensure Start Menu shortcut exists (Windows)
+    #[cfg(target_os = "windows")]
+    {
+        if let Err(e) = desktop::ensure_start_menu_shortcut() {
+            tracing::warn!("Failed to create Start Menu shortcut: {}", e);
+        }
+    }
+
     let viewport = egui::ViewportBuilder::default()
         .with_inner_size([1180.0, 820.0])
         .with_min_inner_size([860.0, 560.0])
         .with_title("Lenswright")
+        .with_icon(icon)
         // Minimized start: stay invisible until the shell minimizes us, so
         // the window never flashes open first.
         .with_visible(!start_minimized);

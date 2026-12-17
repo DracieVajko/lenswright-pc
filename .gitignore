@@ -49,3 +49,4 @@ tasks.json
 
 # Local agent tooling state
 .claude/
+dist/
