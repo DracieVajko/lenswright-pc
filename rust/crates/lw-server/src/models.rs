@@ -89,6 +89,60 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+/// Reject model download URLs that point at this machine or the local
+/// network: the server fetches the URL itself, so loopback / private /
+/// link-local targets would turn `/v1/models/add` into an SSRF (internal
+/// services, cloud metadata at 169.254.169.254, the server's own API).
+///
+/// Hostnames are checked as literals; a public name that resolves to a
+/// private address (DNS rebinding) is out of scope here and noted in the
+/// security report.
+pub fn validate_download_url(url: &str) -> Result<(), String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .ok_or("url must be http(s)")?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // Drop userinfo (user@host) so "localhost@evil" cannot slip through.
+    let host_port = authority.rsplit('@').next().unwrap_or(authority);
+    let host = if let Some(stripped) = host_port.strip_prefix('[') {
+        // IPv6 literal: [::1]:8101
+        stripped.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return Err("url has no host".into());
+    }
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+    {
+        return Err(format!("refusing to download from a local host: {host}"));
+    }
+    let blocked_ip: Option<std::net::IpAddr> = host.parse().ok().filter(|ip| match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    });
+    if blocked_ip.is_some() {
+        return Err(format!("refusing to download from a local address: {host}"));
+    }
+    Ok(())
+}
+
 impl ModelManager {
     pub fn new(root: impl Into<PathBuf>, registry: impl Into<PathBuf>) -> Self {
         Self {
@@ -176,9 +230,7 @@ impl ModelManager {
         if id.is_empty() {
             return Err("invalid model name".into());
         }
-        if !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err("url must be http(s)".into());
-        }
+        validate_download_url(url)?;
         let mut items = self.load();
         if items.iter().any(|i| i["id"].as_str() == Some(&id)) {
             return Err(format!("model '{id}' already exists"));
@@ -604,11 +656,7 @@ impl ModelManager {
                     state: "downloading".into(),
                     bytes_done: done,
                     bytes_total: total,
-                    percent: if total > 0 {
-                        (done * 100 / total) as u32
-                    } else {
-                        0
-                    },
+                    percent: done.saturating_mul(100).checked_div(total).unwrap_or(0) as u32,
                     error: String::new(),
                 },
             );
@@ -673,7 +721,7 @@ async fn content_length(url: &str) -> Option<u64> {
                 None
             }
         })
-        .last()
+        .next_back()
 }
 
 fn unix_now() -> u64 {
@@ -865,6 +913,33 @@ mod tests {
         assert_eq!(m.verify("v")["ok"], false);
         assert_eq!(m.verify("missing")["ok"], false);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn download_url_rejects_local_targets() {
+        for bad in [
+            "http://127.0.0.1:8101/v1/settings",
+            "http://10.0.0.5/model.gguf",
+            "http://192.168.1.10/x.gguf",
+            "http://172.20.0.1/x.gguf",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://localhost:9000/x",
+            "http://LOCALHOST./x",
+            "http://[::1]:8101/x",
+            "http://0.0.0.0/x",
+            "http://evil@localhost/x",
+            "ftp://example.com/x.gguf",
+            "file:///C:/Windows/win.ini",
+        ] {
+            assert!(validate_download_url(bad).is_err(), "should reject {bad}");
+        }
+        for good in [
+            "https://huggingface.co/org/model/resolve/main/model.gguf",
+            "http://example.com/x.gguf",
+            "https://1.1.1.1/x.gguf",
+        ] {
+            assert!(validate_download_url(good).is_ok(), "should accept {good}");
+        }
     }
 
     #[test]
