@@ -28,6 +28,14 @@ from unified.ram import free_ram_gb as _free_ram_gb
 from unified.error_log import suppressed
 
 logger = logging.getLogger(__name__)
+
+
+class OCRError(RuntimeError):
+    """OCR inference failed (model crash, bad image, generation error).
+
+    An empty string from transcribe()/transcribe_pil() now means a
+    successfully processed page with no text; failures raise this instead.
+    """
 _HERE = Path(__file__).resolve().parent.parent  # pc/
 
 try:
@@ -316,11 +324,12 @@ class OCREngine:
         try:
             from PIL import Image
 
-            return self.transcribe_pil(
-                Image.open(image_path).convert("RGB"), language, task)
+            image = Image.open(image_path).convert("RGB")
         except Exception as e:
+            self.last_error = f"cannot open image: {e}"
             logger.error("OCR image open failed (%s): %s", self.model_id, e)
-            return ""
+            raise OCRError(f"cannot open image: {e}") from e
+        return self.transcribe_pil(image, language, task)
 
     def generate_pil(self, image, prompt: str,
                      max_new_tokens: int | None = None) -> str:
@@ -408,12 +417,19 @@ class OCREngine:
 
     def transcribe_pil(self, image, language: str = "auto",
                        task: str = "ocr") -> str:
+        """Run OCR on a PIL image.
+
+        Returns the decoded text ("" for a page with no text). Raises
+        OCRError when inference itself fails, so callers can tell a blank
+        page from a crashed model.
+        """
         try:
             prompt = self._prompt(task, language)
             return self.generate_pil(image, prompt)
         except Exception as e:
+            self.last_error = str(e)
             logger.error("OCR transcription failed (%s): %s", self.model_id, e)
-            return ""
+            raise OCRError(f"{self.model_id} failed: {e}") from e
 
 
 _engines: dict[str, OCREngine] = {}

@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from unified.error_log import suppressed
+from unified.image_decode import decode_image_b64
 
 logger = logging.getLogger(__name__)
 
@@ -214,14 +215,7 @@ def refine_b64(image_b64: str, prompt: str = "", strength: float = DEFAULT_STREN
         raise FileNotFoundError(
             f"Z-Image Turbo not installed in {get_model_dir()}; run "
             "`python download_models.py --preset zimage`")
-    try:
-        raw = base64.b64decode(image_b64)
-    except Exception as e:
-        raise ValueError(f"bad base64 image: {e}")
-    try:
-        img = Image.open(io.BytesIO(raw)).convert("RGB")
-    except Exception as e:
-        raise ValueError(f"bad image bytes: {e}")
+    img = decode_image_b64(image_b64)
 
     prompt = (prompt or "").strip() or DEFAULT_PROMPT
     strength = min(max(float(strength), 0.05), 0.9)

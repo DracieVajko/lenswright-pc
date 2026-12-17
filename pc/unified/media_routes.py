@@ -236,7 +236,7 @@ async def video_upscale(
                         proc = await _run_process(cmd, capture_output=True, text=True,
                                                   timeout=600)
                         if proc.returncode == 0 and vendor_out.exists() and vendor_out.stat().st_size > 1000:
-                            meta = _store_output("video", ".mp4", vendor_out.read_bytes(), rid)
+                            meta = _store_output("video", ".mp4", await asyncio.to_thread(vendor_out.read_bytes), rid)
                             logger.info("video %s: vendor upscale (%s) succeeded", rid, best)
                             shutil.rmtree(tmpdir, ignore_errors=True)
                             return {
@@ -294,7 +294,7 @@ async def video_upscale(
         _context().release_sd()
         engine = ""
         for idx, fp in enumerate(frames, 1):
-            b64 = base64.b64encode(fp.read_bytes()).decode()
+            b64 = base64.b64encode(await asyncio.to_thread(fp.read_bytes)).decode()
             out = await asyncio.to_thread(
                 upscale_image_b64, b64, scale, model, prompt, strength, 0)
             fp.write_bytes(base64.b64decode(out["image"]))
@@ -315,7 +315,7 @@ async def video_upscale(
             capture_output=True, text=True)
         if mux.returncode != 0:
             raise RuntimeError((mux.stderr or "remux failed")[:300])
-        meta = _store_output("video", ".mp4", out_path.read_bytes(), rid)
+        meta = _store_output("video", ".mp4", await asyncio.to_thread(out_path.read_bytes), rid)
         return {
             "request_id": rid,
             "frames": len(frames),
@@ -492,7 +492,7 @@ async def restore(req: RestoreRequest):
         # SD fallback: SDXL photorealistic (Juggernaut) preserves faces better
         # than SD 1.5. Override with LENSWRIGHT_RESTORE_MODEL.
         restore_model = (os.environ.get("LENSWRIGHT_RESTORE_MODEL") or "JuggernautXL_v9").strip()
-        reg = diffusion_engine.registry()
+        reg = await asyncio.to_thread(diffusion_engine.registry)
         if restore_model not in reg or reg[restore_model].get("missing"):
             restore_model = "DreamShaper_8"
         if restore_model not in reg or reg[restore_model].get("missing"):
@@ -504,7 +504,7 @@ async def restore(req: RestoreRequest):
                 "hint": "Run: python download_models.py z-image-turbo-fp8 "
                         "or --preset sd15",
             })
-        diffusion_engine.load(restore_model, 768*768)
+        await asyncio.to_thread(diffusion_engine.load, restore_model, 768*768)
         raw = base64.b64decode(req.image)
         edit_size = "768x768" if restore_model != "DreamShaper_8" else "512x512"
         # A low strength keeps the subject/composition; 0.5 redrew the scene.
@@ -1351,7 +1351,8 @@ async def _transcribe_with_splitting(audio_path: Path, wanted: str, language,
 
     try:
         import faster_whisper  # noqa: F401
-        return _transcribe_single(audio_path, language)
+        # Whisper inference is CPU/GPU-bound and serial: never on the loop.
+        return await asyncio.to_thread(_transcribe_single, audio_path, language)
     except ImportError:
         logger.debug("faster-whisper not installed; using the next transcription path")
 
@@ -1362,7 +1363,7 @@ async def _transcribe_with_splitting(audio_path: Path, wanted: str, language,
         return text, lang, []
     except Exception as e:
         logger.warning(f"Audio splitting failed, falling back to single transcribe: {e}")
-        return _transcribe_single(audio_path, language)
+        return await asyncio.to_thread(_transcribe_single, audio_path, language)
 
 
 async def _transcribe_with_vad(audio_path: Path, wanted: str, language,
@@ -2157,7 +2158,7 @@ async def ocr_endpoint(
     if file is None:
         return JSONResponse(status_code=400, content={"error": "missing file"})
 
-    from unified.ocr_engine import acquire_ocr_engine
+    from unified.ocr_engine import OCRError, acquire_ocr_engine
 
     engine = acquire_ocr_engine(model)
     if task == "describe" and not engine.supports_describe:
@@ -2197,6 +2198,14 @@ async def ocr_endpoint(
             logger.warning("OCR returned no text (model=%s, task=%s)", engine.model_id, task)
         return {"text": text, "ok": bool(clean), "model": engine.model_id,
                 "language": language, "task": task}
+    except OCRError as e:
+        # Inference failed: an error, not a blank page (which is ok=false, 200).
+        logger.error("OCR inference failed: %s", e)
+        return JSONResponse(status_code=502, content={
+            "error": "OCR inference failed",
+            "model": engine.model_id,
+            "detail": str(e)[:300],
+            "ok": False})
     except Exception as e:
         logger.error(f"OCR endpoint failed: {e}")
         return JSONResponse(status_code=500, content={"error": str(e)[:200]})
@@ -2314,7 +2323,7 @@ class SpeechRequest(BaseModel):
     400: {"description": "Bad request (missing input)"},
     422: {"description": "Validation error"},
 })
-async def audio_speech(req: SpeechRequest):
+def audio_speech(req: SpeechRequest):
     if not (req.input or "").strip():
         return JSONResponse(status_code=400, content={"error": "missing input"})
     model = (req.model or "supertonic-3").strip().lower()
@@ -2448,7 +2457,7 @@ async def convert_video_endpoint(
             trim_start=ts, trim_end=te
         )
 
-        out_data = Path(out_path).read_bytes()
+        out_data = await asyncio.to_thread(Path(out_path).read_bytes)
         out_b64 = base64.b64encode(out_data).decode()
         _ext = Path(out_path).suffix.lower() or ".bin"
         _kind = ("image" if _ext in (".jpg", ".jpeg", ".png", ".webp", ".avif") else
@@ -2513,7 +2522,7 @@ async def convert_audio_endpoint(
             trim_start=ts, trim_end=te
         )
 
-        out_data = Path(out_path).read_bytes()
+        out_data = await asyncio.to_thread(Path(out_path).read_bytes)
         out_b64 = base64.b64encode(out_data).decode()
         _ext = Path(out_path).suffix.lower() or ".bin"
         _kind = ("image" if _ext in (".jpg", ".jpeg", ".png", ".webp", ".avif") else
@@ -2566,7 +2575,7 @@ async def convert_image_endpoint(
             tmp = t.name
             t.write(content)
         out_path, info = await asyncio.to_thread(convert_image, Path(tmp), preset=preset)
-        _raw = Path(out_path).read_bytes()
+        _raw = await asyncio.to_thread(Path(out_path).read_bytes)
         out_b64 = base64.b64encode(_raw).decode()
         _ext = Path(out_path).suffix.lower() or ".jpg"
         out_meta = _store_output("image", _ext, _raw, rid)
@@ -2627,7 +2636,7 @@ async def _run_media_transform(file: UploadFile, rid: str, default_name: str,
             t.write(content)
 
         out_path, info = await asyncio.to_thread(transform, Path(tmp))
-        out_data = Path(out_path).read_bytes()
+        out_data = await asyncio.to_thread(Path(out_path).read_bytes)
         out_b64 = base64.b64encode(out_data).decode()
         ext = Path(out_path).suffix.lower() or ".bin"
         out_meta = _store_output(_media_output_kind(ext), ext, out_data, rid)
@@ -2783,7 +2792,7 @@ async def ffmpeg_run_endpoint(
             err = (proc.stderr or b"").decode(errors="replace")[-500:]
             return JSONResponse(status_code=500, content={"error": "ffmpeg failed", "detail": err})
 
-        out_data = Path(out_path).read_bytes()
+        out_data = await asyncio.to_thread(Path(out_path).read_bytes)
         out_b64 = base64.b64encode(out_data).decode()
         _ext = Path(out_path).suffix.lower() or ".bin"
         _kind = ("image" if _ext in (".jpg", ".jpeg", ".png", ".webp", ".avif") else
@@ -2815,7 +2824,7 @@ class CleanupRequest(BaseModel):
 
 
 @router.post("/v1/cleanup")
-async def cleanup_endpoint(req: CleanupRequest | None = None):
+def cleanup_endpoint(req: CleanupRequest | None = None):
     """Delete produced outputs (or only report what a delete would remove).
 
     The WebUI's "Preview cleanup" sends {"dry_run": true}; it must never
