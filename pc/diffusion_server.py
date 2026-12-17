@@ -2205,38 +2205,38 @@ def _inpaint_locked(req: InpaintRequest):
         except Exception as e:
             logger.warning(f"Could not upcast VAE: {e}")
 
-    try:
+    def _call_with_inpaint_args():
         if alt_type == 'inpaint' and alt_pipe:
             # Use dedicated inpaint pipeline. guidance_scale 7.5 is the
             # SDXL default — the previous 3.5 was producing muted / grey
             # results, especially on style-transfer prompts with large
             # masks.
             logger.info("Using dedicated inpaint pipeline")
-            result = alt_pipe(
-                prompt=req.prompt,
-                image=work_init,
-                mask_image=work_mask,
-                width=work_w,
-                height=work_h,
-                num_inference_steps=steps,
-                strength=strength,
-                guidance_scale=7.5,
-            )
-        elif alt_type == 'img2img' and alt_pipe:
-            raise TypeError("Skip to img2img fallback")
+            pipe = alt_pipe
         else:
-            # Try the main pipeline with inpaint args
-            result = _pipe(
-                prompt=req.prompt,
-                image=work_init,
-                mask_image=work_mask,
-                width=work_w,
-                height=work_h,
-                num_inference_steps=steps,
-                strength=strength,
-                guidance_scale=7.5,
-            )
-    except TypeError:
+            pipe = _pipe  # the main pipeline, tried with inpaint args
+        return pipe(
+            prompt=req.prompt,
+            image=work_init,
+            mask_image=work_mask,
+            width=work_w,
+            height=work_h,
+            num_inference_steps=steps,
+            strength=strength,
+            guidance_scale=7.5,
+        )
+
+    result = None
+    # An img2img-only pipeline skips the native-inpaint attempt explicitly.
+    # Only the pipeline call itself is guarded: a TypeError raised by our own
+    # code must propagate instead of silently switching to the fallback.
+    if not (alt_type == 'img2img' and alt_pipe):
+        try:
+            result = _call_with_inpaint_args()
+        except TypeError:
+            result = None
+
+    if result is None:
         # Pipeline doesn't support native inpainting — use crop-to-mask + img2img + composite
         # This preserves context by only regenerating the masked region with surrounding padding
         import numpy as np
