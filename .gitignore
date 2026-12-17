@@ -50,3 +50,20 @@ tasks.json
 # Local agent tooling state
 .claude/
 dist/
+
+# ---- Repo hygiene (see AGENTS.md) ----
+# Downloaded executables / installers: the user gets them from Releases.
+*.exe
+*.msi
+*.dmg
+*.AppImage
+# Outputs written by the server while working locally.
+outputs/
+# JVM / native crash dumps and debug leftovers.
+hs_err_pid*
+*.hprof
+*.dump
+core
+*.tmp
+*.orig
+*.rej
