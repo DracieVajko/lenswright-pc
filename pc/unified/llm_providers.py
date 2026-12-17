@@ -94,6 +94,14 @@ def _resolve_instruction(instruction: str, operation: str | None,
     return resolved
 
 
+def get_config() -> dict:
+    """Public view of the LLM configuration (provider, base_url, model, ...).
+
+    Read at call time, so changed settings apply without a restart.
+    """
+    return _get_config()
+
+
 def _get_config() -> dict:
     return {
         "provider": os.environ.get("LENSWRIGHT_LLM_PROVIDER", "none").strip().lower(),
