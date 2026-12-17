@@ -36,13 +36,17 @@ def find_vlm_dir(dirs=None):
 
 
 def release() -> bool:
-    """Drop the shared Qwen3-VL engine so diffusion/OCR can take the VRAM."""
+    """Drop the shared Qwen3-VL engine so diffusion/OCR can take the VRAM.
+
+    Returns True only when an engine was actually released; a failed reset
+    is reported as False instead of being swallowed.
+    """
     try:
         from unified.ocr_engine import reset_ocr_engine
-        reset_ocr_engine(MODEL_ID)
+        return reset_ocr_engine(MODEL_ID)
     except Exception as exc:
         logger.debug("release failed: %s", exc)
-    return True
+        return False
 
 
 def caption_image_b64(image_b64: str, prompt: str = "Describe the image in detail.",
