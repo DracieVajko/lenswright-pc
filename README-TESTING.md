@@ -56,7 +56,10 @@ accessibility. See the Android repository's testing docs.
 ## CI
 
 `.github/workflows/ui-tests.yml`: smoke + a11y on every PR touching the
-WebUI; visual regression on main and nightly.
+WebUI. Visual regression runs locally only: the baselines are rendered on the
+developer machine (Windows), and pixel comparison across a different OS
+(Ubuntu CI) fails on font antialiasing alone. Regenerate them with
+`UPDATE_BASELINES=1 pytest -m ui_visual` when the UI intentionally changes.
 
 ## Device matrix (analytics-driven)
 
