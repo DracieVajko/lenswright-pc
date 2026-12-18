@@ -383,3 +383,23 @@ the runtime vendor but not measured here.
   https://docs.mesa3d.org/drivers/v3d.html
 - Qualcomm QNN:
   https://onnxruntime.ai/docs/execution-providers/QNN-ExecutionProvider.html
+
+## 10. Addendum 2026-12-18: 3D / CAD generation
+
+Text-to-3D is a new capability next to the image engines:
+
+| Piece | What it is | How Lenswright uses it |
+|---|---|---|
+| **text-to-cad** (earthtojake, MIT) | Agent toolkit that writes CAD models as Python (build123d) and shows them in a viewer; ships the `cad` package and skills. https://github.com/earthtojake/text-to-cad | The script-writing model + the build123d execution model that `/v1/3d/generate` follows |
+| **build123d / OCP** (Apache-2.0) | Python CAD kernel (OCCT). Exports GLB, STL, STEP, OBJ. | Runs the generated script in a separate process and exports the mesh |
+| **Forma (Sculta)** | Headless pure-Rust 3D modeller (Sculta-Pipe language, MCP/CLI). https://github.com/wrong-nebula/sculta | Agent-side alternative for fast watertight modelling; not wired into the server |
+| **dust-research-v1-9b** (Sandflow, CC-BY-NC-4.0) | 9B Qwen3.5 VLM fine-tune, safetensors, vLLM/Transformers ready. https://huggingface.co/Sandflow/dust-research-v1-9b | Optional LLM for writing CAD scripts; registered in the PC catalogue (non-commercial licence) |
+
+- The CAD stack is **optional** (`pc/requirements-cad.txt`), exactly like
+  torch: without it `/v1/3d/generate` answers an honest `503` with the install
+  hint instead of failing later.
+- The generated script is untrusted model output: it runs in its own Python
+  process with a timeout, never inside the server process.
+- On this machine the OCCT DLL is blocked by an Application Control policy
+  (`DLL load failed while importing _TKernel`), so the end-to-end export was
+  not run here; the pipeline is tested with a stubbed runner.

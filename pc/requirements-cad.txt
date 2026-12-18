@@ -1,0 +1,6 @@
+# Optional CAD stack for text-to-CAD (/v1/3d/generate).
+# Not needed for the server to run: without it the endpoint answers 503.
+# Heavy native dependencies (OCP/OCCT) - install only on machines that
+# want 3D model generation.
+cad==0.11.30
+build123d==0.15.0

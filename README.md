@@ -167,6 +167,7 @@ OpenAI-shaped, on port `8101`:
 | `POST /v1/audio/transcriptions` | speech to text |
 | `POST /v1/audio/translations` | translate to English |
 | `POST /v1/documents/extract` | text from txt/md/csv/docx/PDF |
+| `POST /v1/3d/generate` | text → 3D model (build123d script, GLB/STL/STEP/OBJ) |
 | `GET /v1/ffmpeg/presets` | media conversion presets |
 | `GET/POST /v1/tasks` | scheduled tasks (interval/daily/hourly/manual) |
 | `GET /v1/jobs` | job history |

@@ -2833,6 +2833,77 @@ class CleanupRequest(BaseModel):
     request_id: str = ""
 
 
+class CadRequest(BaseModel):
+    """Text-to-CAD input (see unified.media.cad_tools)."""
+    prompt: str = ""
+    format: str = "glb"          # glb | stl | step | obj
+    model: str = ""             # LLM override; "" = configured provider
+    timeout: int = 300
+    request_id: str = ""
+
+
+@router.post("/v1/3d/generate")
+async def generate_3d(req: CadRequest):
+    """Write a build123d script with the LLM, run it, return the 3D artifact.
+
+    The CAD runtime is optional: without it the answer is an honest 503.
+    """
+    from unified.media import cad_tools
+
+    if not req.prompt.strip():
+        return JSONResponse(status_code=400, content={"error": "missing prompt"})
+    fmt = (req.format or "glb").strip().lower()
+    if fmt not in cad_tools.FORMATS:
+        return JSONResponse(status_code=400, content={
+            "error": f"unsupported format: {fmt}",
+            "detail": "supported: " + ", ".join(sorted(cad_tools.FORMATS))})
+    missing = cad_tools.runtime_error()
+    if missing:
+        return JSONResponse(status_code=503, content={"error": "will not load", "detail": missing})
+
+    rid = req.request_id or f"req-{uuid.uuid4().hex[:8]}"
+    from unified.llm import llm_providers
+
+    try:
+        reply, provider, used_model = await asyncio.to_thread(
+            llm_providers.chat_completion,
+            cad_tools.build_prompt(req.prompt),
+            model=req.model or None,
+            temperature=0.2,
+            max_tokens=2048,
+        )
+    except Exception as e:
+        return JSONResponse(status_code=503, content={
+            "error": "LLM unavailable", "detail": str(e)[:300]})
+
+    code = cad_tools.extract_code(reply)
+    if code is None:
+        return JSONResponse(status_code=502, content={
+            "error": "the model did not return a CAD script",
+            "reply": (reply or "")[:800]})
+
+    out = Path(tempfile.gettempdir()) / f"lw-cad-{rid}-{uuid.uuid4().hex[:6]}{cad_tools.FORMATS[fmt]}"
+    try:
+        ok, detail = await asyncio.to_thread(cad_tools.run_script, code, out, fmt, req.timeout)
+        if not ok:
+            return JSONResponse(status_code=500, content={
+                "error": "CAD script failed", "detail": detail, "script": code})
+        data = await asyncio.to_thread(out.read_bytes)
+    finally:
+        out.unlink(missing_ok=True)
+
+    meta = _store_output("file", cad_tools.FORMATS[fmt], data, rid, stem=f"cad-{fmt}")
+    return {
+        "request_id": rid,
+        "engine": "build123d",
+        "provider": provider,
+        "model": used_model,
+        "script": code,
+        "artifact": meta,
+        "outputs": [meta] if meta else [],
+    }
+
+
 @router.post("/v1/cleanup")
 def cleanup_endpoint(req: CleanupRequest | None = None):
     """Delete produced outputs (or only report what a delete would remove).

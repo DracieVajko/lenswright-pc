@@ -8,9 +8,9 @@ from unified.models import catalogue
 def test_catalogue_has_both_platform_snapshots():
     pc = catalogue.list_models("pc")
     android = catalogue.list_models("android")
-    # 30 PC snapshot records + 20 overlay records (additions.json, updated 2026-12-06);
+    # 31 PC snapshot records + 20 overlay records (additions.json, updated 2026-12-06);
     # 19 Android snapshot records + Liquid Fusion.
-    assert len(pc) == 51
+    assert len(pc) == 52
     assert len(android) == 20
     assert "liquid-fusion-vl-2b" in {r["model_id"] for r in pc}
     assert "liquid-fusion-vl-2b" in {r["model_id"] for r in android}
@@ -65,7 +65,7 @@ def test_catalogue_api_lists_and_filters():
     response = client.get("/v1/catalogue/models?platform=pc")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["count"] == 51
+    assert payload["count"] == 52
     assert all(row["platform"] == "pc" for row in payload["data"])
 
     one = client.get("/v1/catalogue/models/z-image-turbo?platform=pc")
