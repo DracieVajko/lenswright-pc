@@ -382,9 +382,7 @@ impl App {
                             }
                             if !catalogue_image.is_empty() {
                                 ui.separator();
-                                ui.label(
-                                    RichText::new("Download").size(11.0).color(pal.muted),
-                                );
+                                ui.label(RichText::new("Download").size(11.0).color(pal.muted));
                                 for (id, label) in &catalogue_image {
                                     if ui.selectable_label(false, label).clicked() {
                                         pending_download = Some(id.clone());
