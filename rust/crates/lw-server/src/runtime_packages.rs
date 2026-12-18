@@ -167,11 +167,19 @@ mod tests {
     use std::path::PathBuf;
 
     fn root() -> PathBuf {
+        // A timestamp alone is not unique: parallel tests can land on the
+        // same nanosecond and then delete each other's directory (macOS CI).
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("lw-pkg-{stamp}"));
+        let dir = std::env::temp_dir().join(format!(
+            "lw-pkg-{}-{stamp}-{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
