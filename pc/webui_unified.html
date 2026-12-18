@@ -607,6 +607,16 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
   <button class="go" id="btnToolCustom" onclick="runToolCustom()" style="flex:1;background:var(--accent)">Run custom flags</button>
 </div>
 <div id="toolout">result appears here…</div>
+<hr style="border:none;border-top:1px solid var(--border);margin:var(--space-4) 0">
+<label>3D / CAD — describe a part, the server writes a build123d script</label>
+<textarea id="cadPrompt" rows="2" placeholder="e.g. a 90 x 61 mm Raspberry Pi 5 case base"></textarea>
+<div class="row" style="margin-top:6px">
+  <div><label for="cadFormat">Format</label><select id="cadFormat">
+    <option value="glb" selected>GLB</option><option value="stl">STL</option>
+    <option value="step">STEP</option><option value="obj">OBJ</option></select></div>
+</div>
+<button class="go" id="btnCad" onclick="generateCad()" style="margin-top:8px">Generate 3D model</button>
+<div id="cadout">model appears here…</div>
 </div>
 
 <div id="formOutputs" style="display:none">
@@ -2440,6 +2450,31 @@ async function runToolCustom(){
       log('custom done in '+secs+'s -> '+(j.filename||outName));
     }
   } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Run custom flags'; refresh(); }
+}
+
+async function generateCad(){
+  const prompt = document.getElementById('cadPrompt').value.trim();
+  const out = document.getElementById('cadout');
+  if(!prompt){ alert('Describe the 3D model'); return; }
+  const btn = document.getElementById('btnCad');
+  btn.disabled = true; btn.textContent = 'Generating…';
+  out.textContent = 'working…';
+  try {
+    const r = await fetch('/v1/3d/generate', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({prompt, format: document.getElementById('cadFormat').value})});
+    const j = await r.json();
+    if(!r.ok){ out.textContent = 'ERROR '+r.status+': '+(j.detail||j.error||''); return; }
+    const art = j.artifact || {};
+    out.innerHTML = '';
+    out.appendChild(document.createTextNode(`Done (${j.engine}) · ${art.size||0} bytes `));
+    if(art.url){ const a = document.createElement('a'); a.href = art.url; a.textContent = 'Download '+(art.name||'model'); out.appendChild(a); }
+    const det = document.createElement('details'); det.style.marginTop = '6px';
+    det.innerHTML = '<summary style="cursor:pointer;font-size:12px">Script</summary>';
+    const pre = document.createElement('pre'); pre.textContent = j.script || ''; pre.style.whiteSpace='pre-wrap';
+    det.appendChild(pre); out.appendChild(det);
+  } catch(e) { out.textContent = 'ERROR: '+e; }
+  finally { btn.disabled = false; btn.textContent = 'Generate 3D model'; }
+
 }
 
 // ---------- outputs ----------
