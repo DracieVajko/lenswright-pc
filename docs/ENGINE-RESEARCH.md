@@ -312,3 +312,74 @@ language or engine limitation.
   https://medium.com/@baharudinmaulana78/running-llms-on-device-a-practical-guide-to-on-device-ai-inference-on-android-d26840501484
 - Rust LLM engine article:
   https://medium.com/@rothyyorn9/someone-built-an-llm-inference-engine-in-rust-meet-mistral-rs-3f20e4935ca0
+
+## 9. Addendum 2026-12-18: hardware / accelerator support matrix
+
+Every accelerator Lenswright can plausibly run on, and which engine path
+reaches it. **Supported** = a shipping runtime exposes it and Lenswright's
+engine wrapper can select it; **partial** = runtime exists but our wrapper
+does not expose it yet or op coverage is spotty; **inferred** = documented by
+the runtime vendor but not measured here.
+
+### 9.1 One matrix
+
+| Hardware | Runtime path | Engines that reach it | Status |
+|---|---|---|---|
+| **NVIDIA GPU** (RTX/GTX) | CUDA | PyTorch (`torch==cu130`), ONNX Runtime CUDA EP, llama.cpp CUDA, whisper.cpp CUDA, sd.cpp CUDA | supported |
+| | TensorRT | ONNX Runtime TensorRT EP | partial (engine per GPU/driver) |
+| | Vulkan | llama.cpp, sd.cpp, ncnn | supported |
+| | CPU | every engine | supported |
+| **AMD GPU / iGPU** (Radeon 780M…) | ROCm (Linux) | PyTorch `rocm6.4` (gfx1103 needs `HSA_OVERRIDE_GFX_VERSION=11.0.0`), ONNX Runtime ROCm EP, llama.cpp HIP | partial (Linux only; Windows ROCm unsupported for this class) |
+| | DirectML (Windows) | ONNX Runtime DirectML EP | partial (non-QDQ models only) |
+| | Vulkan | llama.cpp, sd.cpp, ncnn | supported |
+| | CPU | every engine | supported |
+| **Intel CPU / iGPU / NPU** | CPU (AVX2/AVX-512) | every engine | supported |
+| | OpenVINO | ONNX Runtime OpenVINO EP | partial (wrapper not exposed yet) |
+| | oneAPI / SYCL | sd.cpp SYCL backend, llama.cpp SYCL | partial |
+| | Vulkan | llama.cpp, sd.cpp, ncnn | supported |
+| | DirectML | ONNX Runtime DirectML EP | partial |
+| **Apple Silicon** | Metal / MPS | PyTorch MPS, llama.cpp Metal, whisper.cpp Metal, sd.cpp Metal | supported (macOS builds) |
+| | Core ML | ONNX Runtime CoreML EP | partial |
+| | MLX | mlx runtimes (not wired) | none yet |
+| **Qualcomm NPU** (Snapdragon Hexagon) | QNN | ONNX Runtime QNN EP (Android) | partial (vendor SDK needed) |
+| **MediaTek / generic Android NPU** | NNAPI | ONNX Runtime NNAPI EP | deprecated (Android 15) |
+| | LiteRT delegates | LiteRT-LM (.litertlm OCR/VLM) | supported for text models |
+| **Generic CPU** | x86-64 AVX2/AVX-512; ARM64 NEON | whisper.cpp, llama.cpp, sd.cpp, ncnn, ORT XNNPACK | supported |
+| **Raspberry Pi 4/5** (ARM64 Linux) | CPU (NEON) | Rust server, whisper.cpp, llama.cpp, sd.cpp (slow), ncnn | supported (CPU; small models only) |
+| | Vulkan (V3D, Pi 4/5) | llama.cpp Vulkan, ncnn Vulkan (if the mesa driver exposes it) | inferred / experimental |
+| | OpenCL (Mesa) | sd.cpp OpenCL | inferred / experimental |
+
+### 9.2 Practical notes
+
+- **Raspberry Pi**: the Lenswright Rust server runs there (Linux ARM64); the
+  heavy image models are too slow on the Pi's CPU, so treat it as a
+  transcription / small-LLM / OCR server, not a diffusion box. `release.sh`
+  names the artifact `linux-arm64` there.
+- **NPU reality check**: NPU support is never "just a flag" - it needs vendor
+  SDKs (QNN, OpenVINO, NNAPI) and model-specific compilation. Lenswright
+  treats NPU as optional acceleration; CPU/Vulkan stays the baseline.
+- **AMD on Windows**: the reliable path is Vulkan (llama.cpp, sd.cpp, ncnn)
+  or DirectML; ROCm on Windows is not usable for this GPU class.
+- **Intel Arc / iGPU**: Vulkan works today; OpenVINO is the fast path once the
+  wrapper exposes it.
+- Selection is automatic in the engines where possible (`auto`), with an
+  explicit override in Settings (`Acceleration: auto / cpu / gpu`).
+
+### 9.3 Sources
+
+- ONNX Runtime execution providers:
+  https://onnxruntime.ai/docs/execution-providers/
+- llama.cpp backends:
+  https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md
+- stable-diffusion.cpp backends:
+  https://github.com/leejet/stable-diffusion.cpp
+- whisper.cpp:
+  https://github.com/ggml-org/whisper.cpp
+- OpenVINO:
+  https://docs.openvino.ai/
+- ROCm supported GPUs:
+  https://rocm.docs.amd.com/projects/install-on-linux/en/latest/reference/system-requirements.html
+- Raspberry Pi Vulkan (V3D):
+  https://docs.mesa3d.org/drivers/v3d.html
+- Qualcomm QNN:
+  https://onnxruntime.ai/docs/execution-providers/QNN-ExecutionProvider.html

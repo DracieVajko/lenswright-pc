@@ -244,6 +244,27 @@ impl App {
     pub fn generate_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let pal = self.pal;
         let image_models = self.models_of_kind(&["image"]);
+        // Catalogue image models that are not installed yet, so the picker
+        // offers something to download instead of only an empty list.
+        let installed_ids: Vec<String> = image_models.iter().map(|(id, _)| id.clone()).collect();
+        let catalogue_image: Vec<(String, String)> = self
+            .catalogue
+            .iter()
+            .filter(|c| c["category"].as_str().unwrap_or("").starts_with("image"))
+            .filter_map(|c| {
+                let id = c["id"].as_str()?.to_string();
+                if installed_ids.contains(&id) {
+                    return None;
+                }
+                let name = c["name"].as_str().unwrap_or(&id).to_string();
+                let size = c["download_gb"]
+                    .as_f64()
+                    .map(|g| format!(" · {g} GB"))
+                    .unwrap_or_default();
+                Some((id, format!("{name}{size}")))
+            })
+            .collect();
+        let mut pending_download: Option<String> = None;
         let gen_busy = self.gen_busy;
         let on_brand_dim = theme::mix(pal.brand_panel, pal.on_brand, 0.68);
 
@@ -353,11 +374,22 @@ impl App {
                         .selected_text(selected)
                         .width(220.0)
                         .show_ui(ui, |ui| {
-                            if image_models.is_empty() {
+                            if image_models.is_empty() && catalogue_image.is_empty() {
                                 ui.label("Install an image model in Models");
                             }
                             for (id, label) in &image_models {
                                 ui.selectable_value(&mut self.gen_model, id.clone(), label);
+                            }
+                            if !catalogue_image.is_empty() {
+                                ui.separator();
+                                ui.label(
+                                    RichText::new("Download").size(11.0).color(pal.muted),
+                                );
+                                for (id, label) in &catalogue_image {
+                                    if ui.selectable_label(false, label).clicked() {
+                                        pending_download = Some(id.clone());
+                                    }
+                                }
                             }
                         });
                 });
@@ -406,6 +438,10 @@ impl App {
                 .desired_width(f32::INFINITY)
                 .hint_text("blurry, low quality, distorted, watermark"),
         );
+
+        if let Some(id) = pending_download.take() {
+            self.download_catalogue(id);
+        }
 
         if let Some(res) = &self.gen_result {
             let b64 = res.b64.clone();
