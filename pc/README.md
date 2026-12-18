@@ -91,22 +91,31 @@ for another directory.
 ## Tests
 
 ```powershell
-python -m pytest tests -q                  # full PC suite
-python tools/test_pc_features.py           # e2e against :8200
+python -m pytest tests -q                   # full PC suite (server + WebUI contracts)
+python -m pytest tests/web -m ui            # browser smoke + WCAG 2.2 AA (needs playwright install chromium)
+python -m pytest tests/web -m ui_visual     # screenshot regression (per-platform baselines)
+python tools/test_pc_features.py            # e2e against :8200
 python tools/test_ffmpeg_presets.py
 python tools/test_pc_states.py
 python tools/test_resident_model_concurrency.py
 ```
 
 The e2e drivers expect the server on `http://127.0.0.1:8200` (start uvicorn
-with `--port 8200`).
+with `--port 8200`). The browser tests start their own server on a free port.
+
+Optional extras, installed only when needed:
+
+```powershell
+pip install -r requirements-test.txt   # jsonschema, pytest, playwright
+pip install -r requirements-cad.txt    # cad + build123d for /v1/3d/generate
+```
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `unified_server.py` | FastAPI app, endpoints, WebUI route |
-| `unified/` | LCM ONNX pipeline, upscale, VLM, FFmpeg, model manager, registry |
+| `unified/` | domain modules: `audio/` (ASR, TTS, VAD), `media/` (LCM ONNX, upscale, OCR, VLM, FFmpeg, CAD), `models/` (catalogue, registry, runtimes), `runtime/` (hardware, scheduler, diagnostics), `llm/` (providers, action extraction), `http/` (origin guard, secrets) |
 | `diffusion_server.py` | legacy Diffusers engine (CUDA) used when torch is installed |
 | `webui_unified.html` | WebUI |
 | `scripts/` | Start/Stop (`.ps1` + `.sh`), service install, legacy cleanup, firewall, systemd |

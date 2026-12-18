@@ -65,9 +65,14 @@ lw-native --headless --models ./models --port 8101
 ```
 
 The native app (`lw-gui` → `lenswright.exe` / `lenswright`) embeds the same
-`lw-server` and provides the UI with egui: Overview, Generate, Chat,
-Transcribe, Upscale, Caption, Edit & Inpaint, Models, Tasks, Outputs,
-Settings. It builds on Windows, macOS and Linux (CI builds all three).
+`lw-server` and provides the UI with egui in the same order as the WebUI and
+the Android app: Overview, Generate, Transcribe, Upscale, Caption,
+Edit & Inpaint, Tools, Voice, Outputs, Models, Settings, Tasks. It builds on
+Windows, macOS and Linux (CI builds all three).
+
+The desktop app also keeps a Start Menu shortcut, starts minimized when asked
+(Settings -> Startup or `--minimized`), and closing the window minimizes it -
+the server keeps running in the background.
 
 > The native app requires no WebView (the old `lw-desktop` WebView shell was
 > removed).
@@ -100,7 +105,7 @@ ignored by Git.
 ## Models
 
 The catalogue is one merged list (`data/catalogue/` → `/v1/catalogue/models`)
-covering PC and Android: 70 models with ids, sizes, RAM/VRAM targets, licences,
+covering PC and Android: 72 models with ids, sizes, RAM/VRAM targets, licences,
 download links, per-platform fit and a live compatibility verdict for *this*
 machine.
 
@@ -166,6 +171,8 @@ OpenAI-shaped, on port `8101`:
 | `POST /v1/images/*` | edits, inpaint, outpaint, upscale, restore, colorize |
 | `POST /v1/audio/transcriptions` | speech to text |
 | `POST /v1/audio/translations` | translate to English |
+| `POST /v1/audio/speech` | text to speech (Voice tab) |
+| `GET /v1/audio/voices` | available TTS voices |
 | `POST /v1/documents/extract` | text from txt/md/csv/docx/PDF |
 | `POST /v1/3d/generate` | text → 3D model (build123d script, GLB/STL/STEP/OBJ) |
 | `GET /v1/ffmpeg/presets` | media conversion presets |
@@ -176,27 +183,56 @@ OpenAI-shaped, on port `8101`:
 
 ## Development
 
+Rust:
+
 ```bash
 cd rust
-cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native
-cargo clippy -p lw-server -p lw-native
+cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native -p lw-cli -p lw-gui
+cargo clippy -p lw-server -p lw-gui -p lw-cli -p lw-native
 cargo fmt --all -- --check
 ```
 
+Python server and WebUI:
+
+```bash
+cd pc
+pip install -r requirements.txt -r requirements-test.txt
+python -m pytest tests -q            # server + WebUI contract tests
+python -m playwright install chromium
+python -m pytest tests/web -m ui     # browser smoke + WCAG 2.2 AA (axe)
+python -m pytest tests/web -m ui_visual   # screenshot regression (per-platform baselines)
+```
+
+Optional stacks (not in the base requirements):
+
+```bash
+pip install -r pc/requirements-cad.txt   # 3D/CAD: cad + build123d (OCP)
+```
+
 CI runs formatting, clippy, tests and a release build on **Windows, macOS and
-Linux**, plus `cargo audit` (`.github/workflows/rust.yml`).
+Linux**, plus `cargo audit` (`.github/workflows/rust.yml`); the Python suite and
+the WebUI browser tests run in `.github/workflows/python.yml` and
+`.github/workflows/ui-tests.yml`. Testing strategy:
+[`README-TESTING.md`](README-TESTING.md).
 
 Architecture notes: [`rust/README.md`](rust/README.md),
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Security
 
-- Binds `127.0.0.1` by default. LAN access needs `--bind 0.0.0.0` and is
-  unauthenticated unless an API token is configured.
+- Binds `127.0.0.1` by default; LAN access is a setting (`listen_lan` in
+  `native.json` or `--bind 0.0.0.0`).
+- When listening on the LAN, `/v1/*` requires `Authorization: Bearer <token>`
+  (set `LENSWRIGHT_API_TOKEN` or the `api_token` secret; the startup log warns
+  when it is missing). `/health` and `/webui` stay open.
+- Every response carries CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options:
+  nosniff` and a Referrer-Policy; cross-origin writes are rejected.
+- Model download URLs are validated (no loopback/private/link-local targets)
+  and the raw ffmpeg endpoint rejects file-reading flags.
 - Never expose port 8101 directly to the internet; use a LAN firewall or a
   private overlay network.
-- Scanned with gitleaks (no secrets in tracked source) and cargo-audit
-  (no known vulnerable dependencies).
+- Scanned with gitleaks, semgrep, trivy, cargo-audit and OSV-Scanner; the last
+  audit is in [`docs/security/2026-12-17-security-audit.md`](docs/security/2026-12-17-security-audit.md).
 
 ## Licence
 
