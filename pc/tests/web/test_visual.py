@@ -10,11 +10,19 @@ from __future__ import annotations
 
 import io
 import os
+import sys
 
 import pytest
 
 from .selectors import THEME, all_tab_selectors
 from .conftest import BASELINES
+
+# Pixel baselines are only comparable inside one rendering environment
+# (font rasterisation differs between Windows, macOS and Linux). Each
+# platform keeps its own set under baselines/<platform>/.
+PLATFORM = ("windows" if sys.platform.startswith("win")
+            else "macos" if sys.platform == "darwin" else "linux")
+BASELINES = BASELINES / PLATFORM
 
 pytestmark = pytest.mark.ui_visual
 
