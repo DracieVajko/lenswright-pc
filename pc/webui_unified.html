@@ -316,6 +316,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <button id="tabUp" role="tab" aria-selected="false" onclick="showTab('up')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M7 10l5-5 5 5M4 4h4M16 4h4"/></svg>Upscale</button>
 <button id="tabCap" role="tab" aria-selected="false" onclick="showTab('cap')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h14M5 16h9"/></svg>Caption</button>
 <button id="tabImg" role="tab" aria-selected="false" onclick="showTab('img')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="9" cy="10" r="1.5"/><path d="m4 18 5-4 4 3 3-2 4 4"/></svg>Edit &amp; Inpaint</button>
+<button id="tabVoice" role="tab" aria-selected="false" onclick="showTab('voice')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</button>
 <button id="tabTools" role="tab" aria-selected="false" onclick="showTab('tools')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a4 4 0 0 0-5 5L4 16l4 4 5-5a4 4 0 0 0 5-5l-3 3-3-3 3-3Z"/></svg>Tools</button>
 <button id="tabOutputs" role="tab" aria-selected="false" onclick="showTab('outputs')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Outputs</button>
 <button id="tabModels" role="tab" aria-selected="false" onclick="showTab('models')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/></svg>Models</button>
@@ -560,6 +561,18 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <textarea id="prompt4" placeholder="Describe the image in detail."></textarea>
 <button class="go" id="btnCap" onclick="generateCap()">Caption</button>
 <div id="capout">caption appears here…</div>
+</div>
+
+<div id="formVoice" style="display:none">
+<label for="voiceText">Text to speak</label>
+<textarea id="voiceText" placeholder="Hello from Lenswright"></textarea>
+<div class="row">
+<div><label for="voiceName">Voice</label><select id="voiceName"></select></div>
+<div><label for="voiceSpeed">Speed</label><input id="voiceSpeed" type="number" value="1.0" min="0.5" max="2.0" step="0.1"></div>
+</div>
+<button class="go ico-btn" id="btnVoice" onclick="generateVoice()" style="justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Speak</button>
+<div id="voiceout"></div>
+<audio id="voicePlayer" controls style="display:none;width:100%;margin-top:8px"></audio>
 </div>
 
 <div id="formTools" style="display:none">
@@ -1006,8 +1019,8 @@ async function deleteTask(id){
 }
 async function cancelModel(id){ try { await fetch('/v1/models/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}); log('stop requested: '+id); setTimeout(loadCatalog, 800); } catch(e){ log('cancel error: '+e); } }
 function saveTranscript(){ const t=document.getElementById('txtout').textContent||''; const blob=new Blob([t],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='transcript_'+Date.now()+'.txt'; a.click(); }
-const TABS = ['overview','txt','tr','up','cap','img','tools','outputs','models','settings','tasks'];
-function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); } if(t==='settings'){ loadSettings(); loadResident(); loadAutostart(); } if(t==='tools') refreshToolPresets(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
+const TABS = ['overview','txt','tr','up','cap','img','tools','voice','outputs','models','settings','tasks'];
+function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); } if(t==='settings'){ loadSettings(); loadResident(); loadAutostart(); } if(t==='tools') refreshToolPresets(); if(t==='voice') loadVoices(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
   // The image model selector only applies to the image tabs; showing it on
   // Transcribe/Upscale/Caption made those tabs look like they used image models.
   const imw = document.getElementById('imagemodelwrap');
@@ -2290,6 +2303,44 @@ async function stopLive(){
   }
 }
 
+let VOICES_LOADED = false;
+async function loadVoices(){
+  if (VOICES_LOADED) return;
+  try {
+    const j = await (await fetch('/v1/audio/voices')).json();
+    const sel = document.getElementById('voiceName');
+    const rows = j.voices || j.data || [];
+    sel.innerHTML = '';
+    for (const v of rows) {
+      const id = typeof v === 'string' ? v : (v.id || v.name || '');
+      if (!id) continue;
+      const o = document.createElement('option'); o.value = id; o.textContent = id; sel.appendChild(o);
+    }
+    VOICES_LOADED = true;
+  } catch(e) { log('WARN','voice','could not load voices: '+e); }
+}
+async function generateVoice(){
+  const text = document.getElementById('voiceText').value.trim();
+  if (!text) { alert('Enter text to speak'); return; }
+  const btn = document.getElementById('btnVoice');
+  const out = document.getElementById('voiceout');
+  btn.disabled = true; btn.textContent = 'Speaking…';
+  const t0 = Date.now();
+  try {
+    const r = await fetch('/v1/audio/speech', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({input: text, voice: document.getElementById('voiceName').value || '',
+        speed: +(document.getElementById('voiceSpeed').value || 1)})});
+    if (!r.ok) { const j = await r.json().catch(()=>({})); out.textContent = 'ERROR '+r.status+': '+(j.detail||j.error||''); return; }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.getElementById('voicePlayer');
+    a.src = url; a.style.display = 'block'; a.play().catch(()=>{});
+    out.textContent = `Spoken in ${((Date.now()-t0)/1000).toFixed(1)}s · ${(blob.size/1024).toFixed(0)} KB`;
+    const dl = document.createElement('a'); dl.href = url; dl.download = 'speech.' + (blob.type.split('/')[1]||'wav'); dl.textContent = 'Download';
+    out.appendChild(document.createElement('br')); out.appendChild(dl);
+  } catch(e) { out.textContent = 'ERROR: '+e; }
+  finally { btn.disabled = false; btn.textContent = 'Speak'; }
+}
 async function generateCap(){
   const btn = document.getElementById('btnCap');
   const f = document.getElementById('capimg').files[0];

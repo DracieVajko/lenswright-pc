@@ -25,6 +25,7 @@ pub enum Tab {
     Caption,
     Edit,
     Tools,
+    Voice,
     Outputs,
     Models,
     Settings,
@@ -32,7 +33,7 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 11] = [
+    pub const ALL: [Tab; 12] = [
         Tab::Overview,
         Tab::Generate,
         Tab::Transcribe,
@@ -40,6 +41,7 @@ impl Tab {
         Tab::Caption,
         Tab::Edit,
         Tab::Tools,
+        Tab::Voice,
         Tab::Outputs,
         Tab::Models,
         Tab::Settings,
@@ -55,6 +57,7 @@ impl Tab {
             Tab::Caption => "Caption",
             Tab::Edit => "Edit & Inpaint",
             Tab::Tools => "Tools",
+            Tab::Voice => "Voice",
             Tab::Outputs => "Outputs",
             Tab::Models => "Models",
             Tab::Settings => "Settings",
@@ -71,6 +74,7 @@ impl Tab {
             Tab::Caption => "📝",
             Tab::Edit => "🖼",
             Tab::Tools => "🔧",
+            Tab::Voice => "🎤",
             Tab::Outputs => "📁",
             Tab::Models => "📦",
             Tab::Settings => "⚙",
@@ -199,6 +203,16 @@ pub struct App {
     pub hf_results: Vec<Value>,
     pub hf_busy: bool,
 
+    // voice (TTS)
+    pub voice_text: String,
+    pub voice_name: String,
+    pub voice_speed: f32,
+    pub voice_list: Vec<String>,
+    pub voice_busy: bool,
+    pub voice_result: Option<String>,
+    pub voice_saved: Option<PathBuf>,
+    pub voice_error: Option<String>,
+
     // toast
     pub toast: Option<(String, Instant)>,
 }
@@ -305,6 +319,14 @@ impl App {
             hf_query: String::new(),
             hf_results: Vec::new(),
             hf_busy: false,
+            voice_text: String::new(),
+            voice_name: String::new(),
+            voice_speed: 1.0,
+            voice_list: Vec::new(),
+            voice_busy: false,
+            voice_result: None,
+            voice_saved: None,
+            voice_error: None,
             toast: None,
         };
         app.log("INFO", "app", "WebUI loaded (native)");
@@ -705,6 +727,12 @@ impl App {
                     self.log("SUCCESS", "caption", &format!("{} chars", text.len()));
                     self.cap_result = Some(text);
                 }
+                "voice" => {
+                    self.voice_busy = false;
+                    self.log("SUCCESS", "voice", &text);
+                    self.voice_saved = Some(PathBuf::from(text.clone()));
+                    self.voice_result = Some(text);
+                }
                 _ => {}
             },
             Msg::TextErr { tag, error } => {
@@ -721,6 +749,10 @@ impl App {
                     "caption" => {
                         self.cap_busy = false;
                         self.cap_error = Some(error);
+                    }
+                    "voice" => {
+                        self.voice_busy = false;
+                        self.voice_error = Some(error);
                     }
                     _ => {}
                 }
@@ -771,6 +803,9 @@ impl App {
                     &format!("GET /v1/models/find -> {} repo(s)", rows.len()),
                 );
                 self.hf_results = rows;
+            }
+            Msg::Voices(list) => {
+                self.voice_list = list;
             }
             Msg::Toast(text) => self.toast(text),
         }
@@ -1000,6 +1035,81 @@ impl App {
                         tag: "upscale",
                         error: e,
                     });
+                }
+            }
+        });
+    }
+
+    /// Load TTS voice ids once (GET /v1/audio/voices).
+    pub fn load_voices(&mut self) {
+        if !self.voice_list.is_empty() {
+            return;
+        }
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            if let Ok(v) = api.get_json("/v1/audio/voices").await {
+                let mut list = Vec::new();
+                if let Some(rows) = v["voices"].as_array().or(v["data"].as_array()) {
+                    for r in rows {
+                        if let Some(s) = r.as_str() {
+                            list.push(s.to_string());
+                        } else if let Some(id) = r["id"].as_str().or(r["name"].as_str()) {
+                            list.push(id.to_string());
+                        }
+                    }
+                }
+                let _ = tx.send(Msg::Voices(list));
+            }
+        });
+    }
+
+    /// Speak the text with the local TTS and save the audio under outputs/audio.
+    pub fn run_voice(&mut self) {
+        if self.voice_busy {
+            return;
+        }
+        let text = self.voice_text.trim().to_string();
+        if text.is_empty() {
+            self.toast("Enter text to speak");
+            return;
+        }
+        self.voice_busy = true;
+        self.voice_error = None;
+        self.log("INFO", "voice", "POST /v1/audio/speech");
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        let voice = self.voice_name.clone();
+        let speed = self.voice_speed;
+        let body = serde_json::json!({
+            "input": text,
+            "voice": voice,
+            "speed": speed,
+        });
+        let outputs = self.data_dir.join("outputs").join("audio");
+        let stamp = unix_now();
+        self.rt.spawn(async move {
+            match api.post_bytes("/v1/audio/speech", &body).await {
+                Ok(bytes) => {
+                    let _ = std::fs::create_dir_all(&outputs);
+                    let path = outputs.join(format!("voice-{stamp}.wav"));
+                    match std::fs::write(&path, &bytes) {
+                        Ok(()) => {
+                            let _ = tx.send(Msg::Text {
+                                tag: "voice",
+                                text: format!("{} · {} KB", path.display(), bytes.len() / 1024),
+                            });
+                        }
+                        Err(e) => {
+                            let _ = tx.send(Msg::TextErr {
+                                tag: "voice",
+                                error: format!("cannot save audio: {e}"),
+                            });
+                        }
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::TextErr { tag: "voice", error: e });
                 }
             }
         });

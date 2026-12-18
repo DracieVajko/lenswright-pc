@@ -283,6 +283,7 @@ impl eframe::App for App {
                                 Tab::Caption => self.caption_ui(ui, ctx),
                                 Tab::Edit => self.edit_ui(ui, ctx),
                                 Tab::Tools => self.tools_ui(ui, ctx),
+                                Tab::Voice => self.voice_ui(ui, ctx),
                                 Tab::Outputs => self.outputs_ui(ui, ctx),
                                 Tab::Models => self.models_ui(ui, ctx),
                                 Tab::Settings => self.settings_ui(ui, ctx),
