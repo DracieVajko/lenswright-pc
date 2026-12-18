@@ -702,6 +702,64 @@ impl App {
         }
     }
 
+    // ---------- Voice (TTS) ----------
+
+    pub fn voice_ui(&mut self, ui: &mut Ui, _ctx: &egui::Context) {
+        let pal = self.pal;
+        self.load_voices();
+        theme::field_label(ui, &pal, "Text to speak");
+        ui.add(
+            egui::TextEdit::multiline(&mut self.voice_text)
+                .desired_rows(4)
+                .desired_width(f32::INFINITY)
+                .hint_text("Hello from Lenswright"),
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            theme::field_label(ui, &pal, "Voice");
+            let selected = if self.voice_name.is_empty() {
+                "(default)".to_string()
+            } else {
+                self.voice_name.clone()
+            };
+            egui::ComboBox::from_id_salt("voice_name")
+                .selected_text(selected)
+                .width(180.0)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.voice_name, String::new(), "(default)");
+                    let list = self.voice_list.clone();
+                    for v in list {
+                        ui.selectable_value(&mut self.voice_name, v.clone(), &v);
+                    }
+                });
+            ui.add_space(12.0);
+            theme::field_label(ui, &pal, "Speed");
+            ui.add(egui::Slider::new(&mut self.voice_speed, 0.5..=2.0).show_value(true));
+        });
+        ui.add_space(10.0);
+        if self.voice_busy {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                theme::hint(ui, &pal, "Speaking…");
+            });
+        } else if theme::wide(ui, &pal, "🎤  Speak", BtnKind::Go).clicked() {
+            self.run_voice();
+        }
+        if let Some(err) = &self.voice_error {
+            ui.add_space(6.0);
+            error_line(ui, &pal, err);
+        }
+        if let Some(text) = &self.voice_result {
+            ui.add_space(6.0);
+            theme::hint(ui, &pal, text);
+            if let Some(path) = &self.voice_saved {
+                if theme::btn(ui, &pal, "Open audio", BtnKind::Small).clicked() {
+                    open_path(path);
+                }
+            }
+        }
+    }
+
     // ---------- Edit & Inpaint ----------
 
     pub fn edit_ui(&mut self, ui: &mut Ui, _ctx: &egui::Context) {

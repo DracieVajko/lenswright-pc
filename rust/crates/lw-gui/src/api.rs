@@ -53,6 +53,8 @@ pub enum Msg {
         path: String,
         bytes: Vec<u8>,
     },
+    /// Voice ids from /v1/audio/voices.
+    Voices(Vec<String>),
     Toast(String),
 }
 
@@ -123,6 +125,24 @@ impl Api {
             return Err(format!("HTTP {}", status.as_u16()));
         }
         let bytes = r.bytes().await.map_err(|e| e.to_string())?;
+        Ok(bytes.to_vec())
+    }
+
+    /// POST JSON and return the raw response bytes (audio, images).
+    pub async fn post_bytes(&self, path: &str, body: &Value) -> Result<Vec<u8>, String> {
+        let r = self
+            .client
+            .post(self.url(path))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = r.status();
+        let bytes = r.bytes().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            let body = String::from_utf8_lossy(&bytes);
+            return Err(format_error(status.as_u16(), &body));
+        }
         Ok(bytes.to_vec())
     }
 
