@@ -1485,7 +1485,10 @@ impl App {
         }
         let mut minimized = self.native.start_minimized;
         if ui
-            .checkbox(&mut minimized, RichText::new("Start in the tray (background)").size(13.0))
+            .checkbox(
+                &mut minimized,
+                RichText::new("Start in the tray (background)").size(13.0),
+            )
             .changed()
         {
             self.native.start_minimized = minimized;

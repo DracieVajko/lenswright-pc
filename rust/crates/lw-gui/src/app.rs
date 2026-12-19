@@ -1113,7 +1113,10 @@ impl App {
                     }
                 }
                 Err(e) => {
-                    let _ = tx.send(Msg::TextErr { tag: "voice", error: e });
+                    let _ = tx.send(Msg::TextErr {
+                        tag: "voice",
+                        error: e,
+                    });
                 }
             }
         });
