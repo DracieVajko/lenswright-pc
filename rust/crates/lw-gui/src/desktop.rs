@@ -82,3 +82,24 @@ pub fn minimize_own_window(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
 }
+
+/// Re-register the login autostart entry when it is enabled, so it points at
+/// this executable (an entry from an older build path starts a stale app that
+/// ignores `--minimized`).
+#[cfg(target_os = "windows")]
+pub fn heal_autostart() {
+    if !lw_server::autostart::is_enabled() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if let Err(e) = lw_server::autostart::enable_with(&exe, &["--minimized"]) {
+        tracing::warn!("could not refresh the autostart entry: {e}");
+    } else {
+        tracing::info!("autostart entry points at {}", exe.display());
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn heal_autostart() {}

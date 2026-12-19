@@ -116,12 +116,18 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let has_tray = self.tray.is_some();
         if let Some(at) = self.minimize_at {
             // The window is shown after its first painted frame; minimizing
             // before that is undone by winit's show. Wait briefly instead.
             if Instant::now() >= at {
                 self.minimize_at = None;
-                crate::desktop::minimize_own_window(ctx);
+                if has_tray {
+                    // Silent start: only the tray icon stays, no taskbar entry.
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                } else {
+                    crate::desktop::minimize_own_window(ctx);
+                }
             } else {
                 ctx.request_repaint_after(at - Instant::now());
             }
@@ -130,11 +136,36 @@ impl eframe::App for App {
             self.handle_msg(ctx, msg);
         }
 
-        // Closing the window keeps the server alive: minimize instead of quit.
-        // (Cancel the close request so eframe does not tear the window down.)
+        // Tray menu / icon clicks.
+        if let Some(tray) = &self.tray {
+            if let Some(event) = tray.poll() {
+                match event {
+                    crate::tray::TrayEvent::Show => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    crate::tray::TrayEvent::Hide => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                    }
+                    crate::tray::TrayEvent::Quit => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+            }
+            // The tray is polled, so keep the loop awake to notice its clicks.
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+
+        // Closing the window keeps the server alive: hide to the tray when we
+        // have one, otherwise minimize. Cancel the close so eframe keeps the
+        // window (and the process) alive.
         if ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            crate::desktop::minimize_own_window(ctx);
+            if has_tray {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            } else {
+                crate::desktop::minimize_own_window(ctx);
+            }
         }
         let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw

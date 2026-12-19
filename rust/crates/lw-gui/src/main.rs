@@ -13,6 +13,7 @@ mod screens;
 mod server;
 mod shell;
 mod theme;
+mod tray;
 
 use std::path::PathBuf;
 
@@ -97,6 +98,15 @@ fn main() -> anyhow::Result<()> {
         if let Err(e) = desktop::ensure_start_menu_shortcut() {
             tracing::warn!("Failed to create Start Menu shortcut: {}", e);
         }
+        // Self-heal a stale autostart entry (an old build path would start an
+        // outdated exe, which silently ignored --minimized).
+        desktop::heal_autostart();
+    }
+
+    // System tray: close/minimize goes there instead of the taskbar.
+    let tray = tray::Tray::create();
+    if tray.is_none() {
+        tracing::warn!("system tray unavailable; the window minimizes to the taskbar");
     }
 
     let viewport = egui::ViewportBuilder::default()
@@ -124,6 +134,7 @@ fn main() -> anyhow::Result<()> {
                 start_minimized,
                 native.clone(),
                 data_dir.clone(),
+                tray,
             )))
         }),
     )
