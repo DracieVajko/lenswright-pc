@@ -128,6 +128,14 @@ pub struct App {
     pub resident: Option<Value>,
     /// `/v1/autostart` state: login autostart enabled and where it is stored.
     pub autostart: Option<Value>,
+    /// `/v1/settings/secrets` masked view and the editable fields.
+    pub secrets: Option<Value>,
+    pub api_token_input: String,
+    pub hf_token_input: String,
+    pub llm_provider_input: String,
+    pub llm_base_input: String,
+    pub llm_model_input: String,
+    pub llm_key_input: String,
     /// Image preview thumbnails keyed by output rel path (e.g. "image/x.png").
     pub thumbs: HashMap<String, TextureHandle>,
     /// Thumbnail fetches already in flight so a refresh never duplicates them.
@@ -265,6 +273,13 @@ impl App {
             outputs: Vec::new(),
             resident: None,
             autostart: None,
+            secrets: None,
+            api_token_input: String::new(),
+            hf_token_input: String::new(),
+            llm_provider_input: String::new(),
+            llm_base_input: String::new(),
+            llm_model_input: String::new(),
+            llm_key_input: String::new(),
             thumbs: HashMap::new(),
             thumb_pending: HashSet::new(),
             tasks: Vec::new(),
@@ -366,6 +381,7 @@ impl App {
                 self.refresh_resident();
             } else if tab == Tab::Settings {
                 self.refresh_autostart();
+                self.refresh_secrets();
             } else if tab == Tab::Tasks {
                 self.refresh_tasks();
             } else if tab == Tab::Models {
@@ -446,6 +462,45 @@ impl App {
             if let Ok(v) = api.get_json("/v1/tasks").await {
                 let rows = v["tasks"].as_array().cloned().unwrap_or_default();
                 let _ = tx.send(Msg::Tasks(rows));
+            }
+        });
+    }
+
+    /// Fetch the masked secrets view (`/v1/settings/secrets`).
+    pub fn refresh_secrets(&self) {
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            if let Ok(v) = api.get_json("/v1/settings/secrets").await {
+                let _ = tx.send(Msg::Secrets(v));
+            }
+        });
+    }
+
+    /// Save the keys edited on the Settings screen. Masked placeholders
+    /// (`****1234`) are ignored by the server, so untouched fields stay.
+    pub fn save_secrets(&mut self) {
+        let body = serde_json::json!({
+            "api_token": self.api_token_input,
+            "hf_token": self.hf_token_input,
+            "llm": {
+                "provider": self.llm_provider_input,
+                "base_url": self.llm_base_input,
+                "model": self.llm_model_input,
+                "api_key": self.llm_key_input,
+            }
+        });
+        let api = self.api.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            match api.put_json("/v1/settings/secrets", &body).await {
+                Ok(v) => {
+                    let _ = tx.send(Msg::Secrets(v));
+                    let _ = tx.send(Msg::Toast("Keys saved".into()));
+                }
+                Err(e) => {
+                    let _ = tx.send(Msg::Toast(format!("Keys not saved: {e}")));
+                }
             }
         });
     }
@@ -810,6 +865,16 @@ impl App {
             }
             Msg::Voices(list) => {
                 self.voice_list = list;
+            }
+            Msg::Secrets(view) => {
+                self.api_token_input = view["api_token"].as_str().unwrap_or("").to_string();
+                self.hf_token_input = view["hf_token"].as_str().unwrap_or("").to_string();
+                self.llm_provider_input =
+                    view["llm"]["provider"].as_str().unwrap_or("").to_string();
+                self.llm_base_input = view["llm"]["base_url"].as_str().unwrap_or("").to_string();
+                self.llm_model_input = view["llm"]["model"].as_str().unwrap_or("").to_string();
+                self.llm_key_input = view["llm"]["api_key"].as_str().unwrap_or("").to_string();
+                self.secrets = Some(view);
             }
             Msg::Toast(text) => self.toast(text),
         }

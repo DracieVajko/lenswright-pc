@@ -1539,6 +1539,99 @@ impl App {
                 "Only this computer can reach the API and WebUI (127.0.0.1)."
             },
         );
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Device role").size(13.0).color(pal.muted));
+            let roles = [
+                ("server", "Server (hosts the API)"),
+                ("client", "Client (uses another server)"),
+                ("slave", "Slave (follows another device)"),
+                ("acceptor", "Acceptor (accepts connections)"),
+            ];
+            let current = self.native.device_role.clone();
+            let label = roles
+                .iter()
+                .find(|(id, _)| *id == current)
+                .map(|(_, l)| *l)
+                .unwrap_or("Server (hosts the API)");
+            egui::ComboBox::from_id_salt("device_role")
+                .selected_text(label)
+                .width(220.0)
+                .show_ui(ui, |ui| {
+                    for (id, l) in roles {
+                        if ui
+                            .selectable_value(&mut self.native.device_role, id.to_string(), l)
+                            .changed()
+                        {
+                            save_native = true;
+                        }
+                    }
+                });
+        });
+        ui.add_space(12.0);
+
+        theme::eyebrow(ui, &pal, "Credentials");
+        ui.add_space(4.0);
+        let mut save_secrets = false;
+        egui::Grid::new("secrets_grid")
+            .num_columns(2)
+            .spacing([12.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(RichText::new("API token").size(13.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.api_token_input)
+                        .password(true)
+                        .desired_width(260.0)
+                        .hint_text("(none - /v1/* is open)"),
+                );
+                ui.end_row();
+                ui.label(RichText::new("HF token").size(13.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.hf_token_input)
+                        .password(true)
+                        .desired_width(260.0)
+                        .hint_text("optional, for gated downloads"),
+                );
+                ui.end_row();
+                ui.label(RichText::new("LLM provider").size(13.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.llm_provider_input)
+                        .desired_width(260.0)
+                        .hint_text("openai / ollama / lmstudio / gemini …"),
+                );
+                ui.end_row();
+                ui.label(RichText::new("LLM base URL").size(13.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.llm_base_input)
+                        .desired_width(260.0)
+                        .hint_text("http://localhost:11434"),
+                );
+                ui.end_row();
+                ui.label(RichText::new("LLM model").size(13.0).color(pal.muted));
+                ui.add(egui::TextEdit::singleline(&mut self.llm_model_input).desired_width(260.0));
+                ui.end_row();
+                ui.label(RichText::new("LLM API key").size(13.0).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.llm_key_input)
+                        .password(true)
+                        .desired_width(260.0),
+                );
+                ui.end_row();
+            });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if theme::btn(ui, &pal, "Save keys", BtnKind::Go).clicked() {
+                save_secrets = true;
+            }
+            theme::hint(
+                ui,
+                &pal,
+                "Stored in secrets.json; masked values are kept unchanged.",
+            );
+        });
+        if save_secrets {
+            self.save_secrets();
+        }
+        ui.add_space(12.0);
         if let Some(s) = &self.settings {
             let rows = [
                 ("engine", s["engine"].as_str().unwrap_or("").to_string()),

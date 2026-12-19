@@ -55,6 +55,8 @@ pub enum Msg {
     },
     /// Voice ids from /v1/audio/voices.
     Voices(Vec<String>),
+    /// `/v1/settings/secrets` masked view.
+    Secrets(Value),
     Toast(String),
 }
 
@@ -144,6 +146,22 @@ impl Api {
             return Err(format_error(status.as_u16(), &body));
         }
         Ok(bytes.to_vec())
+    }
+
+    pub async fn put_json(&self, path: &str, body: &Value) -> Result<Value, String> {
+        let r = self
+            .client
+            .put(self.url(path))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        let status = r.status();
+        let text = r.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            return Err(format_error(status.as_u16(), &text));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("bad JSON from {path}: {e}"))
     }
 
     pub async fn post_json(&self, path: &str, body: &Value) -> Result<Value, String> {
