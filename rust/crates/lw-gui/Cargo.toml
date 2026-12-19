@@ -33,3 +33,5 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 native-dialog = "0.9"
 # Loopback HTTP only: no TLS backend needed, so no OpenSSL/ring dependency.
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart"] }
+# System tray icon (Windows/Linux/macOS).
+tray-icon = "0.11"

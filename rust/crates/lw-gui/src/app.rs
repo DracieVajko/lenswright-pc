@@ -108,6 +108,8 @@ pub struct App {
     pub tab_started: Instant,
     /// When to minimize the window (login autostart / start-minimized).
     pub minimize_at: Option<Instant>,
+    /// System tray icon (None when the platform has no tray).
+    pub tray: Option<crate::tray::Tray>,
     /// Desktop preferences edited on the Settings screen.
     pub native: NativeSettings,
     pub data_dir: PathBuf,
@@ -225,6 +227,7 @@ impl App {
         start_minimized: bool,
         native: NativeSettings,
         data_dir: PathBuf,
+        tray: Option<crate::tray::Tray>,
     ) -> Self {
         // The app opens in the dark theme (the reference look); light stays a toggle.
         let dark = cc
@@ -251,6 +254,7 @@ impl App {
             } else {
                 None
             },
+            tray,
             native,
             data_dir,
             log_lines: Vec::new(),
