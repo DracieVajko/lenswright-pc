@@ -17,7 +17,10 @@ staged=$(git diff --cached --name-only --diff-filter=ACM)
 [ -z "$staged" ] && exit 0
 
 # 1. Forbidden paths / extensions (one grep over the whole list).
-forbidden='(^|/)(models?|outputs?|logs?|dist|target|build|\.gradle|\.cxx|\.venv|node_modules)/|\.(gguf|onnx|onnx\.data|litertlm|safetensors|tflite|pt|ckpt|bin|exe|msi|dmg|AppImage|apk|aab|so|dll|dylib|aar|hprof|log|tmp|orig|rej)$|(^|/)hs_err_pid|(^|/)core$'
+# `models/` weights dirs are anchored (a bare models/ also matches the
+# pc/unified/models source package); weight file extensions stay banned
+# everywhere.
+forbidden='(^|/)(outputs?|logs?|dist|target|build|\.gradle|\.cxx|\.venv|node_modules)/|^(models|pc/models|rust/models)/|\.(gguf|onnx|onnx\.data|litertlm|safetensors|tflite|pt|ckpt|bin|exe|msi|dmg|AppImage|apk|aab|so|dll|dylib|aar|hprof|log|tmp|orig|rej)$|(^|/)hs_err_pid|(^|/)core$'
 bad=$(printf '%s\n' "$staged" | grep -Ev '^.*/gradle-wrapper\.jar$|^.*/gradlew(\.bat)?$' | grep -E "$forbidden" || true)
 if [ -n "$bad" ]; then
   fail "refusing to commit (models/binaries/logs/outputs are never committed):

@@ -120,11 +120,49 @@ def accelerator_label() -> str:
         providers = available_providers()
         if "ROCMExecutionProvider" in providers:
             return "amd-rocm"
+        # OpenVINO is Intel-only and more specific than DirectML, which also
+        # runs on Intel iGPU (and AMD).
+        if "OpenVINOExecutionProvider" in providers:
+            return "intel-openvino"
         if "DmlExecutionProvider" in providers:
             return "directml"
     except Exception as exc:
         suppressed(logger, "accelerator_label", exc)
     return "cpu"
+
+
+def npu_available() -> bool:
+    """AMD Ryzen AI NPU usable through ONNX Runtime's VitisAI provider.
+
+    Only true where the Ryzen AI runtime is installed (Windows install dir or
+    the Linux amdxdna driver + a VitisAI-enabled onnxruntime). The NPU is a
+    helper accelerator, not a replacement for the GPU, so it never changes
+    `accelerator_label()`.
+    """
+    if (os.environ.get("LENSWRIGHT_NPU") or "").strip().lower() in ("0", "false", "off", "no"):
+        return False
+    fam = platform_family()
+    if fam == "windows":
+        root = os.environ.get("RYZEN_AI_INSTALLATION_PATH") or r"C:\Program Files\RyzenAI"
+        if not os.path.isdir(root):
+            return False
+    elif fam == "linux":
+        if not os.path.isdir("/dev/accel") and not os.path.isdir("/dev/xdna"):
+            return False
+    else:
+        return False
+    try:
+        from unified.models.onnx_env import available_providers
+
+        return "VitisAIExecutionProvider" in available_providers()
+    except Exception as exc:
+        suppressed(logger, "npu_available", exc)
+        return False
+
+
+def npu_label() -> str:
+    """`amd-ryzenai-npu` when usable, else an empty string."""
+    return "amd-ryzenai-npu" if npu_available() else ""
 
 
 def nvidia_present() -> bool:

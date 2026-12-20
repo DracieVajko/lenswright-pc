@@ -22,7 +22,10 @@ pytestmark = pytest.mark.skipif(ocr_engine is None, reason="ocr_engine not avail
 
 
 def test_catalog_and_engine_agree():
-    engine_ids = set(ocr_engine.OCR_SPECS)
+    # External engines (ppocr-npu) are served by a local NPU server, not
+    # downloaded through the model catalog.
+    engine_ids = {mid for mid, spec in ocr_engine.OCR_SPECS.items()
+                  if not spec.get("external")}
     catalog_ids = {t["id"] for t in download_models.OCR_TASKS}
     # Every offered engine must be downloadable, and every catalogued OCR
     # model must route to an engine (no dead catalog rows).
@@ -30,7 +33,7 @@ def test_catalog_and_engine_agree():
 
 
 def test_families_are_known():
-    known = {"qwen-vl", "native-vl", "idefics3"}
+    known = {"qwen-vl", "native-vl", "idefics3", "ppocr-npu"}
     for model_id, spec in ocr_engine.OCR_SPECS.items():
         assert spec["family"] in known, model_id
 

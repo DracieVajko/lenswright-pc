@@ -61,6 +61,40 @@ cargo run --release -p lw-cli -- serve --bind 127.0.0.1:8102 --models $env:LW_MO
 The whisper.cpp startup log says which backend it loaded (`ggml_vulkan: Found
 1 Vulkan devices`). If it says CPU, the Vulkan build did not take.
 
+## Whisper on the AMD GPU with ROCm/HIP (Windows)
+
+A whisper.cpp build with the HIP backend runs on the Radeon iGPU on Windows
+(ROCm is technically Linux-only, but the HIP runtime ships for Windows and the
+780M is `gfx1103`). The one blocker is rocBLAS: it aborts with
+
+```
+rocBLAS error: Cannot read ...\rocblas\library/TensileLibrary.dat ... for GPU arch : gfx1103
+```
+
+when the Tensile kernels for that gfx target are not beside `rocblas.dll`. A
+llama.cpp ROCm install usually ships them for several gfx targets, so point
+rocBLAS at that folder and the same build works:
+
+```powershell
+$env:ROCBLAS_TENSILE_LIBPATH = "C:\Users\me\.unsloth\llama.cpp\build\bin\Release\rocblas\library"
+```
+
+`tools/run_whisper_rocm.ps1` does this and starts `whisper-server`:
+
+```powershell
+.\tools\run_whisper_rocm.ps1 -Model C:\models\ggml-base-q8_0.bin
+```
+
+Measured on the Ryzen 7 PRO 8845HS + Radeon 780M (whisper base q8_0):
+
+| Audio | CPU (whisper.cpp) | iGPU (ROCm/HIP) |
+|---|---|---|
+| 11 s | 1,25 s | 0,39 s |
+| 60 s | 5,36 s | 1,75 s |
+
+That is about 3x faster than the CPU, with the same transcript. Without the
+env var the HIP build still detects the GPU but the first GEMM aborts.
+
 ## Qwen3-ASR
 
 `qwen3-asr-0.6b` and `qwen3-asr-1.7b` run through Transformers. On Windows AMD
@@ -84,6 +118,38 @@ with `LENSWRIGHT_ASR_DEVICE=cpu`; thread count follows
 ```powershell
 python pc\scripts\transcribe_recordings.py --root C:\Users\me\Music\Recordings
 ```
+
+## AMD Ryzen AI NPU (optional)
+
+Some AMD laptops (e.g. Ryzen 7 PRO 8845HS, Ryzen AI 300) have an XDNA NPU.
+Lenswright uses it only through ONNX Runtime's **VitisAI execution provider**,
+which exists only when the AMD Ryzen AI runtime is installed - so on every
+other machine nothing changes.
+
+What the NPU is good for: small INT8 CNN graphs (image classification,
+object detection, OCR text detection). LLM/VLM decoder graphs are not
+accelerated on first-generation XDNA1 hardware.
+
+1. Install the Ryzen AI runtime (AMD's installer creates
+   `C:\Program Files\RyzenAI\ryzen-ai-1.9.0`). The Python server needs the
+   VitisAI ONNX Runtime wheel from that install
+   (`onnxruntime_vitisai-1.30.0-*.whl`) inside its own venv - install it only
+   on machines that actually have the NPU.
+2. Point Lenswright at it and opt in:
+
+```powershell
+$env:RYZEN_AI_INSTALLATION_PATH = "C:\Program Files\RyzenAI\1.9.0"
+$env:LENSWRIGHT_NPU = "1"                 # opt in (default: off)
+$env:LENSWRIGHT_ONNX_PROVIDER = "npu"     # or force it for one run
+```
+
+Optional tuning: `LENSWRIGHT_VITISAI_TARGET` (default `X1` = Hawk Point),
+`LENSWRIGHT_VITISAI_CONFIG` (path to `vaip_config.json`),
+`LENSWRIGHT_VITISAI_XCLBIN`. `LENSWRIGHT_NPU=0` disables NPU detection.
+
+The local NPU inference server used for OCR experiments lives in
+`E:\AI\RyzenAI\scripts\npu_server.py` (`/health`, `/classify`, `/detect`,
+`/ocr` on port 8137).
 
 ## Honest limits
 

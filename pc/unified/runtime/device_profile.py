@@ -168,11 +168,55 @@ def _vram_gb(value: Any) -> float | None:
     return round(number / 1024, 1) if "mb" in str(value).lower() else round(number, 1)
 
 
+def _windows_gpus() -> list[dict[str, Any]]:
+    """Every display adapter on Windows (Intel/AMD iGPU, dGPU) via CIM.
+
+    nvidia-smi only knows NVIDIA, so the Intel and AMD adapters were invisible.
+    """
+    raw = _run([
+        "powershell", "-NoProfile", "-NonInteractive", "-Command",
+        "Get-CimInstance Win32_VideoController | "
+        "Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json -Compress",
+    ], timeout=15)
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    gpus = []
+    for item in data:
+        name = str(item.get("Name") or "").strip()
+        if not name:
+            continue
+        lowered = name.lower()
+        vendor = "unknown"
+        for candidate in ("nvidia", "amd", "ati", "radeon", "intel", "apple"):
+            if candidate in lowered:
+                vendor = {"ati": "amd", "radeon": "amd"}.get(candidate, candidate)
+                break
+        ram = item.get("AdapterRAM")
+        gpus.append({
+            "vendor": vendor,
+            "name": name,
+            "dedicated_vram_gb": round(int(ram) / 1024**3, 1) if ram else None,
+            "free_vram_gb": None,
+            "used_vram_gb": None,
+            "driver": item.get("DriverVersion") or None,
+            "source": "win32_VideoController",
+        })
+    return gpus
+
+
 def gpu_profile() -> list[dict[str, Any]]:
     gpus = nvidia_gpus()
     if sys.platform == "darwin":
         gpus.extend(_macos_gpus())
-    elif not sys.platform.startswith("win"):
+    elif sys.platform.startswith("win"):
+        gpus.extend(_windows_gpus())
+    else:
         gpus.extend(_linux_gpus())
     # De-duplicate by name/source while keeping NVIDIA's richer memory data.
     seen: set[tuple[str, str]] = set()

@@ -66,11 +66,49 @@ pub fn accelerator() -> &'static str {
     "cpu"
 }
 
+/// `LENSWRIGHT_NPU=0|false|off` disables NPU detection explicitly.
+fn npu_disabled_by_env(value: Option<&str>) -> bool {
+    matches!(
+        value.map(|v| v.trim().to_ascii_lowercase()).as_deref(),
+        Some("0") | Some("false") | Some("off") | Some("no")
+    )
+}
+
+/// Whether an AMD Ryzen AI NPU is present on this machine.
+///
+/// The NPU is an optional helper accelerator: on Windows the Ryzen AI runtime
+/// installs under `C:\Program Files\RyzenAI` (or `RYZEN_AI_INSTALLATION_PATH`),
+/// on Linux the amdxdna driver exposes `/dev/accel`. Everything else reports
+/// false, so no other platform changes behaviour.
+pub fn npu_present() -> bool {
+    if npu_disabled_by_env(std::env::var("LENSWRIGHT_NPU").ok().as_deref()) {
+        return false;
+    }
+    if cfg!(windows) {
+        let root = std::env::var("RYZEN_AI_INSTALLATION_PATH")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("C:/Program Files/RyzenAI"));
+        root.is_dir()
+    } else if cfg!(target_os = "linux") {
+        std::path::Path::new("/dev/accel").is_dir() || std::path::Path::new("/dev/xdna").is_dir()
+    } else {
+        false
+    }
+}
+
 pub fn summary() -> Value {
     json!({
         "platform": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "accelerator": accelerator(),
+        "npu": npu_present(),
+        "npu_hint": if npu_present() {
+            "AMD Ryzen AI NPU found; ONNX INT8 models can use it with LENSWRIGHT_NPU=1 (see docs/AMD.md)"
+        } else {
+            ""
+        },
         "cpu_threads": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
         "vulkan": vulkan_loader(),
         "whisper_vulkan_hint": if vulkan_loader() {
@@ -90,6 +128,14 @@ mod tests {
         assert!(drm_vendor_is_amd("0x1002\n"));
         assert!(!drm_vendor_is_amd("0x10de"));
         assert!(!drm_vendor_is_amd(""));
+    }
+
+    #[test]
+    fn npu_env_disable_is_honored() {
+        assert!(npu_disabled_by_env(Some("0")));
+        assert!(npu_disabled_by_env(Some(" OFF ")));
+        assert!(!npu_disabled_by_env(Some("1")));
+        assert!(!npu_disabled_by_env(None));
     }
 
     #[test]

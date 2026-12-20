@@ -8,7 +8,14 @@ Two jobs:
               skipped; CUDA (if available) or CPU is used.
    - `generic`: FP32/FP16 models. CUDA first, then DirectML, then CPU.
 
-Override with `LENSWRIGHT_ONNX_PROVIDER=cuda|rocm|dml|cpu` (default: auto).
+3. Offer the AMD Ryzen AI NPU when the installed onnxruntime has the VitisAI
+   execution provider. That only happens on a machine with the Ryzen AI
+   runtime, so the NPU is optional: every other machine behaves exactly as
+   before. The NPU is never selected in `auto` unless `LENSWRIGHT_NPU=1`
+   (INT8 QDQ CNN graphs are what it accelerates well; LLM/diffusion graphs
+   are not).
+
+Override with `LENSWRIGHT_ONNX_PROVIDER=cuda|rocm|dml|cpu|npu` (default: auto).
 """
 
 import logging
@@ -76,6 +83,51 @@ _CUDA_OPTS = {
 }
 _CUDA = ("CUDAExecutionProvider", _CUDA_OPTS)
 
+_VITISAI = "VitisAIExecutionProvider"
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = (os.environ.get(name) or "").strip().lower()
+    if not raw:
+        return default
+    if raw in ("0", "false", "off", "no"):
+        return False
+    return True
+
+
+def vitisai_options() -> dict:
+    """Provider options for the Ryzen AI NPU (XDNA1/XDNA2).
+
+    `target` X1 is Phoenix/Hawk Point (XDNA1); X2/X3 are newer parts. The
+    config file ships with the Ryzen AI runtime; paths can be overridden for
+    a custom install.
+    """
+    opts: dict = {"target": (os.environ.get("LENSWRIGHT_VITISAI_TARGET") or "X1").strip()}
+    config = (os.environ.get("LENSWRIGHT_VITISAI_CONFIG") or "").strip()
+    if not config:
+        root = (os.environ.get("RYZEN_AI_INSTALLATION_PATH") or "").strip()
+        if root:
+            candidate = Path(root) / "voe-4.0-win_amd64" / "vaip_config.json"
+            if candidate.is_file():
+                config = str(candidate)
+    if config:
+        opts["config_file"] = config
+    xclbin = (os.environ.get("LENSWRIGHT_VITISAI_XCLBIN") or "").strip()
+    if xclbin:
+        opts["xclbin"] = xclbin
+    return opts
+
+
+def npu_available() -> bool:
+    """True when this onnxruntime build can run on an AMD Ryzen AI NPU.
+
+    Detection is the execution provider itself: a plain `pip install
+    onnxruntime` has no VitisAI EP, so the check is false everywhere else.
+    """
+    if not _env_flag("LENSWRIGHT_NPU", default=True):
+        return False
+    return _VITISAI in available_providers()
+
 
 def pick_providers(kind: str = "generic") -> list:
     """Return the provider list for a model kind (`qdq` or `generic`)."""
@@ -95,8 +147,13 @@ def pick_providers(kind: str = "generic") -> list:
             return ["CPUExecutionProvider"]
         return (["DmlExecutionProvider", "CPUExecutionProvider"]
                 if "DmlExecutionProvider" in avail else ["CPUExecutionProvider"])
+    if override == "npu":
+        return ([(_VITISAI, vitisai_options()), "CPUExecutionProvider"]
+                if _VITISAI in avail else ["CPUExecutionProvider"])
 
     # auto
+    if _VITISAI in avail and _env_flag("LENSWRIGHT_NPU"):
+        return [(_VITISAI, vitisai_options()), "CPUExecutionProvider"]
     if "CUDAExecutionProvider" in avail:
         return [_CUDA, "CPUExecutionProvider"]
     if kind != "qdq" and "ROCMExecutionProvider" in avail:
@@ -116,5 +173,6 @@ def provider_label(providers: list) -> str:
         "CUDAExecutionProvider": "cuda",
         "ROCMExecutionProvider": "rocm",
         "DmlExecutionProvider": "directml",
+        "VitisAIExecutionProvider": "npu",
         "CPUExecutionProvider": "cpu",
     }.get(p, p)

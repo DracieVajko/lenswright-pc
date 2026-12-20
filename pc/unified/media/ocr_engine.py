@@ -10,6 +10,9 @@ and selected on `POST /v1/images/ocr` (`model=`). Supported families:
               LightOnOCR, PaddleOCR-VL, Qianfan-OCR). The processor embeds the
               image in the chat message and tokenises it in one call.
   idefics3    Granite-Docling: takes a plain prompt and returns DocTags/Markdown.
+  ppocr-npu   PP-OCRv4 INT8 running on an AMD Ryzen AI NPU through a local NPU
+              server (`LENSWRIGHT_NPU_OCR_URL`, e.g. http://127.0.0.1:8137).
+              Optional: on machines without the server it is simply unavailable.
 
 Weights live in pc/models/<id>; download them with `download_models.py <id>`
 or the WebUI catalog.
@@ -110,6 +113,14 @@ OCR_SPECS = {
         "license": "Apache-2.0",
         "size_gb": 2.0,
     },
+    "ppocr-npu": {
+        "repo": "local:npu-server",
+        "family": "ppocr-npu",
+        "label": "PP-OCRv4 INT8 on AMD Ryzen AI NPU (local server)",
+        "license": "Apache-2.0",
+        "size_gb": 0.0,
+        "external": True,
+    },
     "qianfan-ocr": {
         "repo": "baidu/Qianfan-OCR",
         "family": "native-vl",
@@ -125,6 +136,28 @@ LANG_NAMES = {
     "fr": "Français", "es": "Español", "it": "Italiano", "pl": "Polski",
     "ru": "Русский", "uk": "Українська", "hu": "Magyar",
 }
+
+
+NPU_OCR_MODEL_ID = "ppocr-npu"
+
+
+def npu_ocr_url() -> str:
+    """Base URL of the local NPU inference server ("" when not configured)."""
+    return (os.environ.get("LENSWRIGHT_NPU_OCR_URL") or "").strip().rstrip("/")
+
+
+def npu_ocr_available(timeout: float = 1.5) -> bool:
+    """True when the NPU server answers /health (never raises)."""
+    url = npu_ocr_url()
+    if not url:
+        return False
+    try:
+        import urllib.request
+
+        with urllib.request.urlopen(url + "/health", timeout=timeout) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
 
 
 def _has_weights(d: Path) -> bool:
@@ -182,10 +215,24 @@ class OCREngine:
         self.last_error = ""
 
     def is_installed(self) -> bool:
+        if self.family == "ppocr-npu":
+            return npu_ocr_available()
         return _has_weights(Path(self.model_dir))
 
     def init(self) -> bool:
         if self._loaded:
+            return True
+        if self.family == "ppocr-npu":
+            # The NPU server owns the models; nothing is loaded in this process.
+            if not npu_ocr_available():
+                self.last_error = (
+                    f"NPU OCR server not reachable at {npu_ocr_url() or '(unset)'} - "
+                    "start npu_server.py and set LENSWRIGHT_NPU_OCR_URL")
+                logger.warning("OCR model %s not loaded: %s", self.model_id, self.last_error)
+                return False
+            self.last_error = ""
+            self._loaded = True
+            self.last_used = time.time()
             return True
         if not _TORCH_AVAILABLE:
             self.last_error = "transformers/torch not installed"
@@ -253,6 +300,9 @@ class OCREngine:
 
     def release(self) -> bool:
         had = self._loaded or self.model is not None or self.processor is not None
+        if self.family == "ppocr-npu":
+            self._loaded = False
+            return had
         self.processor = None
         self.model = None
         self._loaded = False
@@ -415,6 +465,33 @@ class OCREngine:
                 return _run_once()
             raise
 
+    def _npu_transcribe(self, image, language: str) -> str:
+        """POST the image to the NPU server's /ocr and join the detected lines."""
+        import io
+        import json
+        import urllib.parse
+        import urllib.request
+
+        lang = "ch" if str(language or "").lower().startswith(("zh", "ch")) else "en"
+        buf = io.BytesIO()
+        image.convert("RGB").save(buf, format="PNG")
+        boundary = "----lenswright-npu"
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="image"; filename="page.png"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode() + buf.getvalue() + f"\r\n--{boundary}--\r\n".encode()
+        url = f"{npu_ocr_url()}/ocr?lang={urllib.parse.quote(lang)}"
+        req = urllib.request.Request(
+            url, data=body, method="POST",
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        if payload.get("error"):
+            raise RuntimeError(payload["error"])
+        lines = [line.get("text", "") for line in payload.get("lines") or []]
+        return "\n".join(line for line in lines if line.strip()).strip()
+
     def transcribe_pil(self, image, language: str = "auto",
                        task: str = "ocr") -> str:
         """Run OCR on a PIL image.
@@ -424,6 +501,10 @@ class OCREngine:
         page from a crashed model.
         """
         try:
+            if self.family == "ppocr-npu":
+                if not self.init():
+                    raise RuntimeError(self.last_error or "NPU OCR server unavailable")
+                return self._npu_transcribe(image, language)
             prompt = self._prompt(task, language)
             return self.generate_pil(image, prompt)
         except Exception as e:

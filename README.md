@@ -102,6 +102,21 @@ the server keeps running in the background.
 Model weights are **not** included. They are downloaded on demand and are
 ignored by Git.
 
+Each runtime needs its **own** weights - there is no single shared file even
+when the container format is the same:
+
+| Runtime | Weight format | Example |
+|---|---|---|
+| llama.cpp (chat/VLM) | GGUF | `Qwen3-8B-Q4_K_M.gguf` |
+| stable-diffusion.cpp | GGUF | `stable-diffusion-v1-5-Q4_0.gguf` |
+| whisper.cpp | GGML `.bin` | `ggml-base-q8_0.bin` |
+| OCR / VLM (Transformers) | HF folder | `granite-docling-gguf/` |
+| ONNX engines | `.onnx` + data | LCM / Real-ESRGAN |
+
+Two GGUF files are not interchangeable: each runtime defines its own tensor
+layout. The catalogue (`/v1/catalogue/models`) lists which runtime a model
+belongs to.
+
 ## Models
 
 The catalogue is one merged list (`data/catalogue/` → `/v1/catalogue/models`)
