@@ -7,6 +7,18 @@
 - **Android app** - separate repo: [DracieVajko/lenswright](https://github.com/DracieVajko/lenswright).
   Never add Android source here; Android docs belong to the Android repo.
 
+## Feature parity rule (mandatory)
+
+PC and Android are two clients of the same Lenswright contract; they must ship
+the same features, endpoints, request/response shapes and model/settings
+semantics in the **same change**. Whenever a feature is implemented or changed
+on one platform, implement the matching change on the other immediately,
+without waiting for the user to ask again. If a platform cannot run part of it
+locally (for example a PC-only model or desktop-only WebUI/file-manager action),
+still expose the same route with an honest `503`/`400` reason and document the
+platform limitation in `docs/` and `README.md`. Keep the shared contract docs
+and tests in sync on both sides.
+
 ## Repository hygiene (enforced by .githooks/pre-commit)
 
 Never commit:

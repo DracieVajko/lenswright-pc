@@ -417,6 +417,325 @@ def run_task(task_id: str):
         return JSONResponse(status_code=500, content={"error": str(e)[:200]})
 
 
+# ---------- video analyze (transcript + on-screen OCR) ----------
+
+MAX_VIDEO_UPLOAD_SIZE = 2 * 1024 * 1024 * 1024
+_VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".wmv",
+               ".mpeg", ".mpg", ".m4v", ".ts", ".3gp",
+               ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".opus", ".aac"}
+
+
+def _video_executor():
+    """One heavy video job at a time; ASR and OCR are CPU-bound."""
+    global _VIDEO_POOL
+    if _VIDEO_POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _VIDEO_POOL = ThreadPoolExecutor(max_workers=1,
+                                         thread_name_prefix="video-analyze")
+    return _VIDEO_POOL
+
+
+_VIDEO_POOL = None
+
+
+def _default_ocr_model() -> str:
+    """Prefer PaddleOCR-VL 1.6 for SK+EN, else the first installed OCR model."""
+    ordered = ("paddleocr-vl-1.6", "glm-ocr", "ovis-ocr2",
+               "nemotron-ocr-0", "granite-docling-258m",
+               "lightonocr-2-1b", "qwen3-vl-2b", "qianfan-ocr")
+    models_dir = Path(__file__).resolve().parent.parent.parent / "models"
+    for model_id in ordered:
+        d = models_dir / model_id
+        try:
+            if ((d / "config.json").is_file()
+                    and ((d / "model.safetensors").is_file()
+                         or (d / "model.safetensors.index.json").is_file()
+                         or any(d.glob("*.safetensors")))):
+                return model_id
+        except OSError:
+            continue
+    return "paddleocr-vl-1.6"
+
+
+def _video_progress_callback(rid: str):
+    def progress(**fields):
+        if not rid:
+            return
+        done = fields.pop("done", None)
+        total = fields.pop("total", None)
+        message = fields.pop("message", None)
+        if fields:
+            _job_patch(rid, **fields)
+        if done is not None or total is not None or message is not None:
+            _job_update(rid, done=done, total=total, message=message)
+    return progress
+
+
+def _video_transcribe_callback(rid: str):
+    def transcribe_video_audio(audio_path: str, model: str, language,
+                               job_id: str = ""):
+        wanted = model or "turbo"
+        _context().manager.ensure("audio", wanted)
+        _context().manager.set_loading("audio", wanted, True)
+        try:
+            return _transcribe_chunked(
+                Path(audio_path), wanted, language,
+                rid=job_id or rid)
+        finally:
+            _context().manager.set_loading("audio", wanted, False)
+    return transcribe_video_audio
+
+
+def _video_ocr_callback():
+    def ocr_video_frame(frame_path: Path, language: str, model: str,
+                        max_new_tokens: int | None = None):
+        from unified.media.ocr_engine import acquire_ocr_engine
+        engine = acquire_ocr_engine(model or "auto")
+        if not engine.is_installed():
+            raise RuntimeError(f"OCR model not installed: {engine.model_id}")
+        if not engine.init():
+            raise RuntimeError(
+                getattr(engine, "last_error", "") or
+                f"OCR model failed to load: {engine.model_id}")
+        text = engine.transcribe(
+            str(frame_path), language=language or "auto", task="ocr",
+            max_new_tokens=max_new_tokens)
+        return text, engine.model_id
+    return ocr_video_frame
+
+
+def _video_release_asr():
+    try:
+        release_whisper_cache()
+    finally:
+        try:
+            import gc
+            gc.collect()
+        except Exception:
+            pass
+
+
+def _video_release_ocr():
+    try:
+        from unified.media.ocr_engine import reset_ocr_engine
+        reset_ocr_engine()
+    finally:
+        try:
+            import gc
+            gc.collect()
+        except Exception:
+            pass
+
+
+def _run_video_job(rid: str, input_path: Path, source_name: str,
+                   options: dict, transcript_segments: list[dict] | None = None):
+    from unified.media import video_pipeline as vp
+    opt = vp.parse_options(options)
+    progress = _video_progress_callback(rid)
+    return vp.analyze_video(
+        input_path,
+        _context().output_dir(),
+        options=opt,
+        transcribe_fn=_video_transcribe_callback(rid),
+        ocr_fn=_video_ocr_callback(),
+        release_asr=_video_release_asr,
+        release_ocr=_video_release_ocr,
+        progress=progress,
+        cancel=(lambda: _job_cancelled(rid)) if rid else None,
+        transcript_segments=transcript_segments,
+        job_id=rid,
+        source_name=source_name,
+    )
+
+
+def run_video_analyze_sync(video_path: str | Path, options: dict,
+                           transcript_segments: list[dict] | None = None):
+    """Run the pipeline on the shared single-slot queue (scheduled Tasks)."""
+    fut = _video_executor().submit(
+        _run_video_job, "", Path(video_path), Path(video_path).name,
+        options, transcript_segments)
+    return fut.result()
+
+
+@router.post("/v1/video/analyze")
+async def video_analyze(
+    file: UploadFile = File(default=None),
+    mode: str = Form(default="transcript+ocr"),
+    order: str = Form(default="asr_first"),
+    asr_model: str = Form(default=""),
+    language: str = Form(default="sk"),
+    ocr_model: str = Form(default=""),
+    scene_threshold: float = Form(default=0.30),
+    max_fps: float = Form(default=0.5),
+    dedupe: bool = Form(default=True),
+    ocr_min_chars: int = Form(default=3),
+    ocr_max_side: int = Form(default=960),
+    ocr_max_tokens: int = Form(default=512),
+    dedupe_threshold: int = Form(default=6),
+    output: str = Form(default=""),
+    outputs: str = Form(default=""),
+    transcript_file: UploadFile = File(default=None),
+    request_id: str = Form(default=""),
+):
+    """Start a background video transcription + OCR job.
+
+    Returns a task id immediately; poll `/v1/tasks/{id}` or `/v1/jobs/{id}`.
+    """
+    from unified.media import video_pipeline as vp
+
+    if file is None:
+        return JSONResponse(status_code=400,
+                            content={"error": "missing file"})
+    suffix = os.path.splitext(file.filename or "")[1].lower()
+    if suffix and suffix not in _VIDEO_EXTS:
+        return JSONResponse(status_code=415, content={
+            "error": f"Unsupported format: {suffix}. Supported: "
+                     + ", ".join(sorted(_VIDEO_EXTS))})
+    raw = {
+        "mode": mode,
+        "order": order,
+        "asr_model": asr_model or "turbo",
+        "language": language,
+        "ocr_model": ocr_model or _default_ocr_model(),
+        "scene_threshold": scene_threshold,
+        "max_fps": max_fps,
+        "dedupe": dedupe,
+        "ocr_min_chars": ocr_min_chars,
+        "ocr_max_side": ocr_max_side,
+        "ocr_max_tokens": ocr_max_tokens,
+        "dedupe_threshold": dedupe_threshold,
+        "outputs": outputs or output or list(vp.DEFAULT_OUTPUTS),
+    }
+    try:
+        opt = vp.parse_options(raw)
+    except ValueError as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+
+    transcript_segments = None
+    if transcript_file is not None:
+        try:
+            tbytes = await transcript_file.read()
+            if len(tbytes) > 100 * 1024 * 1024:
+                return JSONResponse(status_code=413,
+                                    content={"error": "transcript file too large"})
+            transcript_segments = vp.parse_transcript(
+                tbytes, transcript_file.filename or "")
+            if not transcript_segments:
+                return JSONResponse(status_code=400, content={
+                    "error": "could not parse transcript_file (JSON or SRT)"})
+        except Exception as e:
+            return JSONResponse(status_code=400, content={
+                "error": f"invalid transcript_file: {str(e)[:200]}"})
+
+    work_dir = Path(tempfile.mkdtemp(prefix="lw-video-upload-"))
+    input_path = work_dir / f"input{suffix or '.mp4'}"
+    size = 0
+    try:
+        with open(input_path, "wb") as out:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_VIDEO_UPLOAD_SIZE:
+                    out.close()
+                    input_path.unlink(missing_ok=True)
+                    shutil.rmtree(work_dir, ignore_errors=True)
+                    return JSONResponse(status_code=413, content={
+                        "error": "File too large",
+                        "limit_mb": MAX_VIDEO_UPLOAD_SIZE // (1024 * 1024)})
+                out.write(chunk)
+    except Exception as e:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        return JSONResponse(status_code=500, content={
+            "error": f"upload failed: {str(e)[:200]}"})
+    if size == 0:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        return JSONResponse(status_code=400, content={"error": "Empty file uploaded"})
+
+    rid = (request_id or "").strip() or f"vid-{uuid.uuid4().hex[:8]}"
+    source_name = file.filename or input_path.name
+    _job_start(rid, "video_analyze", 0.0, f"queued mode={opt.mode}")
+    _job_patch(
+        rid, state="queued", stage="queued", mode=opt.mode, order=opt.order,
+        asr_model=opt.asr_model, ocr_model=opt.ocr_model,
+        frames_done=0, frames_total=0, asr_done=False, outputs=[],
+        queued_at=time.time(),
+    )
+
+    def worker():
+        _job_patch(rid, state="running", stage="starting")
+        try:
+            res = _run_video_job(rid, input_path, source_name, raw,
+                                 transcript_segments=transcript_segments)
+            _job_patch(rid, result=res, outputs=res.get("outputs", []),
+                       stage="done", asr_done=("speech_segments" in res),
+                       frames_done=res.get("stats", {}).get("frames_kept", 0),
+                       frames_total=res.get("stats", {}).get("frames_kept", 0),
+                       elapsed=res.get("elapsed", 0))
+            _job_update(rid, done=1, total=1, message="done")
+            _job_finish(rid, "done")
+        except (JobCancelled, vp.VideoCancelled):
+            _job_finish(rid, "cancelled", "cancelled")
+        except Exception as e:
+            logger.exception("video analyze job %s failed: %s", rid, e)
+            _job_finish(rid, "error", str(e)[:300])
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+    try:
+        _video_executor().submit(worker)
+    except Exception as e:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        _job_finish(rid, "error", f"queue failed: {str(e)[:200]}")
+        return JSONResponse(status_code=503, content={
+            "error": "video queue unavailable", "detail": str(e)[:200]})
+    return JSONResponse(status_code=202, content={
+        "task_id": rid,
+        "id": rid,
+        "request_id": rid,
+        "state": "queued",
+        "mode": opt.mode,
+        "order": opt.order,
+        "status_url": f"/v1/tasks/{rid}",
+        "job_url": f"/v1/jobs/{rid}",
+    })
+
+
+@router.get("/v1/tasks/{task_id}")
+def get_task(task_id: str):
+    with _JOBS_LOCK:
+        job = _JOBS.get(task_id)
+    if job and job.get("kind") == "video_analyze":
+        return _job_snapshot(task_id)
+    try:
+        sched = _task_scheduler()
+        if sched is None:
+            return JSONResponse(status_code=503,
+                                content={"error": "task scheduler not running"})
+        task = sched.get_task(task_id)
+        if task is None:
+            return JSONResponse(status_code=404,
+                                content={"error": f"task not found: {task_id}"})
+        return task
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)[:200]})
+
+
+@router.post("/v1/tasks/{task_id}/cancel")
+def cancel_task(task_id: str):
+    with _JOBS_LOCK:
+        job = _JOBS.get(task_id)
+        if job and job.get("kind") == "video_analyze":
+            if job.get("state") not in ("running", "queued"):
+                return {"id": task_id, "state": job.get("state"),
+                        "cancelled": False}
+            job["cancel"] = True
+            return {"id": task_id, "state": "cancelling", "cancelled": True}
+    return JSONResponse(status_code=404,
+                        content={"error": f"video job not found: {task_id}"})
+
+
 @router.post("/v1/images/colorize")
 def colorize(req: ColorizeRequest):
     rid = req.request_id or f"req-{uuid.uuid4().hex[:8]}"
@@ -950,6 +1269,15 @@ def _job_update(rid: str, done: float | None = None, total: float | None = None,
         total = job["total"]
         if total > 0:
             job["percent"] = int(max(0, min(100, 100.0 * job["done"] / total)))
+
+
+def _job_patch(rid: str, **fields) -> None:
+    """Attach arbitrary pipeline fields (stage, frames_done, ...) to a job."""
+    with _JOBS_LOCK:
+        job = _JOBS.get(rid)
+        if not job:
+            return
+        job.update(fields)
 
 
 def _job_finish(rid: str, state: str = "done", error: str = "") -> None:
@@ -3013,7 +3341,7 @@ def cancel_job(rid: str):
         job = _JOBS.get(rid)
         if not job:
             return JSONResponse(status_code=404, content={"error": "unknown job"})
-        if job["state"] != "running":
+        if job["state"] not in ("running", "queued"):
             return {"id": rid, "state": job["state"], "cancelled": False}
         job["cancel"] = True
     logger.info("job %s: cancel requested", rid)

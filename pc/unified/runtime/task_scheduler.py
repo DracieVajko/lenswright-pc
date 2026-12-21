@@ -56,7 +56,8 @@ def validate_task(task: dict) -> None:
 
 class TaskScheduler:
     """Background scheduler for recurring automated tasks."""
-    def __init__(self, output_dir: Path | None = None, transcribe_fn=None, llm_fn=None):
+    def __init__(self, output_dir: Path | None = None, transcribe_fn=None, llm_fn=None,
+                 video_fn=None):
         self.output_dir = Path(output_dir) if output_dir else Path("output")
         self._tasks: list[dict] = []
         self._lock = threading.Lock()
@@ -64,6 +65,7 @@ class TaskScheduler:
         self._stop = threading.Event()
         self._transcribe_fn = transcribe_fn
         self._llm_fn = llm_fn
+        self._video_fn = video_fn
         self._running: set[str] = set()
         self._load()
 
@@ -236,6 +238,44 @@ class TaskScheduler:
                             })
                             result["errors"].append(msg[:300])
                     result["steps"].append({"step": "transcribe", "results": transcribed})
+                elif step_type == "video_analyze":
+                    if self._video_fn is None:
+                        msg = "video_analyze: no video pipeline configured"
+                        result["errors"].append(msg)
+                        result["steps"].append({"step": "video_analyze", "error": msg})
+                        continue
+                    video_files = list(found_files)
+                    if step.get("file"):
+                        video_files.append(str(step["file"]))
+                    options = {
+                        key: step[key] for key in (
+                            "mode", "order", "asr_model", "language",
+                            "ocr_model", "scene_threshold", "max_fps",
+                            "dedupe", "dedupe_threshold", "ocr_min_chars",
+                            "outputs", "output")
+                        if key in step
+                    }
+                    results = []
+                    for fpath in video_files:
+                        try:
+                            out = self._video_fn(fpath, options)
+                            results.append({
+                                "file": fpath, "status": "ok",
+                                "outputs": out.get("outputs", []),
+                                "stats": out.get("stats", {}),
+                                "elapsed": out.get("elapsed", 0),
+                            })
+                        except Exception as e:
+                            msg = f"video_analyze {fpath}: {e}"
+                            logger.warning(msg)
+                            results.append({
+                                "file": fpath, "status": "error",
+                                "error": str(e)[:300],
+                            })
+                            result["errors"].append(msg[:300])
+                    result["steps"].append({
+                        "step": "video_analyze", "results": results,
+                    })
                 elif step_type == "llm_process":
                     prompt = step.get("prompt", "Clean up this transcript.")
                     provider = step.get("provider", "none")

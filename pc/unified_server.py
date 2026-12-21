@@ -258,10 +258,15 @@ async def lifespan(application):
                 text, instruction=instruction, target_lang=language or "sk",
                 operation=operation)
 
+        def _task_video(video_path, options):
+            from unified.media.media_routes import run_video_analyze_sync
+            return run_video_analyze_sync(video_path, options)
+
         _task_scheduler = TaskScheduler(
             output_dir=OUTPUT_DIR,
             transcribe_fn=_task_transcribe,
             llm_fn=_task_llm,
+            video_fn=_task_video,
         )
         _task_scheduler.start()
         logger.info("task scheduler started")
@@ -1695,6 +1700,27 @@ def _warm_ocr_model(model_id: str) -> tuple[bool, str]:
     except Exception as e:
         logger.warning("warm-up failed for %s: %s", model_id, e)
         return False, str(e)[:300]
+
+
+@app.get("/v1/models/resident")
+def models_resident():
+    """What is loaded right now. Mirrors the Rust server's payload so the WebUI
+    can poll one endpoint on either server (it used to 404 here)."""
+    resident = []
+    try:
+        from unified.media.ocr_engine import ocr_idle_seconds, ocr_resident
+        idle = ocr_idle_seconds()
+        for model_id in ocr_resident():
+            resident.append({"id": model_id, "model": model_id, "idle_secs": idle})
+    except Exception as e:  # never fail the endpoint for an optional engine
+        logger.warning("resident model check failed: %s", e)
+    loaded = bool(resident)
+    return {
+        "loaded": loaded,
+        "resident": resident,
+        "note": ("A model is resident and ready; it unloads after the idle timeout."
+                 if loaded else "No model is loaded. The next job loads one on demand."),
+    }
 
 
 @app.get("/v1/models/warm")

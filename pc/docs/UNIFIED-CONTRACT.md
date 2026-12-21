@@ -30,6 +30,9 @@ Legacy: the old `WhisperApi :4444/v1/audio/*` remains as a shim to `:8101/v1/aud
 | POST | `/v1/images/restore` | JSON `{image b64, prompt?, strength?, steps?, guidance?, image_guidance?, request_id?}` | `{image b64, elapsed, engine, request_id}` | Z-Image Turbo first (engine `zimage-turbo`), SDXL img2img as fallback with `strength` clamped to <=0.35. 503 `will not load` when neither engine is installed. |
 | POST | `/v1/images/caption` | JSON `{image b64, prompt, max_tokens, request_id}` | `{text, elapsed, engine, request_id}` (V2, Qwen3-VL-2B) |
 | POST | `/v1/images/ocr` | multipart `file + model, language, task` | `{text, model, language, task}` |
+| POST | `/v1/video/analyze` | multipart `file + mode, order, asr_model, language, ocr_model, scene_threshold, max_fps, dedupe, dedupe_threshold, ocr_min_chars, ocr_max_side, ocr_max_tokens, output, outputs, transcript_file, request_id` | `202 {task_id, id, request_id, state:"queued", mode, order, status_url, job_url}` |
+| GET | `/v1/tasks/{id}` | — | video job status `{id, kind:"video_analyze", state, stage, percent, done, total, frames_done, frames_total, asr_done, result}` or the scheduled task object |
+| POST | `/v1/tasks/{id}/cancel` | — | cancels a queued/running video analyze job |
 | POST | `/v1/chat/completions` | OpenAI vision subset `{model, messages:[{role, content:str\|[{type:text\|image_url}]}]}` | `{choices:[{message:{content}}]}` (V2, 503 without weights) |
 | GET | `/v1/settings/secrets` | - | `{hf_token, llm:{provider,base_url,model,api_key}, _configured}` - secrets masked as `****abcd` |
 | PUT | `/v1/settings/secrets` | `{hf_token?, llm?}` | same masked view; masked values are ignored, empty clears |
@@ -80,6 +83,32 @@ endpoint, including Z-Image's `prompt`, `strength` and `seed`:
 remuxes the original audio. Deterministic engines allow up to 900 frames;
 Z-Image is capped at **24 frames** because each frame is a diffusion pass
 (tens of seconds). Over the cap returns 400 with the frame count and a hint.
+
+## Video transcription + on-screen OCR
+
+`POST /v1/video/analyze` accepts an uploaded video (mp4/mkv/mov/webm/...), runs
+as a background job on a single-slot queue, and writes artifacts under
+`output/video/<name>/`: Whisper-only `transcript.json`, `transcript.srt`,
+`transcript.txt`, `transcript.md`; OCR-only `screen_text.srt`,
+`screen_text.md`, `screen_text.txt`; combined `merged.md` and `frames.zip`
+(requested subset via `output` / `outputs`; `merged.md` is always written). The whole video is never sent to a
+model: ffmpeg extracts mono 16 kHz FLAC for faster-whisper and selected 720p
+frames (scene detection + `max_fps` fallback in one pass) for dHash dedupe and
+OCR. `mode` is `transcript`, `ocr` or `transcript+ocr` (default); if the file
+lacks audio or video the mode narrows automatically. `order` is `asr_first`
+(default, releases Whisper before OCR), `ocr_first` (releases OCR before ASR)
+or `parallel`. `transcript_file` (transcription JSON or SRT) skips ASR and
+reuses an existing transcript. `ocr_max_side` (default 960 px longest side)
+and `ocr_max_tokens` (default 512) bound CPU OCR time per unique frame;
+`dedupe_threshold` defaults to 6. Frame selection is scene-change + `max_fps`
+fallback in one ffmpeg pass, then dedupe that checks both global dHash and
+block-wise edge-map changes (so localized text additions survive, while
+identical static frames are dropped); consecutive identical OCR text is
+collapsed. Progress is available through
+`/v1/jobs/{id}` and `/v1/tasks/{id}` (`frames_done`, `frames_total`,
+`asr_done`, `stage`, `percent`); cancel via `/v1/jobs/{id}/cancel` or
+`/v1/tasks/{id}/cancel`. The Tasks scheduler has a `video_analyze` step type
+for folder workflows.
 
 ## Realtime transcription (WebSocket)
 

@@ -313,6 +313,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <button id="tabOverview" role="tab" aria-selected="true" class="active" onclick="showTab('overview')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Overview</button>
 <button id="tabTxt" role="tab" aria-selected="false" onclick="showTab('txt')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/></svg>Generate</button>
 <button id="tabTr" role="tab" aria-selected="false" onclick="showTab('tr')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Transcribe</button>
+<button id="tabVid" role="tab" aria-selected="false" onclick="showTab('vid')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>Video</button>
 <button id="tabUp" role="tab" aria-selected="false" onclick="showTab('up')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M7 10l5-5 5 5M4 4h4M16 4h4"/></svg>Upscale</button>
 <button id="tabCap" role="tab" aria-selected="false" onclick="showTab('cap')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 11h14M5 16h9"/></svg>Caption</button>
 <button id="tabImg" role="tab" aria-selected="false" onclick="showTab('img')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1"/><circle cx="9" cy="10" r="1.5"/><path d="m4 18 5-4 4 3 3-2 4 4"/></svg>Edit &amp; Inpaint</button>
@@ -553,6 +554,42 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <a href="#" id="trsave" style="display:none;color:var(--accent);font-size:12px" onclick="saveTranscript();return false">Save transcript</a>
 </div>
 
+<div id="formVid" style="display:none">
+<label>Video analysis (speech transcript + on-screen OCR)</label>
+<div id="vidDrop" class="status-block" style="border-style:dashed;text-align:center;padding:16px" ondragover="event.preventDefault()" ondrop="videoDrop(event)">
+<div class="hint" style="margin:0 0 8px">Drop a video here or choose a file (mp4/mkv/mov/webm, large files allowed).</div>
+<input type="file" id="vidfile" accept="video/*,audio/*" aria-label="Video file">
+</div>
+<div class="row">
+<div><label><input type="checkbox" id="vidAsr" checked> Speech transcript (whisper)</label></div>
+<div><label><input type="checkbox" id="vidOcr" checked> Read on-screen text (OCR)</label></div>
+</div>
+<div class="row">
+<div><label>Order</label>
+<label><input type="radio" name="vidOrder" value="asr_first" checked> Whisper first, then OCR</label>
+<label><input type="radio" name="vidOrder" value="ocr_first"> OCR first, then whisper</label>
+<label><input type="radio" name="vidOrder" value="parallel"> Parallel</label>
+</div>
+</div>
+<div class="row">
+<div><label for="vidAsrModel">Whisper model</label><select id="vidAsrModel" aria-label="Video whisper model"><option value="turbo">turbo</option></select></div>
+<div><label for="vidOcrModel">OCR model</label><select id="vidOcrModel" aria-label="Video OCR model"><option value="">auto</option></select></div>
+<div><label for="vidLang">Language (empty = auto)</label><select id="vidLang"><option value="sk" selected>sk</option><option value="">auto</option><option value="cs">cs</option><option value="en">en</option><option value="de">de</option></select></div>
+</div>
+<div class="row">
+<div><label for="vidScene">Scene threshold</label><input id="vidScene" type="number" value="0.30" min="0" max="1" step="0.05"></div>
+<div><label for="vidFps">Fallback max FPS</label><input id="vidFps" type="number" value="0.5" min="0.05" max="2" step="0.05"></div>
+<div><label for="vidMinChars">Min OCR chars</label><input id="vidMinChars" type="number" value="3" min="0" max="100" step="1"></div>
+</div>
+<div class="row">
+<div><label><input type="checkbox" id="vidDedupe" checked> Drop visually identical frames (dHash)</label></div>
+<div><label for="vidTranscript">Reuse existing transcript (optional JSON/SRT)</label><input type="file" id="vidTranscript" accept=".json,.srt,application/json"></div>
+</div>
+<button class="go ico-btn" id="btnVid" onclick="runVideoAnalyze()" style="justify-content:center"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Analyze video</button>
+<div class="hint" id="vidjob"><span id="vidjobText"></span> <a href="#" id="vidstop" style="display:none;color:var(--danger)" onclick="return false">stop</a></div>
+<div id="vidout" class="hint"></div>
+</div>
+
 <div id="formCap" style="display:none">
 <label>Image to describe (SmolVLM-500M, PC engine)</label>
 <input type="file" id="capimg" accept="image/*" aria-label="Image to caption" onchange="previewRef(this,'capprev')">
@@ -713,7 +750,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <label>Folder to scan</label><input type="text" id="taskFolder" placeholder="C:/recordings">
 <label>Schedule</label><select id="taskSchedule"><option value="manual">Manual only</option><option value="interval">Every N minutes</option><option value="daily">Daily at time</option><option value="hourly">Hourly</option></select>
 <div id="taskScheduleOpts" style="margin-top:8px"></div>
-<label>Steps (comma-separated: check_folder,transcribe,llm_process,delete_source,save_output)</label><input type="text" id="taskSteps" value="check_folder,transcribe,delete_source,save_output">
+<label>Steps (comma-separated: check_folder,transcribe,video_analyze,llm_process,delete_source,save_output)</label><input type="text" id="taskSteps" value="check_folder,transcribe,delete_source,save_output">
 <label>Transcription model</label><select id="taskModel"><option value="turbo">turbo</option><option value="small">small</option><option value="medium">medium</option></select>
 <label>LLM provider (optional)</label><select id="taskLlm"><option value="none">none</option><option value="configured">configured (Settings)</option></select>
 <button class="go" onclick="createTask()" style="margin-top:8px">Create task</button>
@@ -986,6 +1023,7 @@ async function createTask(){
   const steps = stepsStr.split(',').map(s => s.trim()).filter(Boolean).map(s => {
     if (s === 'check_folder') return {type:'check_folder', folder: folder};
     if (s === 'transcribe') return {type:'transcribe', model: model};
+    if (s === 'video_analyze') return {type:'video_analyze', mode:'transcript+ocr', order:'asr_first', asr_model: model, language:'sk'};
     if (s === 'llm_process') return {type:'llm_process', prompt: 'Clean up this transcript.', provider: llm};
     if (s === 'delete_source') return {type:'delete_source'};
     if (s === 'save_output') return {type:'save_output', folder: 'output/text'};
@@ -1029,7 +1067,7 @@ async function deleteTask(id){
 }
 async function cancelModel(id){ try { await fetch('/v1/models/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}); log('stop requested: '+id); setTimeout(loadCatalog, 800); } catch(e){ log('cancel error: '+e); } }
 function saveTranscript(){ const t=document.getElementById('txtout').textContent||''; const blob=new Blob([t],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='transcript_'+Date.now()+'.txt'; a.click(); }
-const TABS = ['overview','txt','tr','up','cap','img','tools','voice','outputs','models','settings','tasks'];
+const TABS = ['overview','txt','tr','vid','up','cap','img','tools','voice','outputs','models','settings','tasks'];
 function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); } if(t==='settings'){ loadSettings(); loadResident(); loadAutostart(); } if(t==='tools') refreshToolPresets(); if(t==='voice') loadVoices(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
   // The image model selector only applies to the image tabs; showing it on
   // Transcribe/Upscale/Caption made those tabs look like they used image models.
@@ -1218,6 +1256,32 @@ async function refresh(){
     }
     const trBtn = document.getElementById('btnTr');
     if (trBtn) trBtn.disabled = !installedAudio.length;
+    // Video tab model pickers: installed models only for ASR; installed OCR
+    // models preferred (PaddleOCR-VL 1.6 first), with an auto option.
+    const vAsr = document.getElementById('vidAsrModel');
+    if (vAsr) {
+      const vPrev = vAsr.value;
+      fillSelect(vAsr, installedAudio, 'audio');
+      if (!installedAudio.length) vAsr.innerHTML = '<option value="turbo">turbo</option>';
+      else if (vPrev && installedAudio.some(x => x.id === vPrev)) vAsr.value = vPrev;
+      else {
+        const preferred = installedAudio.find(x => x.id === 'turbo') || installedAudio[0];
+        if (preferred) vAsr.value = preferred.id;
+      }
+    }
+    const vOcr = document.getElementById('vidOcrModel');
+    if (vOcr) {
+      const vPrev = vOcr.value;
+      const installedOcr = MODELS.filter(x => x.kind === 'ocr' && x.installed);
+      vOcr.innerHTML = '<option value="">auto (prefer PaddleOCR-VL)</option>';
+      for (const x of installedOcr) {
+        const o = document.createElement('option');
+        o.value = x.id;
+        o.textContent = x.id + ' (local)';
+        vOcr.appendChild(o);
+      }
+      if (vPrev && installedOcr.some(x => x.id === vPrev)) vOcr.value = vPrev;
+    }
     // Upscale models: installed only, mirroring Android.
     const upsel = document.getElementById('upmodel');
     const installedUp = upModels.filter(x => x.installed);
@@ -1682,9 +1746,9 @@ async function generateUp(){
   } catch(e){ log('ERROR: '+e); } finally { btn.disabled=false; btn.textContent='Upscale'; refresh(); }
 }
 let JOB_TIMER = null;
-function watchJob(rid){
-  const text = document.getElementById('trjobText');
-  const stop = document.getElementById('trstop');
+function watchJob(rid, textId, stopId){
+  const text = document.getElementById(textId || 'trjobText');
+  const stop = document.getElementById(stopId || 'trstop');
   stop.style.display = 'inline';
   stop.dataset.rid = rid;
   stop.onclick = (e) => { e.preventDefault(); cancelJob(rid); };
@@ -1705,14 +1769,105 @@ function watchJob(rid){
     } catch(e){ /* job gone */ }
   }, 2000);
 }
-async function cancelJob(rid){
+async function cancelJob(rid, textId){
   const target = rid || document.getElementById('trstop').dataset.rid;
   if(!target) return;
   try {
     const j = await (await fetch('/v1/jobs/' + target + '/cancel', {method:'POST'})).json();
     log('cancel: ' + JSON.stringify(j));
-    document.getElementById('trjobText').textContent = 'cancelling…';
+    const el = document.getElementById(textId || 'trjobText');
+    if (el) el.textContent = 'cancelling…';
   } catch(e){ log('cancel error: ' + e); }
+}
+function videoDrop(ev){
+  ev.preventDefault();
+  const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+  if (!f) return;
+  const inp = document.getElementById('vidfile');
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(f);
+    inp.files = dt.files;
+  } catch(e) {}
+  const label = document.getElementById('vidDrop');
+  if (label) label.querySelector('.hint').textContent = f.name + ' (' + (f.size/1024/1024).toFixed(1) + ' MB)';
+  log('video selected: ' + f.name);
+}
+let VID_TIMER = null;
+async function runVideoAnalyze(){
+  const btn = document.getElementById('btnVid');
+  const f = document.getElementById('vidfile').files[0];
+  if (!f) { alert('Pick or drop a video file'); return; }
+  const asr = document.getElementById('vidAsr').checked;
+  const ocr = document.getElementById('vidOcr').checked;
+  if (!asr && !ocr) { alert('Enable at least one of transcript or OCR'); return; }
+  const mode = (asr && ocr) ? 'transcript+ocr' : (asr ? 'transcript' : 'ocr');
+  const fd = new FormData();
+  fd.append('file', f);
+  fd.append('mode', mode);
+  const orderEl = document.querySelector('input[name="vidOrder"]:checked');
+  fd.append('order', orderEl ? orderEl.value : 'asr_first');
+  fd.append('asr_model', document.getElementById('vidAsrModel').value || 'turbo');
+  fd.append('ocr_model', document.getElementById('vidOcrModel').value || '');
+  fd.append('language', document.getElementById('vidLang').value || '');
+  fd.append('scene_threshold', document.getElementById('vidScene').value || '0.30');
+  fd.append('max_fps', document.getElementById('vidFps').value || '0.5');
+  fd.append('dedupe', document.getElementById('vidDedupe').checked ? 'true' : 'false');
+  fd.append('ocr_min_chars', document.getElementById('vidMinChars').value || '3');
+  const tf = document.getElementById('vidTranscript').files[0];
+  if (tf) fd.append('transcript_file', tf);
+  const out = document.getElementById('vidout');
+  const text = document.getElementById('vidjobText');
+  const stop = document.getElementById('vidstop');
+  out.innerHTML = '';
+  text.textContent = 'uploading ' + (f.size/1024/1024).toFixed(1) + ' MB…';
+  stop.style.display = 'none';
+  btn.disabled = true; btn.textContent = 'Uploading…';
+  appendConsole('INFO','video',`POST /v1/video/analyze mode=${mode} file=${f.name} (${(f.size/1024/1024).toFixed(1)} MB)`);
+  try {
+    const r = await fetch('/v1/video/analyze',{method:'POST',body:fd});
+    const j = await r.json();
+    if (!r.ok) { appendConsole('ERROR','video',`HTTP ${r.status}: ${JSON.stringify(j).slice(0,400)}`); alert('Error '+r.status+': '+(j.error||'')); return; }
+    const id = j.task_id || j.id;
+    text.textContent = 'queued ' + id;
+    btn.textContent = 'Analyzing…';
+    stop.style.display = 'inline';
+    stop.dataset.rid = id;
+    stop.onclick = (e) => { e.preventDefault(); cancelJob(id, 'vidjobText'); };
+    clearInterval(VID_TIMER);
+    VID_TIMER = setInterval(async () => {
+      try {
+        const s = await (await fetch('/v1/tasks/' + encodeURIComponent(id))).json();
+        const pct = s.percent || 0;
+        let detail = s.message || '';
+        if (s.frames_total) detail += ' · frames ' + (s.frames_done||0) + '/' + s.frames_total;
+        if (s.asr_done) detail += ' · ASR done';
+        text.textContent = 'job ' + (s.stage || s.state) + ' ' + pct + '%' + (detail ? ' · ' + detail : '');
+        if (s.state && s.state !== 'running' && s.state !== 'queued') {
+          clearInterval(VID_TIMER);
+          stop.style.display = 'none';
+          btn.disabled = false; btn.textContent = 'Analyze video';
+          if (s.state === 'done') {
+            const res = s.result || {};
+            const outputs = res.outputs || s.outputs || [];
+            let html = 'Done in ' + (res.elapsed || s.elapsed || '?') + 's · frames kept ' +
+              ((res.stats && res.stats.frames_kept) || 0) + ' · OCR frames ' +
+              ((res.stats && res.stats.ocr_frames) || 0) + '<br>';
+            html += outputs.map(o => '<a style="color:var(--accent)" target="_blank" rel="noopener" href="' +
+              esc(o.url || ('/v1/outputs/' + o.path)) + '">' + esc(o.path) + '</a>').join('<br>');
+            if (res.warnings && res.warnings.length) html += '<br>Warnings: ' + esc(res.warnings.join('; '));
+            out.innerHTML = html;
+            appendConsole('SUCCESS','video','done outputs=' + outputs.map(o=>o.path).join(', '));
+          } else {
+            out.textContent = 'job ' + s.state + (s.error ? ': ' + s.error : '');
+            appendConsole('ERROR','video','job ' + s.state + ' ' + (s.error||''));
+          }
+          refresh();
+        }
+      } catch(e) { /* job gone */ }
+    }, 2000);
+  } catch(e) { appendConsole('ERROR','video',String(e)); }
+  finally { btn.disabled = false; if (btn.textContent === 'Uploading…') btn.textContent = 'Analyze video'; }
 }
 
 async function generateTr(){

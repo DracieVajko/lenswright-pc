@@ -100,6 +100,11 @@ OCR_SPECS = {
         "label": "PaddleOCR-VL 1.6 (0.96B, layouts/tables/formulas)",
         "license": "Apache-2.0",
         "size_gb": 1.9,
+        # bf16 safetensors is memory-mapped: measured ~1.5 GB resident for
+        # 1.93 GB of weights, so the generic 2.2x guard would block this model
+        # on a busy 16 GB machine even after Whisper was released.
+        "ram_factor": 0.7,
+        "ram_headroom_gb": 0.15,
     },
     "lightonocr-2-1b": {
         "repo": "lightonai/LightOnOCR-2-1B",
@@ -270,8 +275,18 @@ class OCREngine:
                         self.model_dir, trust_remote_code=self.trust_remote_code)
                 # auto = accelerate decides; cpu forces full CPU (works while the
                 # GPU is busy with an LLM); cuda keeps everything on the GPU.
+                # On a CPU-only box, "auto" may disk-offload weights under
+                # memory pressure (every token then reads from disk); force
+                # full CPU when no accelerator is available.
                 device = (os.environ.get("LENSWRIGHT_OCR_DEVICE") or "auto").strip().lower()
-                device_map = device if device in ("cpu", "cuda") else "auto"
+                if device in ("cpu", "cuda"):
+                    device_map = device
+                else:
+                    try:
+                        import torch as _torch
+                        device_map = "auto" if _torch.cuda.is_available() else "cpu"
+                    except Exception:
+                        device_map = "cpu"
                 if self.model_class:
                     # Some checkpoints declare a generic model_type (LightOnOCR 2
                     # says "mistral3"), so the auto class builds the wrong module
@@ -369,7 +384,7 @@ class OCREngine:
             return self.processor(text=chat, images=[image], return_tensors="pt")
 
     def transcribe(self, image_path: str, language: str = "auto",
-                   task: str = "ocr") -> str:
+                   task: str = "ocr", max_new_tokens: int | None = None) -> str:
         """Open the file and delegate to transcribe_pil (one implementation)."""
         try:
             from PIL import Image
@@ -379,7 +394,8 @@ class OCREngine:
             self.last_error = f"cannot open image: {e}"
             logger.error("OCR image open failed (%s): %s", self.model_id, e)
             raise OCRError(f"cannot open image: {e}") from e
-        return self.transcribe_pil(image, language, task)
+        return self.transcribe_pil(image, language, task,
+                                   max_new_tokens=max_new_tokens)
 
     def generate_pil(self, image, prompt: str,
                      max_new_tokens: int | None = None) -> str:
@@ -429,7 +445,9 @@ class OCREngine:
                     **inputs,
                     max_new_tokens=max_new_tokens or self.max_new_tokens,
                     do_sample=False,
-                    use_cache=False,
+                    # KV cache is essential on CPU: without it long OCR
+                    # pages generate token-by-token over the full sequence.
+                    use_cache=True,
                 )
             input_len = inputs["input_ids"].shape[1]
             text = self.processor.decode(output[0][input_len:],
@@ -493,7 +511,8 @@ class OCREngine:
         return "\n".join(line for line in lines if line.strip()).strip()
 
     def transcribe_pil(self, image, language: str = "auto",
-                       task: str = "ocr") -> str:
+                       task: str = "ocr",
+                       max_new_tokens: int | None = None) -> str:
         """Run OCR on a PIL image.
 
         Returns the decoded text ("" for a page with no text). Raises
@@ -506,7 +525,8 @@ class OCREngine:
                     raise RuntimeError(self.last_error or "NPU OCR server unavailable")
                 return self._npu_transcribe(image, language)
             prompt = self._prompt(task, language)
-            return self.generate_pil(image, prompt)
+            return self.generate_pil(image, prompt,
+                                     max_new_tokens=max_new_tokens)
         except Exception as e:
             self.last_error = str(e)
             logger.error("OCR transcription failed (%s): %s", self.model_id, e)
@@ -579,8 +599,16 @@ def ocr_ready(model_id: str = "auto") -> bool:
 
 
 def load_ram_requirement_gb(model_id: str) -> float | None:
-    """RAM needed to load a checkpoint: weights x2 (buffer + tensors) + runtime."""
-    size = (OCR_SPECS.get(model_id) or {}).get("size_gb")
+    """RAM needed to load a checkpoint: weights x factor + runtime headroom.
+
+    Defaults to the conservative 2.2x factor; specs may override it with a
+    measured value (PaddleOCR-VL bf16 safetensors).
+    """
+    spec = OCR_SPECS.get(model_id) or {}
+    size = spec.get("size_gb")
     if not size:
         return None
-    return _ram.requirement_gb(float(size), factor=2.2, headroom_gb=1.0)
+    factor = float(spec.get("ram_factor", 2.2))
+    headroom = float(spec.get("ram_headroom_gb", 1.0))
+    return _ram.requirement_gb(float(size), factor=factor,
+                               headroom_gb=headroom)

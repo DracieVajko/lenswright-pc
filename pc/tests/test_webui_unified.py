@@ -10,7 +10,7 @@ def test_webui_has_unified_tabs():
     r = c.get("/webui")
     assert r.status_code == 200
     html = r.text
-    for tab in ("Transcribe", "Upscale", "Inpaint", "Generate", "Caption", "Tools", "Models", "Settings", "Tasks"):
+    for tab in ("Transcribe", "Video", "Upscale", "Inpaint", "Generate", "Caption", "Tools", "Models", "Settings", "Tasks"):
         assert tab in html, f"missing tab {tab}"
 
 
@@ -20,6 +20,9 @@ def test_tasks_tab_is_wired_into_the_tab_list():
     match = re.search(r"const TABS = \[(.*?)\];", html)
     assert match, "TABS array not found"
     assert "'tasks'" in match.group(1), "Tasks button exists but is missing from TABS"
+    assert "'vid'" in match.group(1), "Video button exists but is missing from TABS"
+    assert 'id="vidAsr"' in html and 'id="vidOcr"' in html
+    assert 'name="vidOrder"' in html
     assert 'id="formTasks"' in html
     assert 'id="tabTasks"' in html
 

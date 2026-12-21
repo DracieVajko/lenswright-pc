@@ -1318,3 +1318,22 @@ Unsloth Studio is AGPL-3.0; no code or assets were copied.
 Disk note (2026-12-06): drive D: reached 0 GB free during this work. Known contributors: `pc/models` 68.2 GB, `D:\AI\HFCache` 22.1 GB (including Unsloth's Qwen4-35B-A3B 16.7 GB), Android tree 3.2 GB. Nothing was deleted; cleanup needs the owner's decision.
 - [x] Android console persistence: JSON-lines store under `filesDir/console.jsonl`, bounded history, restored on launch, cleared with the console (`ConsolePersistenceTest`).
 - [x] PC product archived to the standalone public repository `DracieVajko/lenswright-pc` (snapshot of monorepo commit 915b959).
+
+## Video -> transcript + OCR (2026-12-21)
+
+- [x] `POST /v1/video/analyze` background job on a single-slot queue (returns `task_id`; status via `/v1/tasks/{id}` and `/v1/jobs/{id}`; cancel via `/v1/tasks/{id}/cancel` or `/v1/jobs/{id}/cancel`).
+- [x] ffprobe narrowing: no audio -> OCR only, no video -> transcript only.
+- [x] Audio: ffmpeg 16 kHz mono FLAC -> existing faster-whisper pipeline.
+- [x] Frames: one ffmpeg pass with scene detection + `max_fps` fallback; dHash dedupe (64-bit, Hamming < 6 dropped); frames.zip of unique frames.
+- [x] OCR uses the existing installed OCR engine/model selection; results merged with ASR segments (`speech`, `on_screen`), silent screen text kept standalone.
+- [x] Outputs under `output/video/<name>/`: `transcript.json`, `transcript.srt`, `transcript.txt`, `screen_text.srt`, `merged.md`, `frames.zip`.
+- [x] `order`: `asr_first` default (releases Whisper cache before OCR), `ocr_first`, `parallel`.
+- [x] Optional `transcript_file` (JSON/SRT) reuses an existing transcript and skips ASR.
+- [x] WebUI Video tab: file drop, transcript/OCR checkboxes, order radios, model/parameter controls, job progress and output links.
+- [x] Tasks scheduler `video_analyze` step type for folder workflows.
+- [x] Tests: `tests/test_video_pipeline.py`; full PC suite 469 passed, 8 skipped.
+
+- [x] Real verification (2026-12-21): 20 s clip (5 frames): ASR turbo + PaddleOCR-VL 1.6, 171 s, all six artifacts; full 24.8 min `D:/idkidk/2026-12-21 11-20-32.mp4` reused the existing `.sk.json` transcript (889 segments, untouched) + OCR 53 unique frames (1378 s), merged 896 timeline entries, artifacts in `output/video/2026-12-21_11-20-32/`; scheduled `video_analyze` step ran successfully for a 5 s clip.
+
+- [x] Separate Whisper-only outputs (`transcript.srt/.txt/.md/.json`) and OCR-only outputs (`screen_text.srt/.txt/.md`); combined `merged.md` remains.
+- [x] Frame selector: one ffmpeg pass = first frame + scene cuts + `max_fps` fallback; dedupe compares global dHash AND block-wise edge-map change (localized text changes kept), then identical consecutive OCR text is collapsed.

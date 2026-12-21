@@ -42,6 +42,10 @@ def _extract_docx(path: Path) -> str:
     except (KeyError, zipfile.BadZipFile, OSError):
         return ""
     try:
+        # A .docx never carries a DTD; rejecting one blocks entity-expansion
+        # attacks without changing behaviour for real documents.
+        if b"<!DOCTYPE" in xml_bytes or b"<!ENTITY" in xml_bytes:
+            return ""
         root = ET.fromstring(xml_bytes)
     except ET.ParseError:
         return ""
