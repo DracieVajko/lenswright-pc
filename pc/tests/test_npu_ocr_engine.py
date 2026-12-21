@@ -73,7 +73,10 @@ def test_rec_preprocess_shape():
 
 
 def test_load_dict_has_blank_first():
-    chars = pl.load_dict(oe._HERE / "models" / "ppocr-npu" / "en_dict.txt")
+    path = oe._HERE / "models" / "ppocr-npu" / "en_dict.txt"
+    if not path.exists():
+        pytest.skip("ppocr-npu en_dict.txt not installed (model assets are optional)")
+    chars = pl.load_dict(path)
     assert chars[0] == ""
     assert chars[-1] == " "
 

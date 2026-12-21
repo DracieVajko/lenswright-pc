@@ -34,6 +34,8 @@ MarkupSafe==3.0.3
 mpmath==1.3.0
 networkx==3.6.1
 numpy==2.5.3
+# PP-OCR detector post-processing (unified/media/ppocr_local.py, lazy import)
+scipy==1.18.1
 packaging==26.3
 pillow==13.0.0
 psutil==7.2.2
