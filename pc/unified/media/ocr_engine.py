@@ -10,9 +10,12 @@ and selected on `POST /v1/images/ocr` (`model=`). Supported families:
               LightOnOCR, PaddleOCR-VL, Qianfan-OCR). The processor embeds the
               image in the chat message and tokenises it in one call.
   idefics3    Granite-Docling: takes a plain prompt and returns DocTags/Markdown.
-  ppocr-npu   PP-OCRv4 INT8 running on an AMD Ryzen AI NPU through a local NPU
-              server (`LENSWRIGHT_NPU_OCR_URL`, e.g. http://127.0.0.1:8137).
-              Optional: on machines without the server it is simply unavailable.
+  ppocr-npu   PP-OCRv4 ONNX pipeline (unified/media/ppocr_local.py): the INT8
+              detector runs on the best available ONNX provider - the AMD
+              Ryzen AI NPU when its runtime is installed, else DirectML/CUDA/
+              CPU - and the recognizer on the CPU. Model files live in
+              pc/models/ppocr-npu (not bundled), so it is simply unavailable
+              where they are missing.
 
 Weights live in pc/models/<id>; download them with `download_models.py <id>`
 or the WebUI catalog.
@@ -29,6 +32,7 @@ from pathlib import Path
 from unified.runtime import ram as _ram
 from unified.runtime.ram import free_ram_gb as _free_ram_gb
 from unified.error_log import suppressed
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
@@ -146,21 +150,12 @@ LANG_NAMES = {
 NPU_OCR_MODEL_ID = "ppocr-npu"
 
 
-def npu_ocr_url() -> str:
-    """Base URL of the local NPU inference server ("" when not configured)."""
-    return (os.environ.get("LENSWRIGHT_NPU_OCR_URL") or "").strip().rstrip("/")
-
-
-def npu_ocr_available(timeout: float = 1.5) -> bool:
-    """True when the NPU server answers /health (never raises)."""
-    url = npu_ocr_url()
-    if not url:
-        return False
+def npu_ocr_available(language: str = "en") -> bool:
+    """True when the PP-OCR ONNX files are installed (never raises)."""
     try:
-        import urllib.request
+        from unified.media import ppocr_local
 
-        with urllib.request.urlopen(url + "/health", timeout=timeout) as resp:
-            return resp.status == 200
+        return ppocr_local.installed(runtime_paths.models_dir(), language)
     except Exception:
         return False
 
@@ -188,7 +183,7 @@ def resolve_ocr_model(model_id: str | None) -> str:
             return requested
         logger.warning("unknown OCR model %r; using auto", requested)
     for candidate in ("glm-ocr", "nemotron-ocr-0"):
-        if _has_weights(_HERE / "models" / candidate):
+        if _has_weights(runtime_paths.models_dir() / candidate):
             return candidate
     return "nemotron-ocr-0"
 
@@ -206,9 +201,10 @@ class OCREngine:
         self.model_class = spec.get("model_class")
         self.processor_class = spec.get("processor_class")
         self.max_new_tokens = int(spec.get("max_new_tokens", 4096))
-        self.model_dir = model_dir or str(_HERE / "models" / self.model_id)
+        self.model_dir = model_dir or str(runtime_paths.models_dir() / self.model_id)
         self.processor = None
         self.model = None
+        self._pipeline = None
         self._loaded = False
         # Serialises init(): a warm-up call and a real request must not load
         # the same multi-GB checkpoint twice.
@@ -228,14 +224,16 @@ class OCREngine:
         if self._loaded:
             return True
         if self.family == "ppocr-npu":
-            # The NPU server owns the models; nothing is loaded in this process.
             if not npu_ocr_available():
                 self.last_error = (
-                    f"NPU OCR server not reachable at {npu_ocr_url() or '(unset)'} - "
-                    "start npu_server.py and set LENSWRIGHT_NPU_OCR_URL")
+                    f"PP-OCR ONNX files missing in {_HERE / 'models' / 'ppocr-npu'} "
+                    "(det_int8_static.onnx, rec_en_model.onnx, en_dict.txt)")
                 logger.warning("OCR model %s not loaded: %s", self.model_id, self.last_error)
                 return False
+            from unified.media.ppocr_local import PpocrPipeline
+
             self.last_error = ""
+            self._pipeline = PpocrPipeline(runtime_paths.models_dir())
             self._loaded = True
             self.last_used = time.time()
             return True
@@ -316,10 +314,12 @@ class OCREngine:
     def release(self) -> bool:
         had = self._loaded or self.model is not None or self.processor is not None
         if self.family == "ppocr-npu":
+            self._pipeline = None
             self._loaded = False
             return had
         self.processor = None
         self.model = None
+        self._pipeline = None
         self._loaded = False
         try:
             import torch
@@ -484,31 +484,13 @@ class OCREngine:
             raise
 
     def _npu_transcribe(self, image, language: str) -> str:
-        """POST the image to the NPU server's /ocr and join the detected lines."""
-        import io
-        import json
-        import urllib.parse
-        import urllib.request
-
+        """Run the local PP-OCR pipeline and join the detected lines."""
+        pipeline = getattr(self, "_pipeline", None)
+        if pipeline is None:
+            raise RuntimeError(self.last_error or "PP-OCR pipeline is not loaded")
         lang = "ch" if str(language or "").lower().startswith(("zh", "ch")) else "en"
-        buf = io.BytesIO()
-        image.convert("RGB").save(buf, format="PNG")
-        boundary = "----lenswright-npu"
-        body = (
-            f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="image"; filename="page.png"\r\n'
-            "Content-Type: image/png\r\n\r\n"
-        ).encode() + buf.getvalue() + f"\r\n--{boundary}--\r\n".encode()
-        url = f"{npu_ocr_url()}/ocr?lang={urllib.parse.quote(lang)}"
-        req = urllib.request.Request(
-            url, data=body, method="POST",
-            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-        if payload.get("error"):
-            raise RuntimeError(payload["error"])
-        lines = [line.get("text", "") for line in payload.get("lines") or []]
-        return "\n".join(line for line in lines if line.strip()).strip()
+        result = pipeline.run(image, lang)
+        return "\n".join(line["text"] for line in result["lines"]).strip()
 
     def transcribe_pil(self, image, language: str = "auto",
                        task: str = "ocr",
