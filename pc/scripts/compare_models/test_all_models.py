@@ -2,6 +2,7 @@
 
 import logging
 logger = logging.getLogger(__name__)
+import os
 import sys
 from pathlib import Path
 
@@ -18,8 +19,11 @@ from unified.audio.transcription_utils import (
 from unified_server import _transcribe_with_whisper
 
 REPO = Path(__file__).resolve().parents[3]
-VIDEO = REPO / "testdata" / "video" / "test_1min.mp4"
-AUDIO_OUT = REPO / "testdata" / "video" / "test_1min_audio.wav"
+# Large media fixtures live outside the repository (LENS_TESTDATA_DIR); the
+# small ones stay in testdata/ so a fresh clone still works.
+TESTDATA = Path(os.environ.get("LENS_TESTDATA_DIR", REPO / "testdata"))
+VIDEO = TESTDATA / "video" / "test_1min.mp4"
+AUDIO_OUT = TESTDATA / "video" / "test_1min_audio.wav"
 
 results = {}
 
