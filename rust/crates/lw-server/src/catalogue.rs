@@ -98,13 +98,13 @@ impl CompatibilityProfile {
     /// (sd-cli, llama-mtmd-cli, whisper-cli) as available runtimes.
     pub fn for_state(state: &AppState) -> Self {
         let mut profile = Self::local_for(&state.models_dir);
-        if state.sd_cli.is_some() {
+        if state.sd_cli_path().is_some() {
             profile.runtimes.insert("stable-diffusion.cpp".into());
         }
-        if state.les_cli.is_some() {
+        if state.les_cli_path().is_some() {
             profile.runtimes.insert("llama.cpp-omni".into());
         }
-        if state.whisper_cli.is_some() {
+        if state.whisper_cli_path().is_some() {
             profile.runtimes.insert("whisper.cpp".into());
         }
         profile

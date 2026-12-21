@@ -23,8 +23,8 @@ use clap::Parser;
 #[command(version, about = "Lenswright native desktop app")]
 struct Args {
     /// Models root (GGUF / safetensors / onnx checkpoints).
-    #[arg(long, default_value = "models")]
-    models: PathBuf,
+    #[arg(long)]
+    models: Option<PathBuf>,
     /// Data directory (outputs, jobs, tasks).
     #[arg(long)]
     data_dir: Option<PathBuf>,
@@ -60,7 +60,7 @@ fn main() -> anyhow::Result<()> {
     // The login autostart entry starts the app with the system cwd, so a
     // relative "models" would point into C:\Windows\System32. Prefer the
     // last models root that worked, then a models folder beside the exe.
-    let models = resolve_models(&args.models, &native);
+    let models = resolve_models(args.models.as_deref(), &native);
     if models.is_absolute() && native.models_dir.as_deref() != Some(models.as_path()) {
         native.models_dir = Some(models.clone());
         let _ = native.save(&data_dir);
@@ -145,7 +145,7 @@ fn main() -> anyhow::Result<()> {
 /// Models root: explicit `--models` first, then the last one that worked,
 /// then `models` beside the executable, then the plain relative default.
 fn resolve_models(
-    requested: &std::path::Path,
+    requested: Option<&std::path::Path>,
     native: &native_settings::NativeSettings,
 ) -> PathBuf {
     let absolute = |p: &std::path::Path| -> PathBuf {
@@ -157,8 +157,13 @@ fn resolve_models(
                 .unwrap_or_else(|_| p.to_path_buf())
         }
     };
-    if requested.exists() || requested.is_absolute() {
-        return absolute(requested);
+    if let Some(requested) = requested {
+        if requested.exists() || requested.is_absolute() {
+            return absolute(requested);
+        }
+    }
+    if let Some(cache) = std::env::var_os("LENS_MODELS_DIR") {
+        return PathBuf::from(cache);
     }
     if let Some(saved) = &native.models_dir {
         if saved.is_dir() {
@@ -173,5 +178,5 @@ fn resolve_models(
             }
         }
     }
-    absolute(requested)
+    absolute(std::path::Path::new("models"))
 }

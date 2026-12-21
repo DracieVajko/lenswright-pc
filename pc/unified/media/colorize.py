@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from unified.error_log import suppressed
+from .. import runtime_paths
 
 try:
     import cv2
@@ -26,7 +27,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-MODEL_DIR = Path(__file__).resolve().parent.parent.parent / "models"
+MODEL_DIR = runtime_paths.models_dir()
 INPUT_SIZE = 512
 
 COLORIZE_MODELS = {

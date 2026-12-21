@@ -85,7 +85,9 @@ impl Default for ModelSettings {
             .join("Lenswright");
 
         Self {
-            models_dir: data_dir.join("models"),
+            models_dir: std::env::var_os("LENS_MODELS_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| data_dir.join("models")),
             default_chat_model: "".to_string(),
             default_image_model: "".to_string(),
             default_audio_model: "".to_string(),

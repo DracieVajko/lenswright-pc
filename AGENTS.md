@@ -43,3 +43,19 @@ The `models/` folder stays on disk for local work but is gitignored.
    Python changes, `cd pc && python -m pytest tests -q`.
 
 Enable the hook once per clone: `git config core.hooksPath .githooks`.
+
+## Shared protocol and parity (mandatory)
+
+`shared/` is the single source of truth for the API/IPC contract and the
+platform-difference allowlist. When a route or its semantics changes:
+
+1. Edit the shared files in the dev workspace, not the per-repo copies.
+2. Run `python shared/tools/parity_check.py --write` (green = no undeclared drift).
+3. Run `python shared/tools/sync_shared.py` and commit the updated `shared/`
+   copy in BOTH repositories.
+4. A route that cannot exist on one platform must be declared in
+   `shared/parity/allowlist.json` with `"action": "503"` and a real reason; the
+   other platform answers an honest 503 instead of a bare 404.
+
+Never hand-edit `pc/shared` or `android/shared`; `sync_shared.py --check`
+detects drift.

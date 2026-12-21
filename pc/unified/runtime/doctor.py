@@ -14,6 +14,7 @@ from typing import Any, Callable
 from unified.models import catalogue, runtime_packages
 from unified.runtime.device_profile import device_profile
 from unified.models.runtime_registry import runtime_inventory
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +151,7 @@ def run_doctor(
 ) -> dict[str, Any]:
     current = profile if profile is not None else device_profile()
     models = models_dir if models_dir is not None else (
-        Path(__file__).resolve().parents[2] / "models")
+        runtime_paths.models_dir())
     packages = packages_dir if packages_dir is not None else (
         Path(__file__).resolve().parents[2] / "runtime_packages")
     results = [

@@ -21,6 +21,7 @@ import logging
 import os
 from pathlib import Path
 from unified.error_log import suppressed
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +115,7 @@ def _qwen_model(model_id: str):
 
 
 def _dir(model_id: str) -> Path:
-    return _HERE / "models" / model_id
+    return runtime_paths.models_dir() / model_id
 
 
 def is_installed(model_id: str | None = None) -> bool:

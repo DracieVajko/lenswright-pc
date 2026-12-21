@@ -16,11 +16,12 @@ from pathlib import Path
 
 from PIL import Image
 from unified.error_log import suppressed
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
 MODEL_ID = "instruct-pix2pix"
-MODEL_DIR = Path(__file__).resolve().parent.parent.parent / "models" / "instruct-pix2pix"
+MODEL_DIR = runtime_paths.models_dir() / "instruct-pix2pix"
 
 _PIPELINE = None
 

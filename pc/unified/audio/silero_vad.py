@@ -12,6 +12,7 @@ import logging
 import os
 from pathlib import Path
 from unified.error_log import suppressed
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
@@ -23,7 +24,7 @@ _utils = None
 
 
 def model_dir() -> Path:
-    return Path(__file__).resolve().parent.parent.parent / "models" / MODEL_DIR_NAME
+    return runtime_paths.models_dir() / MODEL_DIR_NAME
 
 
 def is_installed() -> bool:

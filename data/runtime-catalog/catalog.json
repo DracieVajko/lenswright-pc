@@ -1,0 +1,537 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-21",
+  "note": "Optional engine binaries are NOT bundled with Lenswright. The app detects the platform/architecture/accelerator and downloads only the matching package on demand. Every artifact is HTTPS and pinned by SHA-256.",
+  "packages": [
+    {
+      "id": "llama-cpp",
+      "label": "llama.cpp (GGUF LLM/VLM/LES)",
+      "license": "MIT",
+      "version": "b13579",
+      "binaries": [
+        "llama-mtmd-cli",
+        "llama-server",
+        "llama-cli"
+      ],
+      "variants": [
+        {
+          "id": "windows-x64-cpu",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Windows x64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-cpu-x64.zip",
+              "sha256": "3b7c4304e8dfd557af9f7d7c935d54409ee01ac464c06b79504132274660904a",
+              "size_bytes": 27746534,
+              "label": "llama-b13579-bin-win-cpu-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-vulkan",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "vulkan",
+          "label": "Windows x64 Vulkan (AMD/Intel/NVIDIA)",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-vulkan-x64.zip",
+              "sha256": "70f13a8bc7fe9cc9372e919aa3dbbe65597384378066acbbb4ccd37a044ade74",
+              "size_bytes": 31129411,
+              "label": "llama-b13579-bin-win-vulkan-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-nvidia-cuda",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "nvidia-cuda",
+          "label": "Windows x64 NVIDIA CUDA 12.4",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-cuda-12.4-x64.zip",
+              "sha256": "b82219d68d3b0ea50ba1f5264a00eb08c75890cc9b8d2bb82233bc4a30cedf5c",
+              "size_bytes": 407690593,
+              "label": "llama-b13579-bin-win-cuda-12.4-x64.zip"
+            },
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/cudart-llama-bin-win-cuda-12.4-x64.zip",
+              "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6",
+              "size_bytes": 391443627,
+              "label": "cudart-llama-bin-win-cuda-12.4-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-amd-rocm",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "amd-rocm",
+          "label": "Windows x64 AMD ROCm 10",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-rocm-10.0-x64.zip",
+              "sha256": "1cc03a6a11330a2850ece1d4b6071e56848fb36d00f8fc84d4c3244fe14c47ff",
+              "size_bytes": 460535406,
+              "label": "llama-b13579-bin-win-rocm-10.0-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-intel-openvino",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "intel-openvino",
+          "label": "Windows x64 Intel OpenVINO",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-openvino-2026.5.1-x64.zip",
+              "sha256": "d0804b9b551d3d824c6312b434bcfb17365af5441cd453a386bf5a5a96a7cdc0",
+              "size_bytes": 110682445,
+              "label": "llama-b13579-bin-win-openvino-2026.5.1-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-arm64-cpu",
+          "platform": "windows",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Windows arm64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-cpu-arm64.zip",
+              "sha256": "a9a7171c34ef477909d453e543be2ff54c499a81206293f1f57c6ff81fc2d4bc",
+              "size_bytes": 15569160,
+              "label": "llama-b13579-bin-win-cpu-arm64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-arm64-vulkan",
+          "platform": "windows",
+          "arch": "arm64",
+          "accelerator": "vulkan",
+          "label": "Windows arm64 Vulkan",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-win-vulkan-arm64.zip",
+              "sha256": "6d984ce75a93315f54cba847500ba2505c2d00a87bbb09be62009407f4a15352",
+              "size_bytes": 20254751,
+              "label": "llama-b13579-bin-win-vulkan-arm64.zip"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-cpu",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Linux x64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-ubuntu-x64.tar.gz",
+              "sha256": "251f515031d0189dc7682ed0019eac847348740ae2dc9ad3733d1d64474990b7",
+              "size_bytes": 24814142,
+              "label": "llama-b13579-bin-ubuntu-x64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-vulkan",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "vulkan",
+          "label": "Linux x64 Vulkan",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-ubuntu-vulkan-x64.tar.gz",
+              "sha256": "51a4c554a260b790d087027f764ebb54b561dfb05f87cf766c4b7591c0f4dac2",
+              "size_bytes": 29485241,
+              "label": "llama-b13579-bin-ubuntu-vulkan-x64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-nvidia-cuda",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "nvidia-cuda",
+          "label": "Linux x64 NVIDIA CUDA 12.8",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-ubuntu-cuda-12.8-x64.tar.gz",
+              "sha256": "98594a3fea62f75e8484134971e5dd31108d958451237bce089325a1db778079",
+              "size_bytes": 253998822,
+              "label": "llama-b13579-bin-ubuntu-cuda-12.8-x64.tar.gz"
+            },
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/cudart-llama-b13579-bin-ubuntu-cuda-12.8-x64.tar.gz",
+              "sha256": "59b9564e1d7a682984c3be040a42c0934017669a8d9023be5dec0da329a57f8e",
+              "size_bytes": 594373581,
+              "label": "cudart-llama-b13579-bin-ubuntu-cuda-12.8-x64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-intel-openvino",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "intel-openvino",
+          "label": "Linux x64 Intel OpenVINO",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-ubuntu-openvino-2026.5.1-x64.tar.gz",
+              "sha256": "7e4c223a2789f6cbfc8bd1413d2712cd5690f4640fe12b7802547c93d2b58828",
+              "size_bytes": 126437666,
+              "label": "llama-b13579-bin-ubuntu-openvino-2026.5.1-x64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "linux-arm64-cpu",
+          "platform": "linux",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Linux arm64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-ubuntu-arm64.tar.gz",
+              "sha256": "eccfb67ad605f1246c98cb1cc0e903ca5d7636f25008fbdae2a69894f4fe6162",
+              "size_bytes": 20225232,
+              "label": "llama-b13579-bin-ubuntu-arm64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "linux-arm64-vulkan",
+          "platform": "linux",
+          "arch": "arm64",
+          "accelerator": "vulkan",
+          "label": "Linux arm64 Vulkan",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-ubuntu-vulkan-arm64.tar.gz",
+              "sha256": "c2d52323a72075f63f8adb44592b545828063a41843b4649cd26530bc6a24572",
+              "size_bytes": 24892036,
+              "label": "llama-b13579-bin-ubuntu-vulkan-arm64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "macos-arm64-metal",
+          "platform": "macos",
+          "arch": "arm64",
+          "accelerator": "apple-metal",
+          "label": "macOS arm64 Metal",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13579/llama-b13579-bin-macos-arm64.tar.gz",
+              "sha256": "555ca9b7dbd345991ede3bcf86ef2dc6059dc9a7bde0cef7d79aadfa3bd3f435",
+              "size_bytes": 17889719,
+              "label": "llama-b13579-bin-macos-arm64.tar.gz"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "whisper-cpp",
+      "label": "whisper.cpp (speech-to-text)",
+      "license": "MIT",
+      "version": "b5907",
+      "binaries": [
+        "whisper-cli"
+      ],
+      "variants": [
+        {
+          "id": "windows-x64-cpu",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Windows x64 CPU (BLAS)",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-blas-bin-x64.zip",
+              "sha256": "98a4691eb23a3a2afe91b0773bea5b2b4bcd5e7432a49e588724e84268711f11",
+              "size_bytes": 21955392,
+              "label": "whisper-blas-bin-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-nvidia-cuda",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "nvidia-cuda",
+          "label": "Windows x64 NVIDIA CUDA 12.4",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cuda-12.4.0-x64.zip",
+              "sha256": "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039",
+              "size_bytes": 735571214,
+              "label": "whisper-bin-win-cuda-12.4.0-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-arm64-cpu",
+          "platform": "windows",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Windows arm64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cpu-arm64.zip",
+              "sha256": "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd",
+              "size_bytes": 4379517,
+              "label": "whisper-bin-win-cpu-arm64.zip"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-cpu",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Linux x64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-x64.tar.gz",
+              "sha256": "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd",
+              "size_bytes": 10413708,
+              "label": "whisper-bin-ubuntu-x64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "linux-arm64-cpu",
+          "platform": "linux",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Linux arm64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-ubuntu-arm64.tar.gz",
+              "sha256": "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef",
+              "size_bytes": 4623550,
+              "label": "whisper-bin-ubuntu-arm64.tar.gz"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sd-cpp",
+      "label": "stable-diffusion.cpp (image generation)",
+      "license": "MIT",
+      "version": "master-1280-e368242",
+      "binaries": [
+        "sd-cli"
+      ],
+      "variants": [
+        {
+          "id": "windows-x64-cpu",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Windows x64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-win-cpu-x64.zip",
+              "sha256": "b127a1608bb031165a073d84db8328a0cfa4d2ee048a53d93d80173f6731ea4e",
+              "size_bytes": 20723050,
+              "label": "sd-master-e368242-bin-win-cpu-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-vulkan",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "vulkan",
+          "label": "Windows x64 Vulkan",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-win-vulkan-x64.zip",
+              "sha256": "59597b7cb76d83722033ba08e6765acbb2308d7c5722920a38986f08b14a6339",
+              "size_bytes": 32804950,
+              "label": "sd-master-e368242-bin-win-vulkan-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-nvidia-cuda",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "nvidia-cuda",
+          "label": "Windows x64 NVIDIA CUDA 12",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-win-cuda12-x64.zip",
+              "sha256": "ad54388c929c17c6ac2b836259a6dca22fc808af715465e6adac043da1888e6b",
+              "size_bytes": 450304851,
+              "label": "sd-master-e368242-bin-win-cuda12-x64.zip"
+            },
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/cudart-sd-bin-win-cu12-x64.zip",
+              "sha256": "fe20366827d357c00797eebb58244dddab7fd9a348d70090c3871004c320f38d",
+              "size_bytes": 563452046,
+              "label": "cudart-sd-bin-win-cu12-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-x64-amd-rocm",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "amd-rocm",
+          "label": "Windows x64 AMD ROCm 10.1",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-win-rocm-10.1.0-x64.zip",
+              "sha256": "53c4aaa931b12e54fcc572f7147754b085cca5b2322339df93d188b1ce2b2e48",
+              "size_bytes": 296858713,
+              "label": "sd-master-e368242-bin-win-rocm-10.1.0-x64.zip"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-cpu",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Linux x64 CPU",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-Linux-Ubuntu-24.04-x86_64.zip",
+              "sha256": "c51dddb0fb322ca1ec4fca536f24e200fcac4dbea58a2327f1a740ded50f73a5",
+              "size_bytes": 35493137,
+              "label": "sd-master-e368242-bin-Linux-Ubuntu-24.04-x86_64.zip"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-vulkan",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "vulkan",
+          "label": "Linux x64 Vulkan",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+              "sha256": "0d3d1a36924a09826b4caf060c1efd0127f7bccaadc90bc26a95adda9135d020",
+              "size_bytes": 48704588,
+              "label": "sd-master-e368242-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-amd-rocm",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "amd-rocm",
+          "label": "Linux x64 AMD ROCm 10.1",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip",
+              "sha256": "85777273c6d95bdfb41bb965b4cf36e36904509c6a3fd1b58d8fec2e2c0ead54",
+              "size_bytes": 341389473,
+              "label": "sd-master-e368242-bin-Linux-Ubuntu-24.04-x86_64-rocm-10.1.0.zip"
+            }
+          ]
+        },
+        {
+          "id": "macos-arm64-metal",
+          "platform": "macos",
+          "arch": "arm64",
+          "accelerator": "apple-metal",
+          "label": "macOS arm64 Metal",
+          "downloads": [
+            {
+              "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1280-e368242/sd-master-e368242-bin-Darwin-macOS-26.7.3-arm64.zip",
+              "sha256": "4f430e2ee7a7cc240419b74e294e1108ab68ba85b92fc34419d700967837afbe",
+              "size_bytes": 48781148,
+              "label": "sd-master-e368242-bin-Darwin-macOS-26.7.3-arm64.zip"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ffmpeg",
+      "label": "FFmpeg (media tools)",
+      "license": "LGPL-2.1-or-later",
+      "version": "n8.1-latest",
+      "binaries": [
+        "ffmpeg",
+        "ffprobe"
+      ],
+      "variants": [
+        {
+          "id": "windows-x64-cpu",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Windows x64 LGPL",
+          "downloads": [
+            {
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-8.1.zip",
+              "sha256": "aee0cf24bf40510e5562df1ac20ba162d88b64956454c6afefb9046aea3cdfcf",
+              "size_bytes": 170574972,
+              "label": "ffmpeg-n8.1-latest-win64-lgpl-8.1.zip"
+            }
+          ]
+        },
+        {
+          "id": "windows-arm64-cpu",
+          "platform": "windows",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Windows arm64 LGPL",
+          "downloads": [
+            {
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-winarm64-lgpl-8.1.zip",
+              "sha256": "0b75b521c6420334a07030547ced06a53f08739221f02dd2cdfeac8205d285a6",
+              "size_bytes": 118828786,
+              "label": "ffmpeg-n8.1-latest-winarm64-lgpl-8.1.zip"
+            }
+          ]
+        },
+        {
+          "id": "linux-x64-cpu",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Linux x64 LGPL",
+          "downloads": [
+            {
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz",
+              "sha256": "ff8af85fc53d3d9132056d3245cb528e4e4fd811821870af4de0ba3997773643",
+              "size_bytes": 56552832,
+              "label": "ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz"
+            }
+          ]
+        },
+        {
+          "id": "linux-arm64-cpu",
+          "platform": "linux",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Linux arm64 LGPL",
+          "downloads": [
+            {
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linuxarm64-lgpl-8.1.tar.xz",
+              "sha256": "6c5007e69e4729c37c093ad9959333197b4aa90eb795adf7fa40e3286030d13d",
+              "size_bytes": 48475496,
+              "label": "ffmpeg-n8.1-latest-linuxarm64-lgpl-8.1.tar.xz"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

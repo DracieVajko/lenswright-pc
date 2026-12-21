@@ -139,9 +139,9 @@ async fn transcribe_impl(
         .acquire()
         .await
         .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
-    let cli = state.whisper_cli.clone().ok_or_else(|| {
+    let cli = state.whisper_cli_path().ok_or_else(|| {
         ApiError::Unavailable(
-            "whisper.cpp is not configured (set LW_WHISPER_CLI to whisper-cli)".into(),
+            "whisper.cpp is not installed (install the whisper-cpp runtime package: POST /v1/runtime-catalog/whisper-cpp/install)".into(),
         )
     })?;
     let requested = up.field("model", "");
@@ -157,7 +157,7 @@ async fn transcribe_impl(
     let prefix = std::env::temp_dir().join(format!("lw-asr-{stamp}"));
 
     let convert = run(
-        &state.ffmpeg,
+        &state.ffmpeg_path(),
         &wav_normalize_args(&input, &wav),
         &[],
         std::time::Duration::from_secs(300),
@@ -328,7 +328,7 @@ pub async fn speech(
         let r = run(Path::new("say"), &args, &[], state.timeout).await;
         if r.as_ref().map(|o| o.success()).unwrap_or(false) {
             let conv = wav_normalize_args(&aiff, &out);
-            let converted = run(&state.ffmpeg, &conv, &[], state.timeout).await;
+            let converted = run(&state.ffmpeg_path(), &conv, &[], state.timeout).await;
             let _ = std::fs::remove_file(&aiff);
             converted
         } else {

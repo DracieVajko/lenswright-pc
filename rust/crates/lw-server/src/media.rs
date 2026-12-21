@@ -194,7 +194,7 @@ fn kind_for_ext(ext: &str) -> &'static str {
 async fn probe(state: &AppState, path: &Path) -> Value {
     let args = ffmpeg::info_args(path);
     match run(
-        &state.ffprobe,
+        &state.ffprobe_path(),
         &args,
         &[],
         std::time::Duration::from_secs(30),
@@ -235,7 +235,7 @@ where
         }
     };
     let started = std::time::Instant::now();
-    let result = run(&state.ffmpeg, &args, &[], state.timeout)
+    let result = run(&state.ffmpeg_path(), &args, &[], state.timeout)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     if !result.success() {
@@ -418,7 +418,7 @@ pub async fn compress(
         ffmpeg::compress_pass1(&input, &passlog, bitrate, devnull),
         ffmpeg::compress_pass2(&input, &output, &passlog, bitrate),
     ] {
-        let result = run(&state.ffmpeg, &args, &[], state.timeout)
+        let result = run(&state.ffmpeg_path(), &args, &[], state.timeout)
             .await
             .map_err(|e| ApiError::Internal(e.to_string()))?;
         if !result.success() {

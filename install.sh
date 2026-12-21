@@ -7,11 +7,23 @@
 # The legacy Python server installer is pc/scripts/install-legacy.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SKIP_RUNTIME=0
+RUNTIME_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --skip-runtime) SKIP_RUNTIME=1 ;;
+    --dry-run) RUNTIME_ARGS+=(--dry-run) ;;
+    *) echo "unknown argument: $arg" >&2; exit 2 ;;
+  esac
+done
 if ! command -v cargo >/dev/null 2>&1; then
   echo "cargo not found. Install Rust from https://rustup.rs and re-run." >&2
   exit 1
 fi
 (cd "$ROOT/rust" && cargo build --release -p lw-native -p lw-gui)
+if [ "$SKIP_RUNTIME" = 0 ]; then
+  bash "$ROOT/scripts/install-runtime.sh" "${RUNTIME_ARGS[@]:-}"
+fi
 echo ""
 echo "Done."
 echo "Start the desktop app:  ./rust/target/release/lenswright --models ./models"

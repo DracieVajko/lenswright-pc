@@ -175,10 +175,11 @@ pub(crate) async fn run_image_op(
     if op.needs_mask() && req.mask.trim().is_empty() && op != Op::Outpaint {
         return Err(ApiError::BadRequest("mask is required (base64)".into()));
     }
-    let cli = state
-        .sd_cli
-        .clone()
-        .ok_or_else(|| ApiError::Unavailable("sd-cli is not configured (set LW_SD_CLI)".into()))?;
+    let cli = state.sd_cli_path().ok_or_else(|| {
+        ApiError::Unavailable(
+            "sd-cli is not installed (install the sd-cpp runtime package: POST /v1/runtime-catalog/sd-cpp/install)".into(),
+        )
+    })?;
     let (width, height) = parse_size(&req.size)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -21,8 +21,10 @@ pub mod model_catalog;
 pub mod models;
 pub mod origin;
 pub mod outputs;
+pub mod parity;
 pub mod realtime;
 pub mod registry;
+pub mod runtime_catalog;
 pub mod runtime_packages;
 pub mod settings;
 pub mod svg;
@@ -147,6 +149,52 @@ impl AppState {
     }
 }
 
+impl AppState {
+    pub fn runtime_packages_dir(&self) -> PathBuf {
+        self.data_dir.join("runtime-packages")
+    }
+
+    pub fn managed_binary(&self, names: &[&str]) -> Option<PathBuf> {
+        runtime_packages::find_binary(&self.runtime_packages_dir(), names)
+    }
+
+    pub fn sd_cli_path(&self) -> Option<PathBuf> {
+        self.sd_cli
+            .clone()
+            .or_else(|| self.managed_binary(&["sd-cli"]))
+    }
+
+    pub fn les_cli_path(&self) -> Option<PathBuf> {
+        self.les_cli
+            .clone()
+            .or_else(|| self.managed_binary(&["llama-mtmd-cli"]))
+    }
+
+    pub fn whisper_cli_path(&self) -> Option<PathBuf> {
+        self.whisper_cli
+            .clone()
+            .or_else(|| self.managed_binary(&["whisper-cli"]))
+    }
+
+    pub fn ffmpeg_path(&self) -> PathBuf {
+        if self.ffmpeg != PathBuf::from("ffmpeg") {
+            self.ffmpeg.clone()
+        } else {
+            self.managed_binary(&["ffmpeg"])
+                .unwrap_or_else(|| self.ffmpeg.clone())
+        }
+    }
+
+    pub fn ffprobe_path(&self) -> PathBuf {
+        if self.ffprobe != PathBuf::from("ffprobe") {
+            self.ffprobe.clone()
+        } else {
+            self.managed_binary(&["ffprobe"])
+                .unwrap_or_else(|| self.ffprobe.clone())
+        }
+    }
+}
+
 #[derive(serde::Deserialize)]
 struct SvgBody {
     svg: String,
@@ -243,6 +291,11 @@ pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
         .route("/v1/runtimes", get(runtimes))
         .route("/v1/runtimes/{id}", get(runtime_one))
         .route("/v1/runtimes/catalog", get(runtime_catalog))
+        .route("/v1/runtime-catalog", get(runtime_catalog_list))
+        .route(
+            "/v1/runtime-catalog/{runtime_id}/install",
+            post(runtime_catalog_install),
+        )
         .route("/v1/runtime-packages", get(runtime_packages_list))
         .route(
             "/v1/runtime-packages/{runtime_id}/install",
@@ -320,6 +373,7 @@ pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
         .route("/v1/outputs/open", post(open_output_folder))
         .route("/v1/outputs/open-file", post(open_output_file))
         .route("/v1/outputs/{*rel}", get(get_output).delete(delete_output))
+        .fallback(parity::fallback)
         .layer(axum::middleware::from_fn(
             origin::reject_cross_origin_writes,
         ))
@@ -1377,6 +1431,39 @@ fn packages_dir(state: &AppState) -> PathBuf {
     state.data_dir.join("runtime-packages")
 }
 
+async fn runtime_catalog_list(State(state): State<AppState>) -> Json<Value> {
+    Json(runtime_catalog::list(&state.runtime_packages_dir()))
+}
+
+#[derive(Debug, Deserialize)]
+struct RuntimeCatalogInstallBody {
+    #[serde(default)]
+    variant_id: String,
+    #[serde(default)]
+    confirm: bool,
+}
+
+async fn runtime_catalog_install(
+    State(state): State<AppState>,
+    AxumPath(runtime_id): AxumPath<String>,
+    Json(body): Json<RuntimeCatalogInstallBody>,
+) -> Result<Json<Value>, ApiError> {
+    let variant = if body.variant_id.trim().is_empty() {
+        None
+    } else {
+        Some(body.variant_id.trim())
+    };
+    runtime_catalog::install(
+        &state.runtime_packages_dir(),
+        &runtime_id,
+        variant,
+        body.confirm,
+    )
+    .await
+    .map(Json)
+    .map_err(ApiError::BadRequest)
+}
+
 async fn runtime_packages_list(State(state): State<AppState>) -> Json<Value> {
     let items = runtime_packages::installed(&packages_dir(&state));
     Json(json!({"packages": items, "count": items.len()}))
@@ -1645,9 +1732,9 @@ pub(crate) async fn generate_image_value(
     if req.prompt.trim().is_empty() {
         return Err(ApiError::BadRequest("prompt is required".into()));
     }
-    let cli = state.sd_cli.clone().ok_or_else(|| {
+    let cli = state.sd_cli_path().ok_or_else(|| {
         ApiError::Unavailable(
-            "sd-cli is not configured (set LW_SD_CLI to the stable-diffusion.cpp binary)".into(),
+            "sd-cli is not installed (install the sd-cpp runtime package: POST /v1/runtime-catalog/sd-cpp/install)".into(),
         )
     })?;
     let model = resolve_sd_model_lazy(state, &req.model).ok_or_else(|| {
@@ -1827,9 +1914,9 @@ async fn run_les(
         .acquire()
         .await
         .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
-    let cli = state.les_cli.clone().ok_or_else(|| {
+    let cli = state.les_cli_path().ok_or_else(|| {
         ApiError::Unavailable(
-            "llama.cpp-omni is not configured (set LW_LES_CLI to llama-mtmd-cli)".into(),
+            "llama.cpp is not installed (install the llama-cpp runtime package: POST /v1/runtime-catalog/llama-cpp/install)".into(),
         )
     })?;
     let (model, mmproj) = resolve_les_pair_lazy(state, model_id).ok_or_else(|| {
@@ -2196,7 +2283,7 @@ async fn get_settings(
         "version": env!("CARGO_PKG_VERSION"),
         "port": port,
         "whisper_url": "",
-        "whisper_mode": if state.whisper_cli.is_some() { "local (whisper.cpp)" } else { "not configured" },
+        "whisper_mode": if state.whisper_cli_path().is_some() { "local (whisper.cpp)" } else { "not configured" },
         "models_dir": state.models_dir.display().to_string(),
         "data_dir": state.data_dir.display().to_string(),
         "output_dir": state.outputs.root().display().to_string(),
@@ -2207,13 +2294,13 @@ async fn get_settings(
             "torch": false,
             "cuda": false,
             "onnxruntime": false,
-            "whisper_native": state.whisper_cli.is_some(),
-            "ffmpeg": state.ffmpeg.display().to_string(),
-            "ffprobe": state.ffprobe.display().to_string(),
+            "whisper_native": state.whisper_cli_path().is_some(),
+            "ffmpeg": state.ffmpeg_path().display().to_string(),
+            "ffprobe": state.ffprobe_path().display().to_string(),
             "ytdlp": "",
-            "sd": {"available": state.sd_cli.is_some(), "cli": path(&state.sd_cli)},
-            "les": {"available": state.les_cli.is_some(), "cli": path(&state.les_cli)},
-            "whisper": {"available": state.whisper_cli.is_some(), "cli": path(&state.whisper_cli)},
+            "sd": {"available": state.sd_cli_path().is_some(), "cli": path(&state.sd_cli_path())},
+            "les": {"available": state.les_cli_path().is_some(), "cli": path(&state.les_cli_path())},
+            "whisper": {"available": state.whisper_cli_path().is_some(), "cli": path(&state.whisper_cli_path())},
         },
         "hardware": hardware::summary(),
     }))

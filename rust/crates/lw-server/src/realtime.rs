@@ -99,8 +99,7 @@ pub async fn transcribe_pcm(
         .await
         .map_err(|_| "engine gate closed".to_string())?;
     let cli = state
-        .whisper_cli
-        .clone()
+        .whisper_cli_path()
         .ok_or_else(|| "whisper.cpp is not configured (set LW_WHISPER_CLI)".to_string())?;
     let wanted = normalize_model(requested);
     let model = find_whisper_model(&state.models_dir, &wanted).ok_or_else(|| {

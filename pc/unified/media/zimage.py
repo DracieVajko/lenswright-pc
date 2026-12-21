@@ -28,14 +28,15 @@ import numpy as np
 from PIL import Image
 from unified.error_log import suppressed
 from unified.media.image_decode import decode_image_b64
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
 # Resolution order: the full bf16 snapshot first, then the FP8 build. Both
 # load through the same ZImageImg2ImgPipeline; only the stored dtype differs.
 MODEL_DIRS = [
-    Path(__file__).resolve().parent.parent.parent / "models" / "z-image-turbo",
-    Path(__file__).resolve().parent.parent.parent / "models" / "z-image-turbo-fp8",
+    runtime_paths.models_dir() / "z-image-turbo",
+    runtime_paths.models_dir() / "z-image-turbo-fp8",
 ]
 
 

@@ -13,11 +13,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from unified.error_log import suppressed
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent.parent.parent
-MODELS_DIR = HERE / "models"
+MODELS_DIR = runtime_paths.models_dir()
 # A user-supplied URL is streamed to disk; without a cap one request could
 # fill the drive. Override with LENSWRIGHT_MAX_MODEL_GB.
 MAX_DOWNLOAD_BYTES = int(float(os.environ.get("LENSWRIGHT_MAX_MODEL_GB", "64")) * 1024 ** 3)

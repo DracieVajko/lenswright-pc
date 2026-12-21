@@ -51,3 +51,57 @@ Evidence: 21 tests pass (13 package tests, 8 runtime registry tests) as of
 2026-12-02. No runtime package was downloaded from the network in these tests;
 a fake downloader writes local bytes, and the HTTPS-only guard is tested
 separately.
+
+## Hardware-matched catalog (PC Rust app)
+
+The release artifact (`lenswright.exe`) is a bare app: no inference engine
+binary, no model weights and no vendor SDK are bundled. Engine binaries are
+installed on demand from `data/runtime-catalog/catalog.json`, which pins upstream
+GitHub release archives (HTTPS + SHA-256, size) per platform, architecture and
+accelerator:
+
+- `llama-cpp`: Windows/Linux x64 CPU, Vulkan, NVIDIA CUDA, AMD ROCm,
+  Intel OpenVINO; arm64 CPU/Vulkan; macOS arm64 Metal.
+- `whisper-cpp`: Windows x64 CPU/CUDA, arm64 CPU; Linux x64/arm64 CPU.
+- `sd-cpp`: Windows x64 CPU/Vulkan/CUDA/ROCm; Linux x64 CPU/Vulkan/ROCm;
+  macOS arm64 Metal.
+- `ffmpeg`: Windows/Linux x64 and arm64 LGPL builds.
+
+The server probes the machine (`hardware::accelerator`, NPU presence) and
+recommends the best matching variant, falling back to CPU. APIs:
+
+```http
+GET  /v1/runtime-catalog
+POST /v1/runtime-catalog/{id}/install
+Content-Type: application/json
+{"confirm": true, "variant_id": "optional-windows-x64-vulkan"}
+```
+
+Installs verify every download, extract safely (zip/tar, path-traversal and
+symlink checks), activate atomically and are picked up immediately by the
+engine discovery helpers (`sd-cli`, `llama-mtmd-cli`, `whisper-cli`, `ffmpeg`).
+The WebUI Models tab lists packages and offers the recommended download.
+Without the matching package a feature returns an honest `503` with the install
+hint; nothing is auto-downloaded silently. `scripts/check_clean_release.py`
+fails the release if a tracked repo path or portable archive contains engine
+binaries/models.
+
+## Install scripts
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun   # build + show the plan
+powershell -ExecutionPolicy Bypass -File install.ps1            # build + install
+```
+
+```bash
+./install.sh --dry-run    # show the plan
+./install.sh              # build + install
+./install.sh --skip-runtime
+```
+
+The scripts read `data/runtime-catalog/catalog.json`, detect the platform,
+architecture, GPU vendor (NVIDIA/AMD/Intel), Vulkan/ROCm/OpenVINO availability
+and NPU presence, then download, SHA-256-verify and extract only the matching
+variants into `${LW_DATA_DIR:-<repo>/data}/runtime-packages/<id>/`. Existing
+installations are skipped unless `--force` / `-Force` is given. Models are
+separate: point `LENS_MODELS_DIR` at a cache outside the repository.

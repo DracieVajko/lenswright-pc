@@ -54,7 +54,9 @@ impl Default for NativeConfig {
             .join("Lenswright");
 
         Self {
-            models_dir: PathBuf::from("models"),
+            models_dir: std::env::var_os("LENS_MODELS_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("models")),
             data_dir: data_dir.clone(),
             port: 8101,
             bind: "127.0.0.1".to_string(),

@@ -20,6 +20,7 @@ import time
 import uuid
 
 import numpy as np
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 from pathlib import Path
@@ -443,7 +444,7 @@ def _default_ocr_model() -> str:
     ordered = ("paddleocr-vl-1.6", "glm-ocr", "ovis-ocr2",
                "nemotron-ocr-0", "granite-docling-258m",
                "lightonocr-2-1b", "qwen3-vl-2b", "qianfan-ocr")
-    models_dir = Path(__file__).resolve().parent.parent.parent / "models"
+    models_dir = runtime_paths.models_dir()
     for model_id in ordered:
         d = models_dir / model_id
         try:
@@ -1504,7 +1505,7 @@ def _transcribe_with_whisper(tmp_path: str, wanted: str, language, rid: str = ""
     # whisper_installed() checks the exact expected size + a valid config.json,
     # so a half-finished download is never loaded as if it were complete.
     folder = CUSTOM_WHISPER_DIRS.get(wanted) or f"faster-whisper-{wanted}"
-    local = Path(__file__).resolve().parent.parent.parent / "models" / folder
+    local = runtime_paths.models_dir() / folder
     local_bin = local / "model.bin"
     if wanted in CUSTOM_WHISPER_DIRS:
         use_local = local_bin.is_file() and local_bin.stat().st_size > 50 * 1024 * 1024
@@ -1605,7 +1606,7 @@ def _transcribe_pcm(raw: bytes, rate: int, wanted: str, language):
 
     device, compute = ctranslate2_device()
     folder = CUSTOM_WHISPER_DIRS.get(wanted) or f"faster-whisper-{wanted}"
-    local = Path(__file__).resolve().parent.parent.parent / "models" / folder
+    local = runtime_paths.models_dir() / folder
     try:
         from unified.models.model_catalog import whisper_installed
         use_local = (wanted in CUSTOM_WHISPER_DIRS

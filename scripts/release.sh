@@ -20,6 +20,7 @@ TARGET_DIR="rust/target/release"
 mkdir -p dist
 
 echo "== Lenswright PC $VERSION =="
+python scripts/check_clean_release.py
 (cd rust && cargo build -p lw-gui -p lw-server -p lw-cli -p lw-native --release)
 
 case "$(uname -s)" in
@@ -32,6 +33,7 @@ case "$(uname -s)" in
     (cd "$TMP" && powershell -NoProfile -Command \
       "Compress-Archive -Path Lenswright -DestinationPath '$(cygpath -w "$ROOT/dist")/Lenswright-$VERSION-windows-x64-portable.zip' -Force")
     rm -rf "$TMP"
+    python scripts/check_clean_release.py "dist/Lenswright-$VERSION-windows-x64-portable.zip"
     ;;
   Darwin)
     echo "-- macOS artifact --"

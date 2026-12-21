@@ -8,11 +8,12 @@ import threading
 from pathlib import Path
 
 from unified.audio.audio_codec import encode_audio, wav_bytes
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent.parent.parent
-MODELS_DIR = HERE / "models"
+MODELS_DIR = runtime_paths.models_dir()
 MODEL_ID = "KittenML/kitten-tts-mini-0.8"
 
 _lock = threading.Lock()

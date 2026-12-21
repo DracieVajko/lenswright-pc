@@ -16,11 +16,12 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
 HERE = Path(__file__).resolve().parent.parent.parent
-MODELS_DIR = HERE / "models"
+MODELS_DIR = runtime_paths.models_dir()
 
 # Install state: id -> {"state": idle|downloading|done|error, "progress": 0-100, ...}
 _install_state: dict = {}

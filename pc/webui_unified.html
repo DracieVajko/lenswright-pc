@@ -685,7 +685,12 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 </div>
 <div id="studioResult"></div>
 
-<label style="margin-top:14px">Installed / available models</label>
+<label style="margin-top:14px">Engine packages (optional, downloaded on demand)</label>
+<div class="hint">The base app ships no inference engines. Lenswright detects the CPU/GPU/NPU here and offers only the matching package. Every download is HTTPS and verified by pinned SHA-256.</div>
+<div class="row" style="margin:8px 0"><div><button class="dl" type="button" onclick="loadRuntimeCatalog()">Refresh engine packages</button></div></div>
+<div id="runtimeCatalogList"></div>
+
+<label style="margin-top:18px">Installed / available models</label>
 <div class="row" style="margin-bottom:8px">
 <div><button class="go" style="margin-top:0" onclick="loadCatalog()">Refresh catalog</button></div>
 </div>
@@ -1068,7 +1073,7 @@ async function deleteTask(id){
 async function cancelModel(id){ try { await fetch('/v1/models/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}); log('stop requested: '+id); setTimeout(loadCatalog, 800); } catch(e){ log('cancel error: '+e); } }
 function saveTranscript(){ const t=document.getElementById('txtout').textContent||''; const blob=new Blob([t],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='transcript_'+Date.now()+'.txt'; a.click(); }
 const TABS = ['overview','txt','tr','vid','up','cap','img','tools','voice','outputs','models','settings','tasks'];
-function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); } if(t==='settings'){ loadSettings(); loadResident(); loadAutostart(); } if(t==='tools') refreshToolPresets(); if(t==='voice') loadVoices(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
+function showTab(t){ if(t==='tasks') refreshTasks(); if(t==='models'){ loadCatalog(); loadCustom(); loadCatalogue(); loadRuntimeCatalog(); } if(t==='settings'){ loadSettings(); loadResident(); loadAutostart(); } if(t==='tools') refreshToolPresets(); if(t==='voice') loadVoices(); if(t==='outputs') loadOutputs(); if(t==='batch') loadBatch();
   // The image model selector only applies to the image tabs; showing it on
   // Transcribe/Upscale/Caption made those tabs look like they used image models.
   const imw = document.getElementById('imagemodelwrap');
@@ -2904,6 +2909,83 @@ function loadBatch(){ /* nothing to load */ }
 // ---------- models (install/uninstall) ----------
 let CATALOG = [];
 let KINDS = [];
+async function loadRuntimeCatalog(){
+  const box = document.getElementById('runtimeCatalogList');
+  if (!box) return;
+  box.innerHTML = '<div class="hint">Checking engine packages…</div>';
+  try {
+    const r = await fetch('/v1/runtime-catalog');
+    const j = await r.json();
+    if (!r.ok || j.error) {
+      box.innerHTML = '<div class="hint">' + esc(j.error || ('HTTP ' + r.status)) + '</div>';
+      return;
+    }
+    const hw = j.hardware || {};
+    const rows = j.packages || [];
+    box.innerHTML = '';
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">No engine packages declared.</div>';
+      return;
+    }
+    for (const p of rows) {
+      const card = document.createElement('div');
+      card.style.cssText = 'padding:8px 0;border-bottom:1px solid var(--border)';
+      const head = document.createElement('div');
+      head.className = 'row-between';
+      const title = document.createElement('div');
+      const b = document.createElement('b');
+      b.textContent = p.label || p.id;
+      const state = document.createElement('span');
+      state.className = 'state';
+      state.dataset.state = p.installed ? 'running' : 'idle';
+      state.textContent = p.installed ? ' installed' : ' not installed';
+      title.appendChild(b); title.appendChild(state);
+      const actions = document.createElement('div');
+      if (!p.installed && p.recommended_variant) {
+        const btn = document.createElement('button');
+        btn.className = 'dl';
+        btn.type = 'button';
+        const rec = (p.variants || []).find(v => v.id === p.recommended_variant);
+        const gb = rec ? (rec.size_gb || 0) : 0;
+        btn.textContent = 'Download ' + (p.recommended_variant || '') + (gb ? ' (' + gb + ' GB)' : '');
+        btn.addEventListener('click', async function(){
+          if (!confirm('Download ' + p.id + ' / ' + p.recommended_variant + '? This installs only this optional engine package.')) return;
+          btn.disabled = true; btn.textContent = 'Downloading…';
+          try {
+            const rr = await fetch('/v1/runtime-catalog/' + encodeURIComponent(p.id) + '/install', {
+              method: 'POST', headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({confirm: true, variant_id: p.recommended_variant}),
+            });
+            const jj = await rr.json();
+            if (!rr.ok) { log('ERROR engine install: ' + JSON.stringify(jj).slice(0, 300)); alert(jj.error || ('HTTP ' + rr.status)); }
+            else { log('engine installed: ' + p.id + ' / ' + p.recommended_variant); }
+          } catch (e) { log('ERROR engine install: ' + e); }
+          loadRuntimeCatalog(); refresh();
+        });
+        actions.appendChild(btn);
+      }
+      head.appendChild(title); head.appendChild(actions);
+      const meta = document.createElement('div');
+      meta.className = 'hint'; meta.style.margin = '4px 0 0';
+      const rec = (p.variants || []).find(v => v.id === p.recommended_variant) || {};
+      meta.textContent = (p.license || 'licence unknown') + ' · recommended: ' +
+        (p.recommended_variant || 'none for ' + hw.platform + '/' + hw.arch) +
+        (rec.size_gb ? ' (' + rec.size_gb + ' GB)' : '') +
+        ' · accelerators: ' + ((hw.preferred_accelerators || []).join(', ') || 'cpu');
+      card.appendChild(head); card.appendChild(meta);
+      if (p.installed && p.binaries_found && p.binaries_found.length) {
+        const binf = document.createElement('div');
+        binf.className = 'hint'; binf.style.margin = '4px 0 0';
+        binf.textContent = 'binaries: ' + p.binaries_found.join(', ');
+        card.appendChild(binf);
+      }
+      box.appendChild(card);
+    }
+  } catch (e) {
+    box.innerHTML = '<div class="hint">Engine catalog unavailable: ' + esc(String(e)) + '</div>';
+  }
+}
+
 async function loadCatalog(){
   const box = document.getElementById('modelList');
   if (box) box.innerHTML = '<div class="skeleton" style="height:48px;margin-bottom:var(--space-2)"></div><div class="skeleton" style="height:48px"></div>';

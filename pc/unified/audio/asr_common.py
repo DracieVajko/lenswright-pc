@@ -7,10 +7,11 @@ live here so the engine modules do not carry their own copies.
 
 import logging
 from pathlib import Path
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
-MODELS_DIR = Path(__file__).resolve().parent.parent.parent / "models"
+MODELS_DIR = runtime_paths.models_dir()
 
 
 def model_dir(subdir: str | None, default: str) -> Path:

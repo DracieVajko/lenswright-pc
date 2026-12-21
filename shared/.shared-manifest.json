@@ -1,0 +1,11 @@
+{
+  "sha256": {
+    "PARITY.md": "22414e1110873cecf89b77f9dc33cb0ec6525c0c7595140e9570758f771dac81",
+    "VERSION": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "parity/allowlist.json": "049b39e31d3f3ae9ad2887eef93ca0cc1e0ab0d38ad1956a90bdf288589b319e",
+    "protocol/API-CONTRACT.md": "af042ba3ba6668ac30d04fbd9e52c5da3f58b4bb3a8c916f32b09e2ada9faf39",
+    "tools/audit_repo.py": "ed7b0a48884e981e548c46aac805c3b6df5c70f0c24ef51e2fb90ff7f5b296a2",
+    "tools/parity_check.py": "25d9dcd1ed1fcb7752b324858129ae2cca772473e9894552e97f95763c12270d",
+    "tools/sync_shared.py": "6821d243b4ad1caba790dc24d9be7ac06a3b15f3df9f654587d4ca0bff1ce241"
+  }
+}

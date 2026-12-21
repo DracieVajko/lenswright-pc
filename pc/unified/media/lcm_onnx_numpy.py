@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageFilter
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ BOS, EOS = 49406, 49407
 
 
 def find_lcm_dir(base: Path | None = None) -> Path | None:
-    base = base or Path(__file__).resolve().parent.parent.parent / "models"
+    base = base or runtime_paths.models_dir()
     for name in ("LCM_Dreamshaper_ONNX", "lcm-dreamshaper-int8-onnx"):
         d = base / name
         if (d / "unet" / "model.onnx").is_file() or (d / "unet" / "model_qdq_inline.onnx").is_file():

@@ -13,11 +13,12 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
 MODEL_ID = "swinir-realsr-x4"
-MODEL_DIR = Path(__file__).resolve().parent.parent.parent / "models" / "swinir-realsr-x4"
+MODEL_DIR = runtime_paths.models_dir() / "swinir-realsr-x4"
 MODEL_FILE = MODEL_DIR / "swinir_realsr_x4.onnx"
 TILE_SIZE = 64
 OVERLAP = 8

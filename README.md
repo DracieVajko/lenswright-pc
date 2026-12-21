@@ -29,8 +29,14 @@ Download the latest release from
 | macOS | `Lenswright-0.9.2-macos-<arch>.zip` | Unzip and open `Lenswright.app` |
 | Linux | `Lenswright-0.9.2-linux-x64.tar.gz` | Extract and run `Lenswright/lenswright` |
 
-The Windows installer needs no admin rights (per-user install). Models are
-downloaded by the app on first use - they are never bundled.
+The Windows installer needs no admin rights (per-user install). The base app
+ships **no inference engines or model weights**; nothing from the build
+machine's local `.tools`, `models/`, or runtime packages is packaged. On
+demand, the engine catalog detects the CPU/GPU/NPU and downloads only the
+matching pinned engine package (`llama-cpp`, `whisper-cpp`, `sd-cpp`,
+`ffmpeg`) from upstream releases with SHA-256 verification; model weights are
+downloaded separately when selected. See `docs/RUNTIME-PACKAGES.md` and
+`GET /v1/runtime-catalog`.
 
 ### From source
 
@@ -81,6 +87,14 @@ the server keeps running in the background.
 > Python-only tooling; its installers live under `pc/scripts/install-legacy.*`.
 > The Rust server in `rust/` is the current product, and the root
 > `install.ps1` / `install.sh` / `Start-Lenswright.bat` build and launch it.
+> The installers also detect the GPU/NPU and download only the matching
+> engine package (`scripts/install-runtime.ps1|sh`; `-DryRun` to preview,
+> `-SkipRuntime` to build only).
+
+Model weights are never stored in the checkout by default: set
+`LENS_MODELS_DIR` (for example `D:\AI\Models`) and the Python server, the
+Rust server and the GUI all read the same cache. Without it they use
+`pc/models`, which stays git-ignored.
 
 ## What is in the box
 

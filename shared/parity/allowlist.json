@@ -1,0 +1,311 @@
+{
+  "android_only": {
+    "/audio": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/emotion": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/input": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/language": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/model": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/outputs": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/path": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/rate": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/speed": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/text": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/type": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/url": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/audio/voices/clone": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/audio/voices/{}": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/compatibility": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/documents/create": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/{}": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/les/models": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/mcp/servers": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/mcp/servers/{}": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/mcp/servers/{}/test": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/text/summarize": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/text/summarize/download": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/v1/text/summarize/status": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/voice": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    },
+    "/voice_id": {
+      "action": "503",
+      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
+    }
+  },
+  "pc_only": {
+    "/": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/transcribe": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/3d/generate": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/audio/transcribe-batch": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/autostart": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/benchmarks": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/catalogue/categories": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/catalogue/resolve/{}": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/cleanup": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/context/estimate": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/diagnostics/preview": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/documents/svg": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/compress": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/convert-audio": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/convert-image": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/convert-video": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/extract-audio": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/info": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/run": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/ffmpeg/trim": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/images/face-restore": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/images/restore-upscale": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/models/add/status/{}": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/models/preflight": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/models/release": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/models/resident": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/models/transports": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/models/warm": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/moe/cache-plan": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/outputs/open": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/outputs/open-file": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/runtime-packages": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/runtime-packages/{}": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/runtime-packages/{}/install": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/runtimes": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/runtimes/catalog": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/runtimes/{}": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/settings/secrets": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/settings/secrets/test/hf": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/settings/secrets/test/llm": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/studios": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/studios/recommend": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/studios/{}": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/tasks": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/tasks/{}/run": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/text/process": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/update/apply": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/update/check": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/upscale/vendors": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/webui": {
+      "action": "503",
+      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    }
+  },
+  "version": 1
+}

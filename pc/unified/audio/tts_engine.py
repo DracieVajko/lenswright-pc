@@ -6,6 +6,7 @@ returns PCM; encoding to mp3/aac/opus/... is done with ffmpeg.
 """
 
 import logging
+from .. import runtime_paths
 logger = logging.getLogger(__name__)
 import os
 import tarfile
@@ -17,7 +18,7 @@ from unified.audio.audio_codec import encode_audio, wav_bytes
 from unified.error_log import suppressed
 
 HERE = Path(__file__).resolve().parent.parent.parent
-MODELS_DIR = HERE / "models"
+MODELS_DIR = runtime_paths.models_dir()
 MODEL_DIR = MODELS_DIR / "supertonic-3-tts-int8"
 MODEL_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"

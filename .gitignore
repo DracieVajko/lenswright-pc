@@ -70,3 +70,11 @@ core
 *.tmp
 *.orig
 *.rej
+
+# Runtime state written by the server / install scripts (never commit)
+/data/runtime-packages/
+/data/outputs/
+/data/jobs.jsonl
+/data/benchmarks.jsonl
+/data/secrets.json
+/data/custom_models.json

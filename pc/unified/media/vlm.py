@@ -13,12 +13,13 @@ import time
 from pathlib import Path
 
 from unified.media.image_decode import decode_image_b64
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
 _HERE = Path(__file__).resolve().parent.parent.parent
 MODEL_ID = "qwen3-vl-2b"
-_DEFAULT_DIRS = (_HERE / "models" / MODEL_ID,)
+_DEFAULT_DIRS = (runtime_paths.models_dir() / MODEL_ID,)
 
 
 class EngineMissing(Exception):

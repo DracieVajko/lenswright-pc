@@ -17,6 +17,7 @@ from pathlib import Path
 from PIL import Image
 from unified.error_log import suppressed
 from unified.media.image_decode import decode_image_b64
+from .. import runtime_paths
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ ZIMAGE_MODELS = {"zimage", "zimage-turbo", "z-image-turbo"}
 
 _HERE = Path(__file__).resolve().parent.parent.parent
 _DEFAULT_DIRS = (
-    _HERE / "models" / "RealESRGAN_x4v3",
+    runtime_paths.models_dir() / "RealESRGAN_x4v3",
     Path("D:/AI/HFCache"),
 )
 
