@@ -96,6 +96,12 @@ Model weights are never stored in the checkout by default: set
 Rust server and the GUI all read the same cache. Without it they use
 `pc/models`, which stays git-ignored.
 
+3D work is shared with Blender: the media server exposes `/v1/3d/generate`
+(parametrics CAD) plus `/v1/blender/*` (live scene, code, import/export,
+screenshot) through the MCP-for-Blender addon on `127.0.0.1:9876`. See
+`docs/BLENDER-BRIDGE.md` and the `skills/3d-cad` skill. Android forwards these
+routes to the PC server or answers an honest 503.
+
 ## What is in the box
 
 | Path | Contents |

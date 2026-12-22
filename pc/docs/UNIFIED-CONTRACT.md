@@ -33,6 +33,15 @@ Legacy: the old `WhisperApi :4444/v1/audio/*` remains as a shim to `:8101/v1/aud
 | POST | `/v1/video/analyze` | multipart `file + mode, order, asr_model, language, ocr_model, scene_threshold, max_fps, dedupe, dedupe_threshold, ocr_min_chars, ocr_max_side, ocr_max_tokens, output, outputs, transcript_file, request_id` | `202 {task_id, id, request_id, state:"queued", mode, order, status_url, job_url}` |
 | GET | `/v1/tasks/{id}` | — | video job status `{id, kind:"video_analyze", state, stage, percent, done, total, frames_done, frames_total, asr_done, result}` or the scheduled task object |
 | POST | `/v1/tasks/{id}/cancel` | — | cancels a queued/running video analyze job |
+| GET | `/v1/3d/formats` | — | `{engines:{cad,blender}, sources:[...], notes:[...]}` - what this deployment can import/export |
+| POST | `/v1/3d/generate` | JSON `{prompt, format glb\|stl\|step\|obj, model, timeout, request_id}` | `{request_id, engine:"build123d", provider, model, script, artifact, outputs}`; honest 503 without the optional CAD runtime |
+| GET | `/v1/blender/status` | — | `{connected, host, port, ping?, addon?:{addon_version, protocol_version, blender_version, capabilities}, reason?}` (200 even when disconnected) |
+| GET | `/v1/blender/scene` | — | `{scene:{name, object_count, objects, materials_count}}`; 503 when Blender is unreachable |
+| GET | `/v1/blender/objects` | `?query=&limit=30` | `{objects:[...]}` |
+| POST | `/v1/blender/execute` | JSON `{code, timeout, confirm:true, request_id}` | `{request_id, ok, result:{executed, result}}`; `400` without `confirm` |
+| POST | `/v1/blender/screenshot` | JSON `{max_size, request_id}` | `{request_id, format:"png", image b64, bytes, max_size}` |
+| POST | `/v1/blender/import` | JSON `{path absolute, format?, request_id}` | `{request_id, ok, result}`; imports STEP/IGES/STL/OBJ/GLB/PLY/FBX/USD/SVG/DXF/3MF/.blend |
+| POST | `/v1/blender/export` | JSON `{path absolute, format?, object_names[], selection_only, apply_modifiers, overwrite, request_id}` | `{request_id, ok, path, format, result}`; GLB/FBX/STL/OBJ/PLY/USD/3MF |
 | POST | `/v1/chat/completions` | OpenAI vision subset `{model, messages:[{role, content:str\|[{type:text\|image_url}]}]}` | `{choices:[{message:{content}}]}` (V2, 503 without weights) |
 | GET | `/v1/settings/secrets` | - | `{hf_token, llm:{provider,base_url,model,api_key}, _configured}` - secrets masked as `****abcd` |
 | PUT | `/v1/settings/secrets` | `{hf_token?, llm?}` | same masked view; masked values are ignored, empty clears |
@@ -56,6 +65,25 @@ Legacy: the old `WhisperApi :4444/v1/audio/*` remains as a shim to `:8101/v1/aud
 | GET | `/v1/live/sessions/{sid}` | — | `{id, language, model, label, created, sources, descriptors:{mic,device}, lines:{mic,device}, closed, open_sockets, last_activity}` |
 | WS | `/v1/realtime` | OpenAI transcription events (see below) | `session.updated`, `input_audio_buffer.committed`, `conversation.item.input_audio_transcription.completed` |
 | GET | `/webui` | — | unified HTML (Generate/Edit-Upscale/Transcribe) |
+
+## 3D / CAD / Blender
+
+Two engines share one job family:
+
+- **Parametric CAD** (`/v1/3d/generate`): an LLM writes a build123d script, the
+  server runs it in a subprocess and exports GLB/STL/STEP/OBJ. The CAD stack is
+  optional (`pc/requirements-cad.txt`); without it the answer is an honest 503.
+- **Blender bridge** (`/v1/blender/*`): the server talks to the MCP-for-Blender
+  addon over `127.0.0.1:9876` (JSON over TCP, no auth, see
+  `docs/BLENDER-BRIDGE.md`). Blender must be running with the addon started.
+  `/v1/blender/status` reports the handshake; other routes return 503 when it
+  is unreachable. `execute` requires `confirm=true` because it runs arbitrary
+  `bpy` code.
+
+`/v1/blender/import` accepts engineering B-rep (STEP/IGES), meshes
+(STL/OBJ/GLB/PLY/3MF/FBX/USD), 2D profiles (SVG/DXF) and `.blend` files. Export
+targets are GLB/FBX/STL/OBJ/PLY/USD/3MF. Android cannot run Blender: its server
+forwards these routes to a configured PC server or returns 503 with that reason.
 
 ## Transcription output formats
 

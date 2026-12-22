@@ -1906,9 +1906,11 @@ from unified.media.media_routes import (
     whisper_resident,
 )
 from unified.media.media_routes import router as media_router
+from unified.media.blender_routes import router as blender_router
 from unified.runtime.server_context import ServerContext
 from unified.media import media_routes
 app.routes.extend(media_router.routes)
+app.routes.extend(blender_router.routes)
 media_routes.configure(ServerContext(
     output_dir=lambda: OUTPUT_DIR,
     manager=_manager,

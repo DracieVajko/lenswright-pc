@@ -1,8 +1,8 @@
 # PC / Android parity audit
 
-- PC route patterns: 109
-- Android route patterns: 85
-- Shared: 59
+- PC route patterns: 117
+- Android route patterns: 93
+- Shared: 67
 - PC-only (declared): 50
 - Android-only (declared): 26
 - Undeclared drift: 0

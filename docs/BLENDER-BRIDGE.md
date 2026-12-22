@@ -1,0 +1,99 @@
+# Blender bridge (reverse-engineered protocol)
+
+Lenswright talks directly to **MCP for Blender**, the addon that the Cindy
+`blender-mcp` plugin drives. This note records what the integration relies on
+and what it deliberately does not use.
+
+Analyzed versions on 2026-12-22:
+
+- Cindy plugin `blender-mcp` 1.0.2 (a thin MCP wrapper: `main.js` +
+  `node/worker.cjs`, which launches the `mcp-for-blender` executable).
+- Blender addon `blender_mcp.py` 2.3, protocol 19, in Blender 5.3.1.
+
+## Transport
+
+- TCP socket on **`127.0.0.1:9876`** (the addon binds `localhost`).
+- One request is one JSON object, no length prefix and no newline required:
+
+  ```json
+  {"type": "get_scene_info", "params": {}}
+  ```
+
+- The reply is one JSON object on the same connection:
+
+  ```json
+  {"status": "success", "result": {...}}
+  ```
+
+  or
+
+  ```json
+  {"status": "error", "message": "Unknown command type: ..."}
+  ```
+
+- The addon keeps the connection open and can serve more requests, but the
+  Lenswright client sends one request per connection and closes it.
+- There is **no authentication and no encryption**. The addon is a local
+  desktop control surface; only loopback is used by default
+  (`LENS_BLENDER_HOST` / `LENS_BLENDER_PORT` can change it, at the user's own
+  risk).
+
+## Commands used by Lenswright
+
+| Command | Params | Result |
+|---|---|---|
+| `ping` | — | `{pong: true}` |
+| `get_addon_info` | — | version, protocol, capabilities, Blender version |
+| `get_scene_info` | — | scene name, object count, first objects, material count |
+| `get_object_info` | `{name}` | one object's facts |
+| `list_scene_items` | `{query, limit}` | compact object list |
+| `get_viewport_screenshot` | `{max_size, filepath, format}` | writes a PNG and returns a status object |
+| `execute_code` | `{code}` | `{executed: true, result: "<captured stdout>"}` |
+| `export_scene` | `{filepath, format: "glb"\\|"fbx", object_names, selection_only, apply_modifiers}` | `{path, bytes, exported}` |
+
+Optional commands exist for Poly Haven / Sketchfab / Poly Pizza assets,
+Hyper3D / Hunyuan / Tripo / Meshy / World Labs generation, media jobs and
+viewport picking, but they depend on the addon's enabled libraries and API
+keys. Lenswright does not proxy them; the Cindy plugin remains the place for
+those account-bound generators.
+
+## Capability handshake
+
+`get_addon_info` returns `capabilities` such as `execute_code`,
+`get_scene_info`, `get_viewport_screenshot`, `describe_node_type` and
+`bpy_api_lookup`, plus `blender_version`. Lenswright's `/v1/blender/status`
+returns this verbatim (and never fails when Blender is simply not running).
+
+## Lenswright mapping
+
+| Endpoint | Blender command |
+|---|---|
+| `GET /v1/blender/status` | `ping` + `get_addon_info` |
+| `GET /v1/blender/scene` | `get_scene_info` |
+| `GET /v1/blender/objects` | `list_scene_items` |
+| `POST /v1/blender/execute` | `execute_code` (requires `confirm=true`) |
+| `POST /v1/blender/screenshot` | `get_viewport_screenshot` to a temp file, then the server reads the PNG |
+| `POST /v1/blender/import` | generated `execute_code` with version-tolerant import operators |
+| `POST /v1/blender/export` | `export_scene` for GLB/FBX, generated code for STL/OBJ/PLY/USD/3MF |
+
+Import is deliberately operator-tolerant: Blender moved importers between
+`bpy.ops.wm.*` and `bpy.ops.import_scene.*` across 3.x/4.x/5.x, so the bridge
+tries the known candidates in order and reports every error if none exists.
+
+## Limits and hardening
+
+- 3 s connect timeout, 60 s default command timeout, 120 s for code/export.
+- 64 MiB maximum reply, 64 KiB maximum code payload.
+- Absolute paths only; imports must exist and have a known extension.
+- Exports refuse to overwrite unless `overwrite=true`.
+- `execute_code` is arbitrary code execution inside Blender. The API requires
+  an explicit `confirm=true`; the bridge never builds code from unvalidated
+  user strings except through `repr()`-escaped paths.
+
+## What is not covered
+
+- Asset-library search and paid 3D generators (Cindy plugin side).
+- Viewport picking, telemetry consent, media jobs, node-type introspection and
+  the bpy API lookup (available in the addon, not exposed yet).
+- Android: Blender is a desktop app. The Android server forwards to a PC
+  server when configured, otherwise answers 503.
