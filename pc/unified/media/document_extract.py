@@ -9,7 +9,7 @@ import logging
 logger = logging.getLogger(__name__)
 import os
 import tempfile
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET
 import zipfile
 from pathlib import Path
 from unified.error_log import suppressed

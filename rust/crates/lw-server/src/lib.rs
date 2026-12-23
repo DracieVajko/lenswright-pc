@@ -556,6 +556,7 @@ pub async fn serve(
     listen_lan: bool,
     device_role: String,
 ) -> anyhow::Result<()> {
+    require_lan_auth(&state, listen_lan)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     eprintln!(
         "lw-server: listening on http://{addr} (models: {})",
@@ -578,8 +579,23 @@ pub async fn serve_listener(
     listen_lan: bool,
     device_role: String,
 ) -> anyhow::Result<()> {
+    require_lan_auth(&state, listen_lan)?;
     spawn_scheduler(state.clone());
     axum::serve(listener, router(state, listen_lan, &device_role)).await?;
+    Ok(())
+}
+
+/// Refuse an unauthenticated LAN bind unless the operator opted in.
+fn require_lan_auth(state: &AppState, listen_lan: bool) -> anyhow::Result<()> {
+    let auth = auth::AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), listen_lan);
+    let has_token = auth.effective_token().is_some();
+    if !auth::lan_auth_ok(listen_lan, has_token, auth::insecure_lan_allowed()) {
+        anyhow::bail!(
+            "refusing to listen on the LAN without an API token: set \
+             LENSWRIGHT_API_TOKEN or the api_token setting, or opt into an \
+             insecure network with LENSWRIGHT_ALLOW_INSECURE_LAN=1"
+        );
+    }
     Ok(())
 }
 

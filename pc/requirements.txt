@@ -71,3 +71,5 @@ zipp==4.1.0
 # pip install transformers      # SmolVLM caption/chat
 # pip install onnxscript        # only for convert_esrgan_onnx.py
 # pip install sherpa-onnx      # TTS (/v1/audio/speech), Supertonic 3 model auto-downloads
+
+defusedxml>=0.7.1

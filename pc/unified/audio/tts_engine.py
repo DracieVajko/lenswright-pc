@@ -68,6 +68,8 @@ def _download_and_extract():
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
     tar_path = MODELS_DIR / "supertonic-3-tts-int8.tar.bz2.part"
     try:
+        from unified.http.url_guard import require_http_url
+        require_http_url(MODEL_URL, field="tts model url")
         urllib.request.urlretrieve(MODEL_URL, tar_path)
         final = MODELS_DIR / "supertonic-3-tts-int8.tar.bz2"
         tar_path.replace(final)

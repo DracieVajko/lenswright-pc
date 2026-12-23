@@ -192,3 +192,36 @@ mod tests {
         assert!(cfg.required_for("/v1/settings"));
     }
 }
+
+/// Whether serving on the LAN is acceptable.
+///
+/// An open API on `0.0.0.0` lets any device on the network run inference,
+/// read outputs and execute code surfaces such as the Blender bridge. LAN
+/// listening therefore requires a token, unless the operator explicitly
+/// opts into an insecure network with `LENSWRIGHT_ALLOW_INSECURE_LAN=1`.
+pub fn lan_auth_ok(listen_lan: bool, has_token: bool, allow_insecure: bool) -> bool {
+    !listen_lan || has_token || allow_insecure
+}
+
+pub fn insecure_lan_allowed() -> bool {
+    std::env::var("LENSWRIGHT_ALLOW_INSECURE_LAN")
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod lan_tests {
+    use super::lan_auth_ok;
+
+    #[test]
+    fn loopback_never_needs_a_token() {
+        assert!(lan_auth_ok(false, false, false));
+    }
+
+    #[test]
+    fn lan_requires_a_token_or_an_explicit_opt_in() {
+        assert!(!lan_auth_ok(true, false, false));
+        assert!(lan_auth_ok(true, true, false));
+        assert!(lan_auth_ok(true, false, true));
+    }
+}

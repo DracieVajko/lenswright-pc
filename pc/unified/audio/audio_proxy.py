@@ -20,6 +20,8 @@ def transcribe_via_service(base_url, content: bytes, filename: str,
     body.write(content + b"\r\n")
     body.write(f"--{bound}--\r\n".encode())
     try:
+        from unified.http.url_guard import require_http_url
+        base_url = require_http_url(base_url, field="whisper service url")
         req = urllib.request.Request(
             base_url.rstrip("/") + "/v1/audio/transcriptions",
             data=body.getvalue(),

@@ -159,6 +159,8 @@ def _run_add_url(url: str, target_name: str, file_name: str, key: str, kind: str
     part = None
     dest = None
     try:
+        from unified.http.url_guard import require_http_url
+        url = require_http_url(url, field="model url")
         dest_dir = MODELS_DIR / target_name
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / file_name

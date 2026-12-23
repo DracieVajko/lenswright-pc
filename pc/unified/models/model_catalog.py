@@ -213,6 +213,8 @@ def _whisper_cancelled(model_id: str) -> bool:
 
 
 def _http_open(url: str, start: int = 0, timeout: int = 60):
+    from unified.http.url_guard import require_http_url
+    url = require_http_url(url, field="model url")
     req = urllib.request.Request(url, headers={
         "User-Agent": "lenswright/1.0",
         **({"Range": f"bytes={start}-"} if start else {}),
