@@ -273,3 +273,10 @@ Architecture notes: [`rust/README.md`](rust/README.md),
 
 MIT. Model weights and third-party runtimes keep their own licences - see each
 catalogue record.
+
+## Showcase
+
+![Lenswright PC showcase](docs/showcase/showcase-pc.gif)
+
+Every UI surface (WebUI, native desktop app, CLI/API) is documented in
+[docs/UI.md](docs/UI.md).
