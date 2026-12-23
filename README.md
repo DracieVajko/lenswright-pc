@@ -276,7 +276,9 @@ catalogue record.
 
 ## Showcase
 
-![Lenswright PC showcase](docs/showcase/showcase-pc.gif)
+![Lenswright PC showcase](docs/showcase/showcase-pc.png)
 
-Every UI surface (WebUI, native desktop app, CLI/API) is documented in
-[docs/UI.md](docs/UI.md).
+![Lenswright PC showcase animation](docs/showcase/showcase-pc.gif)
+
+Every UI surface (WebUI, native desktop app, CLI/API) and the example outputs
+are documented in [docs/UI.md](docs/UI.md).
