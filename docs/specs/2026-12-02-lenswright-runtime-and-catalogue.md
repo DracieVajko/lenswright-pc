@@ -2325,7 +2325,7 @@ Aby si nemusel čakať, môžem ti dokumentáciu poskytnúť priamo tu v editova
 
 ## Cross-platform AI Runtime, Optional Engines & Device Compatibility
 
-**Repository:** [https://github.com/DracieVajko/lenswright](https://github.com/DracieVajko/lenswright)
+**Repository:** [https://github.com/DracieVajko/lenswright-android](https://github.com/DracieVajko/lenswright-android)
 
 **Document purpose:** Target architecture, implementation guidance, code examples, tooling and migration strategy.
 
@@ -3460,7 +3460,7 @@ Vendor SDK availability and licensing must be verified before distribution.
 
 # 22. Immediate coding-agent task
 
-Repository: [https://github.com/DracieVajko/lenswright](https://github.com/DracieVajko/lenswright)
+Repository: [https://github.com/DracieVajko/lenswright-android](https://github.com/DracieVajko/lenswright-android)
 
 Before changing code:
 

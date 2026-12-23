@@ -4,8 +4,8 @@ Local-first AI workbench for the PC (Windows, macOS, Linux). One
 OpenAI-compatible server, one model catalogue, one WebUI - everything runs on
 your own hardware. Version **0.9.2**.
 
-The Android app lives in its own repository:
-[DracieVajko/lenswright](https://github.com/DracieVajko/lenswright).
+**Repository:** `DracieVajko/lenswright-pc` · **Android app:**
+[DracieVajko/lenswright-android](https://github.com/DracieVajko/lenswright-android).
 
 - **Chat & completions** with local GGUF models (llama.cpp)
 - **Image generation & editing** (stable-diffusion.cpp)

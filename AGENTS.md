@@ -4,7 +4,7 @@
 
 - **This repo (`lenswright-pc`)** - PC only: the Rust server/desktop app in
   `rust/`, the legacy Python server and WebUI in `pc/`, docs, scripts.
-- **Android app** - separate repo: [DracieVajko/lenswright](https://github.com/DracieVajko/lenswright).
+- **Android app** - separate repo: [DracieVajko/lenswright-android](https://github.com/DracieVajko/lenswright-android).
   Never add Android source here; Android docs belong to the Android repo.
 
 ## Feature parity rule (mandatory)

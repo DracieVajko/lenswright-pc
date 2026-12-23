@@ -35,7 +35,7 @@
     `pc/` (Python FastAPI server, legacy), `testdata/`.
   - **Bez `.venv`, závislosti nenainštalované, žiadne váhy modelov na disku.**
   - `pc/requirements.txt` je pinnutý na `torch 2.12.1+cu130` (CUDA) — na AMD nepoužiteľné.
-- `D:\AI\LensWright\Lenswright` — origin `https://github.com/DracieVajko/lenswright.git`
+- `D:\AI\LensWright\Lenswright` — origin `https://github.com/DracieVajko/lenswright-android.git`
   (Android app repo; v pracovnom strome má zmazanú `android/` časť — to je stav užívateľa, nechať tak).
 
 ## Ďalšie kroky (poradie)

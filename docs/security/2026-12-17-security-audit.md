@@ -151,7 +151,7 @@ history was rewritten. Nothing was committed or pushed.
   could fill the disk with spooled uploads. Set a token or a smaller cap.
 - WebSocket credential policy differs from HTTP (SEC-07).
 - No dynamic scan: nuclei was unavailable and no active exploitation was run.
-- The Android repository (`DracieVajko/lenswright`) is a separate workspace and
+- The Android repository (`DracieVajko/lenswright-android`) is a separate workspace and
   was not part of this audit.
 
 ## G. Verification

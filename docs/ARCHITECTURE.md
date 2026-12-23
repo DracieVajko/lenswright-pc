@@ -77,7 +77,7 @@ Python installers live under `pc/scripts/install-legacy.*`.
 
 ## Android
 
-The Android app (`DracieVajko/lenswright`) implements the same HTTP contract on
+The Android app (`DracieVajko/lenswright-android`) implements the same HTTP contract on
 the phone with Kotlin + Ktor + ONNX Runtime + whisper.cpp + ncnn and the shared
 model catalogue. The PC server can be used as a backend over LAN or `adb
 reverse`. Keep request/response shapes and the catalogue schema in sync between
