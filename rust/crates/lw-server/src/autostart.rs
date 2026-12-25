@@ -627,7 +627,7 @@ mod imp {
         // the new plist (e.g. a moved executable) never takes effect.
         let target = format!("gui/{}", uid());
         let _ = Command::new("launchctl")
-            .args(["bootout", &format!("gui/{uid}/{LABEL}")])
+            .args(["bootout", &format!("{target}/{LABEL}")])
             .output();
         let plist = path.display().to_string();
         let _ = Command::new("launchctl")
