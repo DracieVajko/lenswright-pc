@@ -2322,8 +2322,9 @@ async fn get_settings(
     }))
 }
 
-async fn autostart_info() -> Json<Value> {
-    Json(autostart::info())
+async fn autostart_info(State(state): State<AppState>) -> Json<Value> {
+    let args: Vec<&str> = state.autostart_args.iter().map(String::as_str).collect();
+    Json(autostart::status(&args))
 }
 
 #[derive(Debug, Deserialize)]

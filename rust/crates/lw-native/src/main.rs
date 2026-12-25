@@ -114,10 +114,10 @@ fn main() -> anyhow::Result<()> {
         return uninstall_service();
     }
     if args.enable_autostart {
-        return set_autostart(true);
+        return set_autostart(true, &args);
     }
     if args.disable_autostart {
-        return set_autostart(false);
+        return set_autostart(false, &args);
     }
 
     // Load persistent settings
@@ -247,7 +247,15 @@ fn install_service() -> anyhow::Result<()> {
         "reset= 3600",
         "actions= restart/30000/restart/30000/restart/30000",
     ]);
-    println!("Service 'Lenswright' installed. Start it with:  sc start Lenswright");
+    // Start it now as well as at boot, so the installer flow leaves a
+    // running server behind instead of a service that only starts on the
+    // next reboot. Best effort: an already-running service is fine.
+    match run(&["start", "Lenswright"]) {
+        Ok(_) => println!("Service 'Lenswright' installed and started."),
+        Err(e) => {
+            println!("Service 'Lenswright' installed. Start it with:  sc start Lenswright ({e})")
+        }
+    }
     Ok(())
 }
 
@@ -271,11 +279,19 @@ fn uninstall_service() -> anyhow::Result<()> {
 }
 
 /// Add or remove the per-user login autostart entry (Windows Run key, macOS
-/// LaunchAgent, Linux XDG autostart). Runs `--headless` at login.
-fn set_autostart(enable: bool) -> anyhow::Result<()> {
+/// LaunchAgent, Linux XDG autostart). Runs `--headless` at login with the
+/// same absolute models/data paths this invocation uses.
+fn set_autostart(enable: bool, args: &Args) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
     if enable {
-        lw_server::autostart::enable_with(&exe, &["--headless"]).map_err(|e| anyhow::anyhow!(e))?;
+        let data_dir = args.data_dir.clone().unwrap_or_else(|| {
+            dirs_next::data_dir()
+                .unwrap_or_else(|| std::path::PathBuf::from("."))
+                .join("Lenswright")
+        });
+        let owned = lw_native::autostart_args(&args.models, &data_dir);
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        lw_server::autostart::enable_with(&exe, &refs).map_err(|e| anyhow::anyhow!(e))?;
         let location = lw_server::autostart::info()["location"]
             .as_str()
             .unwrap_or("")

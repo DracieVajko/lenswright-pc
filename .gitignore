@@ -39,6 +39,7 @@ __pycache__/
 
 # Rust build outputs
 rust/target/
+rust/target-*/
 
 # Locally built tools (whisper.cpp with Vulkan, etc.)
 .tools/

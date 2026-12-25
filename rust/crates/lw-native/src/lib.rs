@@ -188,11 +188,33 @@ pub async fn run_headless(config: NativeConfig) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Login-autostart arguments for the headless server. Absolute paths are
+/// required: at sign-in the process starts with the system working
+/// directory, where a relative `models` would point into e.g. System32.
+pub fn autostart_args(models_dir: &std::path::Path, data_dir: &std::path::Path) -> Vec<String> {
+    fn absolute(p: &std::path::Path) -> std::path::PathBuf {
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|d| d.join(p))
+                .unwrap_or_else(|_| p.to_path_buf())
+        }
+    }
+    vec![
+        "--headless".to_string(),
+        "--models".to_string(),
+        absolute(models_dir).display().to_string(),
+        "--data-dir".to_string(),
+        absolute(data_dir).display().to_string(),
+    ]
+}
+
 /// Create the lw-server AppState from config.
 async fn create_server_state(config: &NativeConfig) -> anyhow::Result<lw_server::AppState> {
     let mut state = lw_server::AppState::new(&config.models_dir);
     state.data_dir = config.data_dir.clone();
-    state.autostart_args = vec!["--headless".to_string()];
+    state.autostart_args = autostart_args(&config.models_dir, &config.data_dir);
     state.timeout = Duration::from_secs(config.timeout_secs);
 
     // Apply engine overrides

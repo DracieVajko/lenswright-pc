@@ -10,6 +10,30 @@ pub fn default_data_dir() -> PathBuf {
         .join("Lenswright")
 }
 
+/// Login-autostart arguments for the desktop app. Absolute paths are
+/// required: at sign-in the process starts with the system working
+/// directory, where a relative `models` would point into e.g. System32.
+/// Shared by the embedded server (Settings toggle) and the startup heal in
+/// `main`, so both always agree on the registered command.
+pub fn autostart_args(models_dir: &std::path::Path, data_dir: &std::path::Path) -> Vec<String> {
+    fn absolute(p: &std::path::Path) -> PathBuf {
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|d| d.join(p))
+                .unwrap_or_else(|_| p.to_path_buf())
+        }
+    }
+    vec![
+        "--minimized".to_string(),
+        "--models".to_string(),
+        absolute(models_dir).display().to_string(),
+        "--data-dir".to_string(),
+        absolute(data_dir).display().to_string(),
+    ]
+}
+
 pub fn start(
     models_dir: PathBuf,
     data_dir: PathBuf,
@@ -27,13 +51,7 @@ pub fn start(
         let mut state = lw_server::AppState::new(&models_dir);
         state.data_dir = data_dir.clone();
         // Login autostart runs with the system cwd, so pass absolute paths.
-        state.autostart_args = vec![
-            "--minimized".to_string(),
-            "--models".to_string(),
-            models_dir.display().to_string(),
-            "--data-dir".to_string(),
-            data_dir.display().to_string(),
-        ];
+        state.autostart_args = autostart_args(&models_dir, &data_dir);
         // Track which model is loaded (one at a time, off after the idle
         // timeout) so the Overview "Loaded now" card and /v1/models/resident
         // are live, matching the headless lw-native service.

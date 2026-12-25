@@ -140,7 +140,6 @@ pub async fn auth_middleware(State(auth): State<AuthConfig>, req: Request, next:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::http::HeaderValue;
     use std::sync::Arc;
 
     fn auth_config(token: Option<String>, enforce: bool) -> AuthConfig {

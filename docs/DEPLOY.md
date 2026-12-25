@@ -33,6 +33,50 @@ Platform build requirements:
 
 CI (`.github/workflows/rust.yml`) builds `lw-gui` on Windows, macOS and Linux.
 
+### Finding Lenswright in search / app launchers
+
+Typing **Lenswright** in Windows search (Start), macOS Spotlight or a Linux
+app launcher (GNOME Activities, KDE Kickoff, …) finds the desktop app and
+opens its window. Two different things are registered, and they must not be
+confused:
+
+| Entry | Opened by clicking it | Created by |
+|---|---|---|
+| **App launcher entry** (Start Menu `.lnk` / `.app` bundle / `.desktop`) | opens the app window, visible | the Inno Setup installer (Windows), the release `.app` (macOS), `install-desktop.sh` (Linux tarball), or *the app itself on first launch* (`ensure_app_registration`), refreshed whenever the exe moves |
+| **Login autostart entry** (Run key / LaunchAgent / XDG autostart) | starts minimized (tray) at sign-in | Settings → Startup toggle or `lw-native --enable-autostart`, plus the optional installer task |
+
+Per platform, the launcher entry lives at:
+
+- **Windows**: the system installer (`windows/lenswright.iss`, admin)
+  installs to Program Files with an all-users Start Menu entry
+  (`%ProgramData%\Microsoft\Windows\Start Menu\Programs\Lenswright\Lenswright.lnk`),
+  an uninstall entry in Settings > Apps, and HKLM `App Paths` registration
+  (so `lenswright` resolves by exe name in search and the Run dialog).
+  At launch the app checks that entry: when it already targets the running
+  exe it is adopted (no per-user duplicate in search); otherwise the app
+  creates/refreshes the per-user entry under `%APPDATA%\…` plus HKCU
+  `App Paths` — which is also how portable/cargo copies register.
+  Already-running detection: clicking the entry while Lenswright sits in
+  the tray brings the existing window forward instead of starting a
+  second copy. Build the installer with `iscc windows\lenswright.iss`
+  after `build_lw_native.ps1`, or end-to-end with `scripts/release.sh`.
+- **macOS**: `Lenswright.app` (move the unzipped bundle to `/Applications` or
+  `~/Applications` so Spotlight indexes it). A bare `lenswright` binary
+  registers a `~/Applications/Lenswright.app` bundle on first launch whose
+  executable is a symlink to that binary.
+- **Linux**: `~/.local/share/applications/eu.lenswright.app.desktop` with
+  hicolor icons (`packaging/linux/`, installed by the tarball's
+  `install-desktop.sh` or by the app itself on first launch).
+
+Stale entries heal themselves: both the launcher entry and the login
+autostart entry are compared against the running executable on every
+desktop-app launch and rewritten when the build moved (e.g. old
+`target\debug` path after a release rebuild). `GET /v1/autostart` reports
+`enabled`, `current`, `registered_command`, `expected_command` and a
+`launcher` sub-object; the Settings → Startup screen shows the registered
+command, warns about an outdated entry, and offers **Repair autostart
+entry**.
+
 ## Server (headless)
 
 ```
@@ -87,8 +131,19 @@ lw-native.exe --disable-autostart
 | macOS | `~/Library/LaunchAgents/eu.lenswright.app.plist` (launchd, RunAtLoad) |
 | Linux | `$XDG_CONFIG_HOME/autostart/lenswright.desktop` (or `~/.config/autostart/`) |
 
-API: `GET /v1/autostart` reports `{supported, enabled, method, location}` and
-`POST /v1/autostart {"enabled": true|false}` toggles it.
+Both binaries register the entry with **absolute** `--models`/`--data-dir`
+paths (login starts with the system cwd) — `lw-gui` as
+`lenswright --minimized …`, `lw-native` as `lw-native --headless …`.
+Registering from one binary replaces the other's entry; the desktop app
+heals a mismatched entry on launch.
+
+API: `GET /v1/autostart` reports `{supported, enabled, current, method,
+location, exe, registered_command, expected_command, launcher{type, path,
+registered}}` — `current` is false when an entry exists but points at a
+different exe/arguments — and `POST /v1/autostart {"enabled": true|false}`
+toggles (or repairs) it. `POST {"enabled": true}` on an already-current
+entry is idempotent. The desktop-app launch from search is a plain launch
+(no `--minimized`); only the login entry starts minimized.
 
 ### Firewall (to reach it from a phone)
 

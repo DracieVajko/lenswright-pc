@@ -25,11 +25,18 @@ Download the latest release from
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows | `Lenswright-0.9.2-windows-x64-setup.exe` | Installer (Start Menu, optional autostart), or `-portable.zip` without installing |
-| macOS | `Lenswright-0.9.2-macos-<arch>.zip` | Unzip and open `Lenswright.app` |
-| Linux | `Lenswright-0.9.2-linux-x64.tar.gz` | Extract and run `Lenswright/lenswright` |
+| Windows | `Lenswright-0.9.2-windows-x64-setup.exe` | System installer: Program Files, all-users Start Menu (Windows search finds it), uninstall entry in Settings > Apps, optional login autostart + 24/7 background service; or `-portable.zip` without installing (first launch registers itself in search) |
+| macOS | `Lenswright-0.9.2-macos-<arch>.dmg` (or `.zip`) | Open the `.dmg` and drag `Lenswright.app` onto Applications (or unzip and move it there); typing “Lenswright” in Spotlight then opens it |
+| Linux | `Lenswright-0.9.2-linux-x64.tar.gz` | Extract, run `./install-desktop.sh` once (add `--system` with sudo for all users; registers it in the app launcher search), then launch `Lenswright/lenswright`; `./uninstall-desktop.sh` removes the registration |
 
-The Windows installer needs no admin rights (per-user install). The base app
+All three: after the first launch the app registers itself in the OS
+search/launcher (and keeps that entry pointing at the current exe), so
+typing **Lenswright** opens the app window directly. Login autostart
+(Settings → Startup) is the separate, minimized entry — see
+`docs/DEPLOY.md`.
+
+The Windows installer asks for admin rights because it installs for all users;
+the portable zip needs none. The base app
 ships **no inference engines or model weights**; nothing from the build
 machine's local `.tools`, `models/`, or runtime packages is packaged. On
 demand, the engine catalog detects the CPU/GPU/NPU and downloads only the
@@ -46,6 +53,9 @@ downloaded separately when selected. See `docs/RUNTIME-PACKAGES.md` and
 git clone https://github.com/DracieVajko/lenswright-pc.git
 cd lenswright-pc
 .\build_lw_native.ps1          # builds lw-native.exe and the native app lenswright.exe
+# optional: the full system installer (Program Files + all-users Start
+# Menu + Settings > Apps entry), needs Inno Setup 6:
+iscc /DAppVersion=0.9.2 windows\lenswright.iss   # -> dist\Lenswright-0.9.2-windows-x64-setup.exe
 ```
 
 ### Linux / macOS

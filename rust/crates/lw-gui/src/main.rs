@@ -42,6 +42,15 @@ struct Args {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+
+    // Clicking the Start Menu / launcher entry while Lenswright already runs
+    // (minimized to the tray) must bring that window forward, not start a
+    // second copy with a second server on an ephemeral port.
+    if !args.headless && desktop::focus_existing_window() {
+        eprintln!("Lenswright is already running; showing its window.");
+        return Ok(());
+    }
+
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -69,7 +78,7 @@ fn main() -> anyhow::Result<()> {
     let port = args.port.unwrap_or(native.port);
 
     let (addr, rt) = server::start(
-        models,
+        models.clone(),
         data_dir.clone(),
         port,
         native.listen_lan,
@@ -92,15 +101,18 @@ fn main() -> anyhow::Result<()> {
         height: 256,
     };
 
-    // Ensure Start Menu shortcut exists (Windows)
-    #[cfg(target_os = "windows")]
-    {
-        if let Err(e) = desktop::ensure_start_menu_shortcut() {
-            tracing::warn!("Failed to create Start Menu shortcut: {}", e);
-        }
-        // Self-heal a stale autostart entry (an old build path would start an
-        // outdated exe, which silently ignored --minimized).
-        desktop::heal_autostart();
+    // Ensure the app is findable by name in OS search/launchers (Windows
+    // Start Menu, macOS Spotlight, Linux app launcher), opening the window
+    // on click. Refreshes a stale entry left by an older build path.
+    match desktop::ensure_app_registration(&data_dir) {
+        Ok(path) => tracing::info!("app launcher entry: {}", path.display()),
+        Err(e) => tracing::warn!("could not register the app launcher entry: {e}"),
+    }
+    // Self-heal a stale login-autostart entry on every platform (an old
+    // build path would start an outdated exe at sign-in). The arguments are
+    // the same ones the Settings toggle registers.
+    if let Ok(exe) = std::env::current_exe() {
+        desktop::heal_autostart(&exe, &server::autostart_args(&models, &data_dir));
     }
 
     // System tray: close/minimize goes there instead of the taskbar.

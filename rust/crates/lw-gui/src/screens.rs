@@ -1461,24 +1461,99 @@ impl App {
         ui.add_space(4.0);
         if let Some(a) = self.autostart.clone() {
             let enabled = a["enabled"].as_bool().unwrap_or(false);
+            // `current` is false when an entry exists but points at a
+            // different exe/arguments (older build path, the other binary).
+            let current = a["current"].as_bool().unwrap_or(true);
             ui.horizontal(|ui| {
-                let (label, kind) = if enabled {
+                let (label, kind) = if enabled && current {
                     ("Disable autostart", BtnKind::Dl)
+                } else if enabled {
+                    ("Repair autostart entry", BtnKind::Go)
                 } else {
                     ("Enable autostart", BtnKind::Go)
                 };
                 if theme::btn(ui, &pal, label, kind).clicked() {
-                    self.set_autostart(!enabled);
+                    // Repairing keeps autostart on but repoints the entry.
+                    self.set_autostart(!enabled || !current);
                 }
-                theme::state_badge(
+                if enabled && !current {
+                    theme::state_badge(ui, &pal, "Outdated entry", pal.warn);
+                } else {
+                    theme::state_badge(
+                        ui,
+                        &pal,
+                        if enabled { "Enabled" } else { "Off" },
+                        if enabled { pal.ok } else { pal.muted },
+                    );
+                }
+            });
+            if enabled && !current {
+                theme::hint(
                     ui,
                     &pal,
-                    if enabled { "Enabled" } else { "Off" },
-                    if enabled { pal.ok } else { pal.muted },
+                    "The login entry points to a different build. Repair it so sign-in \
+                     starts this app instead of a stale copy.",
                 );
-            });
+            }
+            if let Some(cmd) = a["registered_command"].as_str().filter(|s| !s.is_empty()) {
+                ui.label(
+                    RichText::new(format!("Login command: {cmd}"))
+                        .family(egui::FontFamily::Monospace)
+                        .size(11.0)
+                        .color(pal.muted),
+                );
+            }
+            if enabled && !current {
+                if let Some(cmd) = a["expected_command"].as_str().filter(|s| !s.is_empty()) {
+                    ui.label(
+                        RichText::new(format!("This build: {cmd}"))
+                            .family(egui::FontFamily::Monospace)
+                            .size(11.0)
+                            .color(pal.muted),
+                    );
+                }
+            }
             if let Some(loc) = a["location"].as_str() {
-                theme::hint(ui, &pal, &format!("Starts at sign-in, minimized · {loc}"));
+                theme::hint(
+                    ui,
+                    &pal,
+                    &format!("Starts at sign-in, minimized · stored in {loc}"),
+                );
+            }
+            // Search / launcher registration (separate from login autostart):
+            // this is the entry Windows search, Spotlight and Linux launchers
+            // find by typing "Lenswright".
+            let launcher = &a["launcher"];
+            let launcher_registered = launcher["registered"].as_bool().unwrap_or(false);
+            let launcher_path = launcher["path"].as_str().unwrap_or("").to_string();
+            ui.horizontal(|ui| {
+                theme::hint(
+                    ui,
+                    &pal,
+                    &format!(
+                        "Search / app launcher: {}",
+                        if launcher_registered {
+                            "registered — typing “Lenswright” finds this app"
+                        } else {
+                            "not registered yet (created when the desktop app starts)"
+                        }
+                    ),
+                );
+                if !launcher_path.is_empty()
+                    && theme::btn(ui, &pal, "Open folder", BtnKind::Small).clicked()
+                {
+                    if let Some(parent) = PathBuf::from(&launcher_path).parent() {
+                        open_path(parent);
+                    }
+                }
+            });
+            if !launcher_path.is_empty() {
+                ui.label(
+                    RichText::new(&launcher_path)
+                        .family(egui::FontFamily::Monospace)
+                        .size(11.0)
+                        .color(pal.muted),
+                );
             }
         } else {
             theme::hint(ui, &pal, "Checking autostart…");

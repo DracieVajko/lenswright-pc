@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Lenswright
+GenericName=Local AI Workbench
+Comment=Local AI workbench: image generation, OCR, transcription, upscaling
+Exec="@EXE@"
+Icon=@ICON@
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=lenswright;ai;image;ocr;transcription;upscale;chat;
+StartupNotify=true
+StartupWMClass=lenswright
