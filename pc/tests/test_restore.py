@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from unified import runtime_paths
 from unified.media import restore as rs
 
 PC_DIR = Path(__file__).resolve().parents[1]
@@ -62,7 +63,8 @@ def _image_b64(size=(96, 64)) -> str:
 
 def test_model_constants():
     assert rs.MODEL_ID == "instruct-pix2pix"
-    assert rs.MODEL_DIR == PC_DIR / "models" / "instruct-pix2pix"
+    # The root follows LENS_MODELS_DIR when a deployment sets it.
+    assert rs.MODEL_DIR == runtime_paths.models_dir() / "instruct-pix2pix"
 
 
 def test_missing_model_is_unavailable(tmp_path, monkeypatch):
