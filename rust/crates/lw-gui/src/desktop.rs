@@ -205,6 +205,185 @@ pub fn minimize_own_window(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
 }
 
+/// Set once the user picked Quit: from then on closing really closes.
+static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the app is quitting, so a close request must not be cancelled.
+pub fn is_quitting() -> bool {
+    QUITTING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Mark the app as quitting.
+pub fn begin_quit() {
+    QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Native window control. Windows does not repaint a minimized or hidden
+/// window, so the egui update loop never sees a close request or a tray click
+/// made in that state. These calls work without a repaint.
+#[cfg(windows)]
+pub mod native_window {
+    use core::ffi::c_void;
+
+    const WM_CLOSE: u32 = 0x10;
+    const SW_HIDE: i32 = 0;
+    const SW_SHOW: i32 = 5;
+    const SW_SHOWMINNOACTIVE: i32 = 7;
+    const SW_RESTORE: i32 = 9;
+    const SUBCLASS_ID: usize = 0x4C57;
+
+    type SubclassProc =
+        unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut c_void;
+        fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+        fn IsIconic(hwnd: *mut c_void) -> i32;
+        fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
+        fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+    }
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(hwnd: *mut c_void, f: SubclassProc, id: usize, data: usize) -> i32;
+        fn DefSubclassProc(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+
+    fn own_window() -> Option<*mut c_void> {
+        // SAFETY: both strings are NUL-terminated and outlive the call.
+        let hwnd =
+            unsafe { FindWindowW(super::WINDOW_CLASS.as_ptr(), super::window_title().as_ptr()) };
+        (!hwnd.is_null()).then_some(hwnd)
+    }
+
+    /// Closing hides to the tray (`data` = 1) or minimizes, unless quitting.
+    unsafe extern "system" fn on_message(
+        hwnd: *mut c_void,
+        msg: u32,
+        wparam: usize,
+        lparam: isize,
+        _id: usize,
+        data: usize,
+    ) -> isize {
+        if msg == WM_CLOSE && !super::is_quitting() {
+            ShowWindow(
+                hwnd,
+                if data == 1 {
+                    SW_HIDE
+                } else {
+                    SW_SHOWMINNOACTIVE
+                },
+            );
+            return 0;
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    /// Handle closing of `hwnd` natively. Must run on the window's thread.
+    pub(super) fn handle_close(hwnd: *mut c_void, has_tray: bool) -> bool {
+        // SAFETY: Windows rejects invalid handles and other threads' windows.
+        unsafe { SetWindowSubclass(hwnd, on_message, SUBCLASS_ID, usize::from(has_tray)) != 0 }
+    }
+
+    /// Handle closing of the main window natively.
+    pub fn install(has_tray: bool) -> bool {
+        own_window().is_some_and(|hwnd| handle_close(hwnd, has_tray))
+    }
+
+    pub fn show() {
+        if let Some(hwnd) = own_window() {
+            // SAFETY: plain window calls; a stale handle only makes them fail.
+            unsafe {
+                // Restoring a window that is not minimized would un-maximize it.
+                let minimized = IsIconic(hwnd) != 0;
+                ShowWindow(hwnd, if minimized { SW_RESTORE } else { SW_SHOW });
+                SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    pub fn hide() {
+        if let Some(hwnd) = own_window() {
+            // SAFETY: see `show`.
+            unsafe { ShowWindow(hwnd, SW_HIDE) };
+        }
+    }
+
+    /// Quit the app. The window is shown first because eframe only finishes
+    /// closing while it can repaint.
+    pub fn quit() {
+        super::begin_quit();
+        show();
+        if let Some(hwnd) = own_window() {
+            // SAFETY: see `show`.
+            unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[link(name = "user32")]
+        extern "system" {
+            #[allow(clippy::too_many_arguments)]
+            fn CreateWindowExW(
+                ex_style: u32,
+                class: *const u16,
+                title: *const u16,
+                style: u32,
+                x: i32,
+                y: i32,
+                w: i32,
+                h: i32,
+                parent: *mut c_void,
+                menu: *mut c_void,
+                instance: *mut c_void,
+                param: *mut c_void,
+            ) -> *mut c_void;
+            fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+            fn IsWindow(hwnd: *mut c_void) -> i32;
+            fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+        }
+
+        #[test]
+        fn closing_a_minimized_window_hides_it_and_quit_closes_it() {
+            const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            let title: Vec<u16> = "lw-close-test\0".encode_utf16().collect();
+            let null = std::ptr::null_mut();
+            unsafe {
+                let hwnd = CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    title.as_ptr(),
+                    WS_OVERLAPPEDWINDOW,
+                    0,
+                    0,
+                    200,
+                    100,
+                    null,
+                    null,
+                    null,
+                    null,
+                );
+                assert!(!hwnd.is_null());
+                assert!(handle_close(hwnd, true));
+                ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
+                assert_ne!(IsWindowVisible(hwnd), 0);
+
+                SendMessageW(hwnd, WM_CLOSE, 0, 0);
+                assert_ne!(IsWindow(hwnd), 0, "closing must keep the app alive");
+                assert_eq!(IsWindowVisible(hwnd), 0, "closing must hide the window");
+
+                super::super::begin_quit();
+                SendMessageW(hwnd, WM_CLOSE, 0, 0);
+                assert_eq!(IsWindow(hwnd), 0, "quitting must really close");
+            }
+        }
+    }
+}
+
 /// Re-register the login autostart entry when it exists but does not match
 /// this executable + arguments (an entry from an older build path would
 /// start a stale app). Runs on every platform; `args` must be the same list

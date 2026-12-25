@@ -136,7 +136,8 @@ impl eframe::App for App {
             self.handle_msg(ctx, msg);
         }
 
-        // Tray menu / icon clicks.
+        // Tray menu / icon clicks. Windows handles them in `Tray::create`.
+        #[cfg(not(windows))]
         if let Some(tray) = &self.tray {
             if let Some(event) = tray.poll() {
                 match event {
@@ -148,6 +149,7 @@ impl eframe::App for App {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                     }
                     crate::tray::TrayEvent::Quit => {
+                        crate::desktop::begin_quit();
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
@@ -158,8 +160,9 @@ impl eframe::App for App {
 
         // Closing the window keeps the server alive: hide to the tray when we
         // have one, otherwise minimize. Cancel the close so eframe keeps the
-        // window (and the process) alive.
-        if ctx.input(|i| i.viewport().close_requested()) {
+        // window (and the process) alive. On Windows `native_window` normally
+        // handles this first, because a minimized window gets no update.
+        if ctx.input(|i| i.viewport().close_requested()) && !crate::desktop::is_quitting() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if has_tray {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));

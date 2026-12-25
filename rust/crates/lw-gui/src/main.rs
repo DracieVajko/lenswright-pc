@@ -138,6 +138,10 @@ fn main() -> anyhow::Result<()> {
         "Lenswright",
         options,
         Box::new(move |cc| {
+            #[cfg(windows)]
+            if !desktop::native_window::install(tray.is_some()) {
+                tracing::warn!("closing a minimized window may not work");
+            }
             Ok(Box::new(app::App::new(
                 cc,
                 server_info.clone(),
