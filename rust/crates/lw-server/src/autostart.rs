@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 pub fn info() -> Value {
     json!({
         "supported": true,
-        "enabled": imp::is_enabled(),
+        "enabled": imp::is_enabled() && !imp::disabled_by_system(),
         "method": imp::method(),
         "location": imp::location(),
         "platform": std::env::consts::OS,
@@ -40,12 +40,16 @@ pub fn status(args: &[&str]) -> Value {
     }
     expected.extend(args.iter().map(|a| (*a).to_string()));
     let registered = imp::registered_tokens();
-    let enabled = imp::is_enabled();
-    let current = enabled && registered.is_some() && registered.as_ref() == Some(&expected);
+    let exists = imp::is_enabled();
+    // Task Manager keeps the entry and only marks it as off.
+    let disabled_by_system = exists && imp::disabled_by_system();
+    let enabled = exists && !disabled_by_system;
+    let current = exists && registered.is_some() && registered.as_ref() == Some(&expected);
     json!({
         "supported": true,
         "enabled": enabled,
         "current": current,
+        "disabled_by_system": disabled_by_system,
         "method": imp::method(),
         "location": imp::location(),
         "platform": std::env::consts::OS,
@@ -64,6 +68,9 @@ pub fn set_enabled(enabled: bool, args: &[&str]) -> Result<Value, String> {
         let exe = std::env::current_exe()
             .map_err(|e| format!("cannot resolve current executable: {e}"))?;
         enable_with(&exe, args)?;
+        // An explicit "enable" also lifts an earlier Task Manager "off".
+        // The startup heal never does: it must respect that choice.
+        imp::clear_system_disable()?;
     } else {
         disable()?;
     }
@@ -318,6 +325,9 @@ mod imp {
     const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
     const VALUE_NAME: &str = "Lenswright";
 
+    const APPROVED_SUBKEY: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
     pub fn method() -> &'static str {
         "windows-run-key"
     }
@@ -333,10 +343,8 @@ mod imp {
         parts.join(" ")
     }
 
-    /// Read a string value through the wide-character registry API. `reg
-    /// query` prints in the console code page, which mangles names such as
-    /// `C:\Users\Ján` and made a correct entry look outdated.
-    pub(super) fn read_registry_string(root: isize, subkey: &str, name: &str) -> Option<String> {
+    /// Read a raw registry value of one type (an `RRF_RT_*` flag).
+    fn read_registry_value(root: isize, subkey: &str, name: &str, kind: u32) -> Option<Vec<u8>> {
         #[link(name = "advapi32")]
         extern "system" {
             fn RegGetValueW(
@@ -349,43 +357,95 @@ mod imp {
                 size: *mut u32,
             ) -> i32;
         }
-        const RRF_RT_REG_SZ: u32 = 0x2;
         const ERROR_SUCCESS: i32 = 0;
         let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
         let (subkey, name) = (wide(subkey), wide(name));
-        let mut bytes = 0u32;
+        let mut size = 0u32;
         // SAFETY: both names are NUL-terminated and outlive the calls. The
         // first call only asks for the size; the second writes at most
-        // `bytes` bytes into a buffer that is at least that large.
+        // `size` bytes into a buffer of exactly that length.
         unsafe {
             let status = RegGetValueW(
                 root,
                 subkey.as_ptr(),
                 name.as_ptr(),
-                RRF_RT_REG_SZ,
+                kind,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                &mut bytes,
+                &mut size,
             );
             if status != ERROR_SUCCESS {
                 return None;
             }
-            let mut buffer = vec![0u16; (bytes as usize).div_ceil(2)];
+            let mut buffer = vec![0u8; size as usize];
             let status = RegGetValueW(
                 root,
                 subkey.as_ptr(),
                 name.as_ptr(),
-                RRF_RT_REG_SZ,
+                kind,
                 std::ptr::null_mut(),
                 buffer.as_mut_ptr().cast(),
-                &mut bytes,
+                &mut size,
             );
             if status != ERROR_SUCCESS {
                 return None;
             }
-            let len = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
-            Some(String::from_utf16_lossy(&buffer[..len]))
+            buffer.truncate(size as usize);
+            Some(buffer)
         }
+    }
+
+    /// Read a string value through the wide-character registry API. `reg
+    /// query` prints in the console code page, which mangles names such as
+    /// `C:\Users\Ján` and made a correct entry look outdated.
+    pub(super) fn read_registry_string(root: isize, subkey: &str, name: &str) -> Option<String> {
+        const RRF_RT_REG_SZ: u32 = 0x2;
+        let bytes = read_registry_value(root, subkey, name, RRF_RT_REG_SZ)?;
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .take_while(|unit| *unit != 0)
+            .collect();
+        Some(String::from_utf16_lossy(&units))
+    }
+
+    /// Task Manager's on/off switch for a startup entry: an odd first byte
+    /// (03, 07) means off, an even one (02, 06) or no value means on.
+    pub(super) fn approval_is_off(value: &[u8]) -> bool {
+        value.first().is_some_and(|flag| flag & 1 == 1)
+    }
+
+    fn approval() -> Option<Vec<u8>> {
+        const RRF_RT_REG_BINARY: u32 = 0x8;
+        read_registry_value(
+            HKEY_CURRENT_USER,
+            APPROVED_SUBKEY,
+            VALUE_NAME,
+            RRF_RT_REG_BINARY,
+        )
+    }
+
+    pub fn disabled_by_system() -> bool {
+        approval().is_some_and(|value| approval_is_off(&value))
+    }
+
+    /// Remove Task Manager's "off" mark; Windows treats a missing mark as on.
+    pub fn clear_system_disable() -> Result<(), String> {
+        if !disabled_by_system() {
+            return Ok(());
+        }
+        let key = format!(r"HKCU\{APPROVED_SUBKEY}");
+        let out = Command::new("reg")
+            .args(["delete", &key, "/v", VALUE_NAME, "/f"])
+            .output()
+            .map_err(|e| format!("cannot start reg.exe: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "autostart is still switched off in Task Manager: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(())
     }
 
     pub fn enable_with(exe: &Path, args: &[&str]) -> Result<(), String> {
@@ -589,6 +649,15 @@ mod imp {
         }
     }
 
+    /// Only Windows has a separate system-level switch.
+    pub fn disabled_by_system() -> bool {
+        false
+    }
+
+    pub fn clear_system_disable() -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn is_enabled() -> bool {
         plist_path().is_file()
     }
@@ -702,6 +771,15 @@ mod imp {
         }
     }
 
+    /// Only Windows has a separate system-level switch.
+    pub fn disabled_by_system() -> bool {
+        false
+    }
+
+    pub fn clear_system_disable() -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn is_enabled() -> bool {
         desktop_path().is_file()
     }
@@ -752,7 +830,9 @@ mod tests {
         assert!(v["launcher"]["type"].as_str().is_some());
         // With nothing registered (fresh test process), current must be false
         // and registered_command null rather than a fabricated command.
-        if !v["enabled"].as_bool().unwrap_or(false) {
+        let off_in_system = v["disabled_by_system"].as_bool().unwrap_or(false);
+        assert!(!(off_in_system && v["enabled"] == true));
+        if !off_in_system && !v["enabled"].as_bool().unwrap_or(false) {
             assert_eq!(v["current"], false);
             assert!(v["registered_command"].is_null());
         }
@@ -893,6 +973,16 @@ mod tests {
         std::fs::write(&link, b"").unwrap();
         assert_eq!(found(), link);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn task_manager_switch_is_understood() {
+        assert!(super::imp::approval_is_off(&[3, 0, 0, 0]));
+        assert!(super::imp::approval_is_off(&[7, 0, 0, 0]));
+        assert!(!super::imp::approval_is_off(&[2, 0, 0, 0]));
+        assert!(!super::imp::approval_is_off(&[6, 0, 0, 0]));
+        assert!(!super::imp::approval_is_off(&[]));
     }
 
     #[cfg(windows)]

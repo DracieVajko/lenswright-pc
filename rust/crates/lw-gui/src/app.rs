@@ -100,7 +100,9 @@ pub struct App {
     pub api: Api,
     pub tx: Sender<Msg>,
     pub rx: Receiver<Msg>,
-    pub base: String,
+    pub server: crate::server::ServerInfo,
+    /// Whether an API token is configured (environment or Settings).
+    pub token_set: bool,
     pub tab: Tab,
     pub dark: bool,
     pub pal: Palette,
@@ -230,7 +232,7 @@ pub struct App {
 impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
-        base: String,
+        server: crate::server::ServerInfo,
         rt: tokio::runtime::Handle,
         start_minimized: bool,
         native: NativeSettings,
@@ -246,13 +248,15 @@ impl App {
         let pal = theme::palette(dark);
         theme::apply(&cc.egui_ctx, &pal);
         let (tx, rx) = channel();
-        let api = Api::new(base.clone());
+        let api = Api::new(server.base.clone(), server.auth.clone());
+        let token_set = server.auth.effective_token().is_some();
         let mut app = Self {
             rt,
             api,
             tx,
             rx,
-            base,
+            server,
+            token_set,
             tab: Tab::Overview,
             dark,
             pal,
@@ -695,12 +699,14 @@ impl App {
             }
             Msg::Resident(v) => self.resident = Some(v),
             Msg::Autostart(v) => {
-                let on = v["enabled"].as_bool().unwrap_or(false);
-                self.log(
-                    "INFO",
-                    "http",
-                    &format!("autostart is {}", if on { "enabled" } else { "disabled" }),
-                );
+                let state = if v["disabled_by_system"].as_bool().unwrap_or(false) {
+                    "switched off in Task Manager"
+                } else if v["enabled"].as_bool().unwrap_or(false) {
+                    "enabled"
+                } else {
+                    "disabled"
+                };
+                self.log("INFO", "http", &format!("autostart is {state}"));
                 self.autostart = Some(v);
             }
             Msg::Tasks(rows) => self.tasks = rows,
@@ -867,6 +873,7 @@ impl App {
                 self.voice_list = list;
             }
             Msg::Secrets(view) => {
+                self.token_set = self.server.auth.effective_token().is_some();
                 self.api_token_input = view["api_token"].as_str().unwrap_or("").to_string();
                 self.hf_token_input = view["hf_token"].as_str().unwrap_or("").to_string();
                 self.llm_provider_input =

@@ -374,6 +374,7 @@ pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
         .route("/v1/outputs/open-file", post(open_output_file))
         .route("/v1/outputs/{*rel}", get(get_output).delete(delete_output))
         .fallback(parity::fallback)
+        .layer(axum::Extension(auth.clone()))
         .layer(axum::middleware::from_fn(
             origin::reject_cross_origin_writes,
         ))
@@ -587,9 +588,7 @@ pub async fn serve_listener(
 
 /// Refuse an unauthenticated LAN bind unless the operator opted in.
 fn require_lan_auth(state: &AppState, listen_lan: bool) -> anyhow::Result<()> {
-    let auth = auth::AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), listen_lan);
-    let has_token = auth.effective_token().is_some();
-    if !auth::lan_auth_ok(listen_lan, has_token, auth::insecure_lan_allowed()) {
+    if listen_lan && !lan_ready(state) {
         anyhow::bail!(
             "refusing to listen on the LAN without an API token: set \
              LENSWRIGHT_API_TOKEN or the api_token setting, or opt into an \
@@ -597,6 +596,17 @@ fn require_lan_auth(state: &AppState, listen_lan: bool) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+/// Whether this server may listen on the LAN: it has an API token, or the
+/// operator explicitly opted into an insecure network.
+pub fn lan_ready(state: &AppState) -> bool {
+    let auth = AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), false);
+    auth::lan_auth_ok(
+        true,
+        auth.effective_token().is_some(),
+        auth::insecure_lan_allowed(),
+    )
 }
 
 /// Background loop that runs scheduled tasks when they are due.
@@ -2348,8 +2358,16 @@ async fn get_secrets(State(state): State<AppState>) -> Json<Value> {
 
 async fn put_secrets(
     State(state): State<AppState>,
+    axum::Extension(auth): axum::Extension<AuthConfig>,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
+    if auth.would_remove_required_token(&payload) {
+        return Err(ApiError::BadRequest(
+            "the API token protects this server on the local network: switch to \
+             \"This PC only\" and restart before removing it"
+                .to_string(),
+        ));
+    }
     state
         .secrets
         .save(&payload)

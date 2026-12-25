@@ -198,7 +198,12 @@ impl App {
         ui.add_space(16.0);
 
         // 2x2 stat cards (same order and copy as the WebUI).
-        let base = self.base.trim_start_matches("http://").to_string();
+        let address = self.server.address.clone();
+        let reach = if self.server.open_to_lan {
+            "For other apps and the phone"
+        } else {
+            "For apps on this PC only"
+        };
         let cards: [(&str, String, String); 4] = [
             (
                 "Image models available",
@@ -211,11 +216,7 @@ impl App {
                 "Loaded when a job starts".to_string(),
             ),
             ("Loaded now", loaded_name, loaded_detail),
-            (
-                "API address",
-                base,
-                "For other apps and the phone".to_string(),
-            ),
+            ("API address", address, reach.to_string()),
         ];
         for pair in cards.chunks(2) {
             ui.columns(2, |cols| {
@@ -1464,6 +1465,7 @@ impl App {
             // `current` is false when an entry exists but points at a
             // different exe/arguments (older build path, the other binary).
             let current = a["current"].as_bool().unwrap_or(true);
+            let off_in_system = a["disabled_by_system"].as_bool().unwrap_or(false);
             ui.horizontal(|ui| {
                 let (label, kind) = if enabled && current {
                     ("Disable autostart", BtnKind::Dl)
@@ -1482,11 +1484,25 @@ impl App {
                     theme::state_badge(
                         ui,
                         &pal,
-                        if enabled { "Enabled" } else { "Off" },
+                        if enabled {
+                            "Enabled"
+                        } else if off_in_system {
+                            "Off in Task Manager"
+                        } else {
+                            "Off"
+                        },
                         if enabled { pal.ok } else { pal.muted },
                     );
                 }
             });
+            if off_in_system {
+                theme::hint(
+                    ui,
+                    &pal,
+                    "Windows has this entry switched off (Task Manager > Startup apps), so \
+                     Lenswright does not start at sign-in. Enabling it here switches it back on.",
+                );
+            }
             if enabled && !current {
                 theme::hint(
                     ui,
@@ -1605,15 +1621,36 @@ impl App {
             }
             theme::hint(ui, &pal, "applies after restart");
         });
-        theme::hint(
-            ui,
-            &pal,
-            if self.native.listen_lan {
-                "Other devices on this network can reach the API and WebUI."
-            } else {
-                "Only this computer can reach the API and WebUI (127.0.0.1)."
-            },
-        );
+        if !self.native.listen_lan {
+            theme::hint(
+                ui,
+                &pal,
+                "Only this computer can reach the API and WebUI (127.0.0.1).",
+            );
+        } else if self.token_set && self.server.open_to_lan {
+            theme::hint(
+                ui,
+                &pal,
+                "Other devices on this network can connect with the API token below.",
+            );
+        }
+        if self.native.listen_lan && !self.token_set {
+            theme::state_badge(ui, &pal, "API token needed", pal.warn);
+            theme::hint(
+                ui,
+                &pal,
+                "Local network access stays off until you save an API token below and restart \
+                 Lenswright. Until then only this computer can connect.",
+            );
+        } else if self.native.listen_lan && !self.server.open_to_lan {
+            theme::state_badge(ui, &pal, "Restart needed", pal.warn);
+            theme::hint(
+                ui,
+                &pal,
+                "An API token is set. Quit Lenswright from the tray and open it again to \
+                 allow other devices.",
+            );
+        }
         ui.horizontal(|ui| {
             ui.label(RichText::new("Device role").size(13.0).color(pal.muted));
             let roles = [
@@ -1656,7 +1693,7 @@ impl App {
                     egui::TextEdit::singleline(&mut self.api_token_input)
                         .password(true)
                         .desired_width(260.0)
-                        .hint_text("(none - /v1/* is open)"),
+                        .hint_text("needed for local network access"),
                 );
                 ui.end_row();
                 ui.label(RichText::new("HF token").size(13.0).color(pal.muted));
@@ -1748,7 +1785,7 @@ impl App {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             if theme::btn(ui, &pal, "Open WebUI", BtnKind::Dl).clicked() {
-                open_url(&format!("{}/webui", self.base));
+                open_url(&format!("{}/webui", self.server.base));
             }
             if let Some(dir) = self
                 .settings

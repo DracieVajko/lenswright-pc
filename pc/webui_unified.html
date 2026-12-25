@@ -3467,6 +3467,9 @@ async function applyUpdate(){
   } catch(e) { state.textContent = 'update failed: '+e; }
 }
 
+function autostartLabel(j){
+  return j.enabled ? 'Enabled' : (j.disabled_by_system ? 'Off in Task Manager' : 'Off');
+}
 async function loadAutostart(){
   const t = document.getElementById('autostartToggle');
   const st = document.getElementById('autostartState');
@@ -3474,7 +3477,7 @@ async function loadAutostart(){
   try {
     const j = await (await fetch('/v1/autostart')).json();
     t.checked = !!j.enabled;
-    st.textContent = (j.enabled ? 'Enabled' : 'Off') + (j.location ? ' · ' + j.location : '');
+    st.textContent = autostartLabel(j) + (j.location ? ' · ' + j.location : '');
   } catch(e) { st.textContent = 'Autostart state unavailable: ' + e; }
 }
 async function setAutostart(enabled){
@@ -3491,7 +3494,7 @@ async function setAutostart(enabled){
       return;
     }
     if (t) t.checked = !!j.enabled;
-    if (st) st.textContent = (j.enabled ? 'Enabled' : 'Off') + (j.location ? ' · ' + j.location : '');
+    if (st) st.textContent = autostartLabel(j) + (j.location ? ' · ' + j.location : '');
     log((j.enabled ? 'autostart enabled: ' : 'autostart disabled: ') + (j.location || ''));
   } catch(e){ if (st) st.textContent = 'Autostart failed: ' + e; loadAutostart(); }
 }

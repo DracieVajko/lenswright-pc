@@ -122,6 +122,66 @@ pub fn focus_existing_window() -> bool {
     false
 }
 
+/// Whether another copy is running but has no window yet. The window only
+/// appears once the server is up, so opening the app twice in a row used to
+/// start two copies. Waits for the other copy's window and shows it. When
+/// that copy exits meanwhile, this one takes over and returns false.
+#[cfg(windows)]
+pub fn another_copy_is_starting() -> bool {
+    let shown = wait_for_other_copy(
+        "Local\\LenswrightDesktop",
+        std::time::Duration::from_secs(20),
+        focus_existing_window,
+    );
+    if shown {
+        // A copy that starts in the tray hides itself right after creating
+        // its window; the user asked to see it, so show it once more.
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        focus_existing_window();
+    }
+    shown
+}
+
+#[cfg(not(windows))]
+pub fn another_copy_is_starting() -> bool {
+    false
+}
+
+/// Claim the named mutex for the lifetime of this process (Windows releases
+/// it on exit, also after a crash). Returns true when another copy owns it.
+#[cfg(windows)]
+fn wait_for_other_copy(name: &str, limit: std::time::Duration, focus: impl Fn() -> bool) -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            attributes: *const core::ffi::c_void,
+            owned: i32,
+            name: *const u16,
+        ) -> *mut core::ffi::c_void;
+        fn WaitForSingleObject(handle: *mut core::ffi::c_void, millis: u32) -> u32;
+    }
+    const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_ABANDONED: u32 = 0x80;
+    let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: the name is NUL-terminated and outlives the call. The handle is
+    // kept open on purpose: it is what marks this process as running.
+    let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    if mutex.is_null() {
+        return false;
+    }
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        // SAFETY: `mutex` is a valid handle owned by this process.
+        let wait = unsafe { WaitForSingleObject(mutex, 100) };
+        if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
+            return false;
+        }
+        if focus() || std::time::Instant::now() >= deadline {
+            return true;
+        }
+    }
+}
+
 /// Minimize the main window (used at startup with --minimized and on close).
 #[cfg(windows)]
 pub fn minimize_own_window(_ctx: &egui::Context) {
@@ -621,6 +681,38 @@ pub fn ensure_app_bundle_at(applications: &Path, exe: &Path) -> anyhow::Result<P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_second_copy_waits_for_the_first_ones_window() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::time::Duration;
+        let name = format!("Local\\LenswrightTest{}", std::process::id());
+        let (locked_tx, locked) = std::sync::mpsc::channel();
+        let (quit, quit_rx) = std::sync::mpsc::channel::<()>();
+        let first = std::thread::spawn({
+            let name = name.clone();
+            move || {
+                assert!(!wait_for_other_copy(&name, Duration::from_secs(1), || {
+                    false
+                }));
+                locked_tx.send(()).unwrap();
+                quit_rx.recv().unwrap();
+            }
+        });
+        locked.recv().unwrap();
+        // The window shows up only on the third look.
+        let looks = AtomicU32::new(0);
+        let window = || looks.fetch_add(1, Ordering::SeqCst) == 2;
+        assert!(wait_for_other_copy(&name, Duration::from_secs(5), window));
+        assert_eq!(looks.load(Ordering::SeqCst), 3);
+        // The first copy exits before showing one: this copy takes over.
+        quit.send(()).unwrap();
+        first.join().unwrap();
+        assert!(!wait_for_other_copy(&name, Duration::from_secs(5), || {
+            false
+        }));
+    }
 
     #[test]
     fn desktop_text_is_searchable_and_opens_the_exe() {

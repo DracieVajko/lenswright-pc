@@ -268,8 +268,9 @@ Architecture notes: [`rust/README.md`](rust/README.md),
 - Binds `127.0.0.1` by default; LAN access is a setting (`listen_lan` in
   `native.json` or `--bind 0.0.0.0`).
 - When listening on the LAN, `/v1/*` requires `Authorization: Bearer <token>`
-  (set `LENSWRIGHT_API_TOKEN` or the `api_token` secret; the startup log warns
-  when it is missing). `/health` and `/webui` stay open.
+  (set `LENSWRIGHT_API_TOKEN`, or save an API token in Settings and restart).
+  Without a token the desktop app stays on this PC and says so in Settings; the
+  headless server refuses to start. `/health` and `/webui` stay open.
 - Every response carries CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options:
   nosniff` and a Referrer-Policy; cross-origin writes are rejected.
 - Model download URLs are validated (no loopback/private/link-local targets)

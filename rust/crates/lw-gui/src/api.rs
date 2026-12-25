@@ -77,6 +77,8 @@ pub fn format_error(code: u16, body: &str) -> String {
 fn base_client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(900))
+        // The server is this process: never send its token to a proxy.
+        .no_proxy()
         .build()
         .expect("http client")
 }
@@ -85,13 +87,26 @@ fn base_client() -> reqwest::Client {
 pub struct Api {
     pub client: reqwest::Client,
     pub base: String,
+    /// Source of the server's own API token, needed in LAN mode.
+    auth: lw_server::auth::AuthConfig,
 }
 
 impl Api {
-    pub fn new(base: String) -> Self {
+    pub fn new(base: String, auth: lw_server::auth::AuthConfig) -> Self {
         Self {
             client: base_client(),
             base,
+            auth,
+        }
+    }
+
+    /// A request to the embedded server, authenticated with the current
+    /// token (read per request, so a changed token applies at once).
+    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let request = self.client.request(method, self.url(path));
+        match self.auth.effective_token() {
+            Some(token) => request.bearer_auth(token),
+            None => request,
         }
     }
 
@@ -101,8 +116,7 @@ impl Api {
 
     pub async fn get_json(&self, path: &str) -> Result<Value, String> {
         let r = self
-            .client
-            .get(self.url(path))
+            .request(reqwest::Method::GET, path)
             .send()
             .await
             .map_err(|e| e.to_string())?;
@@ -117,8 +131,7 @@ impl Api {
     /// Fetch raw bytes (used for output thumbnails).
     pub async fn get_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         let r = self
-            .client
-            .get(self.url(path))
+            .request(reqwest::Method::GET, path)
             .send()
             .await
             .map_err(|e| e.to_string())?;
@@ -133,8 +146,7 @@ impl Api {
     /// POST JSON and return the raw response bytes (audio, images).
     pub async fn post_bytes(&self, path: &str, body: &Value) -> Result<Vec<u8>, String> {
         let r = self
-            .client
-            .post(self.url(path))
+            .request(reqwest::Method::POST, path)
             .json(body)
             .send()
             .await
@@ -150,8 +162,7 @@ impl Api {
 
     pub async fn put_json(&self, path: &str, body: &Value) -> Result<Value, String> {
         let r = self
-            .client
-            .put(self.url(path))
+            .request(reqwest::Method::PUT, path)
             .json(body)
             .send()
             .await
@@ -166,8 +177,7 @@ impl Api {
 
     pub async fn post_json(&self, path: &str, body: &Value) -> Result<Value, String> {
         let r = self
-            .client
-            .post(self.url(path))
+            .request(reqwest::Method::POST, path)
             .json(body)
             .send()
             .await
@@ -185,8 +195,7 @@ impl Api {
 
     pub async fn post_empty(&self, path: &str) -> Result<Value, String> {
         let r = self
-            .client
-            .post(self.url(path))
+            .request(reqwest::Method::POST, path)
             .send()
             .await
             .map_err(|e| e.to_string())?;
@@ -204,8 +213,7 @@ impl Api {
 
     pub async fn delete(&self, path: &str) -> Result<Value, String> {
         let r = self
-            .client
-            .delete(self.url(path))
+            .request(reqwest::Method::DELETE, path)
             .send()
             .await
             .map_err(|e| e.to_string())?;
@@ -242,8 +250,7 @@ impl Api {
             .text("model", model.to_string())
             .text("language", language.to_string());
         let r = self
-            .client
-            .post(self.url("/v1/audio/transcriptions"))
+            .request(reqwest::Method::POST, "/v1/audio/transcriptions")
             .multipart(form)
             .send()
             .await

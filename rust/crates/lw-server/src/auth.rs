@@ -41,11 +41,7 @@ impl AuthConfig {
     /// This is a dedicated credential: the LLM provider key is NOT a server
     /// password and must never authenticate API requests.
     fn token_from_settings(settings: &SecretsStore) -> Option<String> {
-        let view = settings.public_view();
-        view["api_token"]
-            .as_str()
-            .filter(|s| !s.is_empty() && !s.starts_with("****"))
-            .map(|s| s.to_string())
+        settings.api_token()
     }
 
     pub fn new(settings: Arc<SecretsStore>, enforce: bool) -> Self {
@@ -71,13 +67,25 @@ impl AuthConfig {
             .or_else(|| Self::token_from_settings(&self.settings))
     }
 
+    /// Whether saving `payload` would remove the only token protecting a
+    /// server that other devices can reach.
+    pub fn would_remove_required_token(&self, payload: &serde_json::Value) -> bool {
+        let clears = payload["api_token"]
+            .as_str()
+            .is_some_and(|t| t.replace('\0', "").trim().is_empty());
+        clears
+            && self.enforce
+            && self.env_token.is_none()
+            && self.settings.api_token().is_some()
+            && !insecure_lan_allowed()
+    }
+
     /// Check if auth is required for the given path.
+    ///
+    /// A LAN server whose token disappeared (cleared or file removed while
+    /// running) stays closed: a missing token must never open the API.
     pub fn required_for(&self, path: &str) -> bool {
-        if !self.enforce {
-            return false;
-        }
-        let token = self.effective_token();
-        if token.is_none() {
+        if !self.enforce || (self.effective_token().is_none() && insecure_lan_allowed()) {
             return false;
         }
         // Health and WebUI are always open
@@ -108,9 +116,7 @@ pub async fn auth_middleware(State(auth): State<AuthConfig>, req: Request, next:
         return next.run(req).await;
     }
 
-    let Some(expected) = auth.effective_token() else {
-        return next.run(req).await;
-    };
+    let expected = auth.effective_token();
 
     let auth_header = req
         .headers()
@@ -123,7 +129,10 @@ pub async fn auth_middleware(State(auth): State<AuthConfig>, req: Request, next:
         .or_else(|| auth_header.strip_prefix("bearer "))
         .unwrap_or("");
 
-    if !constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
+    let authorized = expected
+        .as_deref()
+        .is_some_and(|token| constant_time_eq(provided.as_bytes(), token.as_bytes()));
+    if !authorized {
         return (
             StatusCode::UNAUTHORIZED,
             Json(json!({
@@ -160,9 +169,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_token_allows_all_when_enforced() {
+    async fn a_missing_token_keeps_a_lan_server_closed() {
         let cfg = auth_config(None, true);
-        assert!(!cfg.required_for("/v1/models"));
+        assert!(cfg.required_for("/v1/models"));
+        assert!(!cfg.required_for("/health"));
+    }
+
+    #[test]
+    fn a_token_saved_in_settings_is_used_and_cannot_be_cleared_on_the_lan() {
+        let path = std::env::temp_dir().join(format!("lw-auth-{}.json", std::process::id()));
+        let store = SecretsStore::new(&path);
+        store
+            .save(&json!({"api_token": "test-token-7777"}))
+            .unwrap(); // gitleaks:allow
+        let mut cfg = AuthConfig {
+            env_token: None,
+            settings: Arc::new(store),
+            enforce: true,
+        };
+        assert_eq!(cfg.effective_token().as_deref(), Some("test-token-7777"));
+        assert!(cfg.would_remove_required_token(&json!({"api_token": " "})));
+        assert!(!cfg.would_remove_required_token(&json!({"api_token": "****7777"})));
+        assert!(!cfg.would_remove_required_token(&json!({"hf_token": ""})));
+        cfg.enforce = false;
+        assert!(!cfg.would_remove_required_token(&json!({"api_token": ""})));
+        std::fs::remove_file(path).unwrap();
     }
 
     #[tokio::test]

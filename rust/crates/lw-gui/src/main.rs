@@ -46,7 +46,7 @@ fn main() -> anyhow::Result<()> {
     // Clicking the Start Menu / launcher entry while Lenswright already runs
     // (minimized to the tray) must bring that window forward, not start a
     // second copy with a second server on an ephemeral port.
-    if !args.headless && desktop::focus_existing_window() {
+    if !args.headless && (desktop::focus_existing_window() || desktop::another_copy_is_starting()) {
         eprintln!("Lenswright is already running; showing its window.");
         return Ok(());
     }
@@ -77,15 +77,14 @@ fn main() -> anyhow::Result<()> {
     let start_minimized = args.minimized || native.start_minimized;
     let port = args.port.unwrap_or(native.port);
 
-    let (addr, rt) = server::start(
+    let (server_info, rt) = server::start(
         models.clone(),
         data_dir.clone(),
         port,
         native.listen_lan,
         native.device_role.clone(),
     )?;
-    let base = format!("http://{addr}");
-    eprintln!("Lenswright native: server on {base}");
+    eprintln!("Lenswright native: server on {}", server_info.address);
 
     if args.headless {
         loop {
@@ -141,7 +140,7 @@ fn main() -> anyhow::Result<()> {
         Box::new(move |cc| {
             Ok(Box::new(app::App::new(
                 cc,
-                base.clone(),
+                server_info.clone(),
                 handle.clone(),
                 start_minimized,
                 native.clone(),

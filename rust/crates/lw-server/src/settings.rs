@@ -111,6 +111,16 @@ impl SecretsStore {
         })
     }
 
+    /// The stored server API token in clear text, for authentication only.
+    /// Everything shown to a user goes through [`Self::public_view`].
+    pub(crate) fn api_token(&self) -> Option<String> {
+        self.load()
+            .get("api_token")
+            .and_then(Value::as_str)
+            .map(clean)
+            .filter(|token| !token.is_empty())
+    }
+
     /// Merge `payload` into the stored secrets and return the masked view.
     /// A `****…` placeholder is ignored so the UI can round-trip the form
     /// without wiping secrets; an empty string clears the field.
