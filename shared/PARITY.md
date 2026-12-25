@@ -1,10 +1,10 @@
 # PC / Android parity audit
 
 - PC route patterns: 117
-- Android route patterns: 93
+- Android route patterns: 79
 - Shared: 67
 - PC-only (declared): 50
-- Android-only (declared): 26
+- Android-only (declared): 12
 - Undeclared drift: 0
 - Stale allowlist entries: 0
 
@@ -62,18 +62,6 @@
 | PC | `/v1/update/check` | 503 | Not implemented on Android; the Android server answers 503 with this reason. |
 | PC | `/v1/upscale/vendors` | 503 | Not implemented on Android; the Android server answers 503 with this reason. |
 | PC | `/webui` | 503 | Not implemented on Android; the Android server answers 503 with this reason. |
-| Android | `/audio` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/emotion` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/input` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/language` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/model` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/outputs` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/path` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/rate` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/speed` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/text` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/type` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/url` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
 | Android | `/v1/audio/voices/clone` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
 | Android | `/v1/audio/voices/{}` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
 | Android | `/v1/compatibility` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
@@ -86,5 +74,3 @@
 | Android | `/v1/text/summarize` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
 | Android | `/v1/text/summarize/download` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
 | Android | `/v1/text/summarize/status` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/voice` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |
-| Android | `/voice_id` | 503 | Android-specific endpoint; the PC server answers 503 with this reason. |

@@ -1,53 +1,5 @@
 {
   "android_only": {
-    "/audio": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/emotion": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/input": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/language": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/model": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/outputs": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/path": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/rate": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/speed": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/text": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/type": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/url": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
     "/v1/audio/voices/clone": {
       "action": "503",
       "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
@@ -93,14 +45,6 @@
       "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
     },
     "/v1/text/summarize/status": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/voice": {
-      "action": "503",
-      "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
-    },
-    "/voice_id": {
       "action": "503",
       "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
     }

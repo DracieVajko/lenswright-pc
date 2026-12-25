@@ -80,7 +80,8 @@ def android_routes(root: Path) -> set[str]:
         raise SystemExit(f"missing Android API server: {f}")
     text = f.read_text(encoding="utf-8", errors="replace")
     found: set[str] = set()
-    for m in re.finditer(r'\b(?:get|post|put|delete|patch|webSocket|route)\(\s*"([^"]+)"', text):
+    # Routes start with "/"; json.get("sid") and headers.get("x") do not.
+    for m in re.finditer(r'\b(?:get|post|put|delete|patch|webSocket|route)\(\s*"(/[^"]*)"', text):
         route = normalise(m.group(1))
         if route == "/{...}":  # the parity fallback itself, not an endpoint
             continue
