@@ -3,7 +3,7 @@
 
     python scripts/make_icons.py C:/path/to/Lenswright.png
 
-Writes (PC):    assets/icon/lenswright.{16..512}.png, .ico, .256.rgba
+Writes (PC):    assets/icon/lenswright.{16..512}.png, .ico, .icns, .256.rgba
 Writes (Android): mipmap-*/ic_launcher[_round|_foreground|_background].png
                   in ../Lenswright/android/app/src/main/res/
 
@@ -18,7 +18,11 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 PC_ROOT = Path(__file__).resolve().parents[1]
-ANDROID_RES = PC_ROOT.parent / "Lenswright" / "android" / "app" / "src" / "main" / "res"
+ANDROID_CANDIDATES = [
+    PC_ROOT.parent / "Lenswright" / "android" / "app" / "src" / "main" / "res",
+    PC_ROOT.parent / "android" / "android" / "app" / "src" / "main" / "res",
+]
+ANDROID_RES = next((path for path in ANDROID_CANDIDATES if path.is_dir()), ANDROID_CANDIDATES[-1])
 ICON_DIR = PC_ROOT / "assets" / "icon"
 
 SIZES = [16, 32, 48, 64, 128, 256, 512]
@@ -39,10 +43,11 @@ def _trim_black_border(img: Image.Image) -> Image.Image:
 
 
 def _background_color(img: Image.Image) -> tuple[int, int, int]:
-    """Sample the rounded square's own colour (just inside its edge)."""
+    """Sample the artwork's background colour just inside its corner."""
     rgb = img.convert("RGB")
     w, h = rgb.size
-    return rgb.getpixel((w // 2, h // 2 - h // 2 + h // 4))
+    inset = max(1, min(w, h) // 10)
+    return rgb.getpixel((inset, inset))
 
 
 def main(source: str) -> None:
@@ -64,6 +69,17 @@ def main(source: str) -> None:
     )
     rgba = square.resize((256, 256), Image.LANCZOS).convert("RGBA")
     (ICON_DIR / "lenswright.256.rgba").write_bytes(rgba.tobytes())
+    # macOS .icns: typed chunks holding the PNGs written above.
+    import struct
+
+    chunks = b""
+    for tag, size in [(b"icp4", 16), (b"icp5", 32), (b"icp6", 64),
+                      (b"ic07", 128), (b"ic08", 256), (b"ic09", 512)]:
+        png = (ICON_DIR / f"lenswright.{size}.png").read_bytes()
+        chunks += tag + struct.pack(">I", len(png) + 8) + png
+    (ICON_DIR / "lenswright.icns").write_bytes(
+        b"icns" + struct.pack(">I", len(chunks) + 8) + chunks
+    )
     print(f"PC icons -> {ICON_DIR}")
 
     # ---- Android: legacy, round and adaptive layers ----
@@ -94,6 +110,7 @@ def main(source: str) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) > 2:
         sys.exit(__doc__)
-    main(sys.argv[1])
+    source = sys.argv[1] if len(sys.argv) == 2 else str(ICON_DIR / "lenswright.512.png")
+    main(source)
