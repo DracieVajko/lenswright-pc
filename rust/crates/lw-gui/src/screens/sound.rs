@@ -100,7 +100,7 @@ impl App {
                         "No Whisper model yet",
                         &models,
                     );
-                    match run_button(ui, "Transcribe", &app.transcribe) {
+                    match run_button(ui, "Write it down", &app.transcribe) {
                         Press::Start => app.run_transcribe(),
                         Press::Stop => app.transcribe.cancel(),
                         Press::None => {}

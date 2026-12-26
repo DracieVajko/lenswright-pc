@@ -176,7 +176,11 @@ enum Press {
 /// The main button of a page. While the job runs it shows the time and a way
 /// to stop it.
 fn run_button<T>(ui: &mut Ui, name: &str, job: &Job<T>) -> Press {
-    ui.add_space(6.0);
+    // In a row this space would push the button to the right.
+    let below = ui.layout().is_vertical();
+    if below {
+        ui.add_space(6.0);
+    }
     let mut press = Press::None;
     if job.busy() {
         ui.horizontal(|ui| {
@@ -191,7 +195,9 @@ fn run_button<T>(ui: &mut Ui, name: &str, job: &Job<T>) -> Press {
     } else if theme::primary(ui, name).clicked() {
         press = Press::Start;
     }
-    ui.add_space(2.0);
+    if below {
+        ui.add_space(2.0);
+    }
     press
 }
 

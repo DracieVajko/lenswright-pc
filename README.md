@@ -30,7 +30,7 @@ Download a file from
 | Windows, without installing | `Lenswright-0.9.3-windows-x64-portable.zip` | Unpack it anywhere and start `lenswright.exe` |
 | macOS (Apple silicon) | `Lenswright-0.9.3-macos-arm64.dmg` or `.zip` | Drag Lenswright to Applications |
 | macOS (Intel) | `Lenswright-0.9.3-macos-x64.dmg` or `.zip` | The same; see the engines below |
-| Linux x64 / arm64 | `Lenswright-0.9.3-linux-x64.tar.gz` / `-linux-arm64.tar.gz` | Unpack, run `./install-desktop.sh` once so that it appears among your applications, then start `lenswright`. `./uninstall-desktop.sh` takes it out again |
+| Linux x64 / arm64 | `Lenswright-0.9.3-linux-x64.tar.gz` / `-linux-arm64.tar.gz` | Unpack, run `./install-desktop.sh` once so that it appears among your applications, then start `lenswright`. `./uninstall-desktop.sh` takes it out again. Needs GTK 3, libayatana-appindicator3 and libxdo |
 
 Every file has a `.sha256` file next to it. The files are not signed with a
 paid certificate, so Windows SmartScreen and macOS warn at the first start: on
@@ -41,8 +41,8 @@ Settings > Privacy & Security*.
 installs it (Windows, Linux) or opens the download page (macOS).
 
 **Engines and models are not included.** Lenswright offers them when a page
-needs them: *Models > Engines* and *Models > Catalogue*. Everything is checked
-against a pinned SHA-256. Not every engine exists for every system:
+needs them: *Models > Engines* and *Models > Catalogue*. Everything in these two
+lists is checked against a pinned SHA-256. Not every engine exists for every system:
 
 | Engine | Windows x64 | Linux x64 | Linux arm64 | macOS Apple silicon | macOS Intel |
 |---|---|---|---|---|---|

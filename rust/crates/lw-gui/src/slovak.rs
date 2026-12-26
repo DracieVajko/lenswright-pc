@@ -25,6 +25,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Upscale", "Zväčšiť"),
     ("Describe", "Popísať"),
     ("Transcribe", "Prepis reči"),
+    ("Write it down", "Prepísať"),
     ("Voice", "Hlas"),
     ("Chat", "Rozhovor"),
     ("Outputs", "Výsledky"),

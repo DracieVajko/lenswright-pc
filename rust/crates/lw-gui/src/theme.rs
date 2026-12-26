@@ -488,7 +488,7 @@ pub fn chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
 pub fn choice(ui: &mut Ui, value: &mut String, options: &[(&str, &str)]) -> bool {
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing = Vec2::splat(6.0);
         for (id, name) in options {
             if chip(ui, name, value == id).clicked() && value != id {
                 *value = (*id).to_string();
