@@ -54,6 +54,7 @@ CATALOG = [
     _model("dream-large", "image", 6.9, install_state="downloading", install_progress=42),
     _model("huge-painter", "image", 23.8, compatibility={"status": "INSUFFICIENT_MEMORY", "warnings": ["needs 30 GB free RAM, only 9.4 GB available"]}),
     _model("whisper-turbo", "audio", 1.6, True),
+    _model("ExamplePainters/VeryLongModelNameWithoutSpaces_v1", "image", 1.5),
     _model("whisper-small", "audio", 0.5),
     _model("sharp-x4", "upscale", 0.07, True),
     _model("page-reader", "ocr", 1.9, compatibility={"status": "RUNTIME_MISSING", "warnings": ["runtime 'onnx' is not installed"]}),

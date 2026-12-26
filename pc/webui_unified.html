@@ -3581,7 +3581,7 @@ async function loadRuntimeCatalog(){
     const r = await fetch('/v1/runtime-catalog');
     const j = await r.json();
     if (!r.ok || j.error) {
-      box.innerHTML = '<div class="hint">' + esc(j.error || ('HTTP ' + r.status)) + '</div>';
+      box.innerHTML = '<div class="hint">The list of engines is not available' + (r.status === 404 || !j.error ? '.' : ': ' + esc(j.error)) + '</div>';
       return;
     }
     const hw = j.hardware || {};
@@ -3828,7 +3828,7 @@ function catalogRow(m){
   line.style.cssText = 'display:flex;gap:8px;align-items:center';
 
   const info = document.createElement('div');
-  info.style.cssText = 'flex:1';
+  info.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere';
   const state = m.installed ? 'Installed'
     : (m.install_state==='downloading' ? 'Downloading '+(m.install_progress||0)+'%'
     : (m.install_state==='error' || m.install_state==='failed' ? 'The download failed' : 'Not installed'));
@@ -3935,7 +3935,7 @@ async function findModels(){
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)';
       const info = document.createElement('div');
-      info.style.cssText = 'flex:1;';
+      info.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere';
       info.innerHTML = '<b translate="no">'+esc(m.id)+'</b>'
         + '<div style="color:var(--muted);">'+esc(m.pipeline_tag||m.library||'?')
         + ' · ↓'+esc(m.downloads)+' · ♥'+esc(m.likes)+(m.gated?' · needs an account':'')+'</div>';
@@ -3986,7 +3986,7 @@ async function loadCustom(){
       const row = document.createElement('div');
       row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border)';
       const info = document.createElement('div');
-      info.style.cssText = 'flex:1;';
+      info.style.cssText = 'flex:1;min-width:0;overflow-wrap:anywhere';
       const state = m.state === 'downloading' ? 'Downloading '+m.progress+'%' : (m.state === 'error' ? 'The download failed' : '');
       info.innerHTML = '<b translate="no">'+esc(m.name)+'</b><div style="color:var(--muted);">'
         + esc(fmtGb(m.size_gb))+(state?' · <span style="color:var(--warn)">'+esc(state)+'</span>':'')+'</div>';

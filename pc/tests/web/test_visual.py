@@ -46,7 +46,9 @@ def _diff_ratio(a: bytes, b: bytes) -> float:
 @pytest.mark.parametrize("theme", THEMES)
 @pytest.mark.parametrize("width,height", VIEWPORTS)
 def test_tab_screenshots_match_baselines(browser, live_server, theme, width, height, artifacts):
-    page = browser.new_page(viewport={"width": width, "height": height})
+    # Pinned like the smoke-test page: the WebUI picks Slovak or English from
+    # the browser language, so the host locale must not leak into baselines.
+    page = browser.new_page(locale="en-GB", viewport={"width": width, "height": height})
     try:
         page.goto(f"{live_server}/webui", wait_until="load")
         page.wait_for_selector("#tabOverview")
