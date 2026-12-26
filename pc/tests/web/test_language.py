@@ -17,18 +17,28 @@ NAMES = set(re.findall(r'"((?:[^"\\]|\\.)*)"', json.dumps(demo.ANSWERS)))
 NAMES |= {"-c:v libx264 -crf 23 -preset medium", "http://127.0.0.1:1234/v1", "qwen3.5-9b", "LENSWRIGHT_API_TOKEN"}
 
 
-def open_page(browser, live_server, locale, **options):
+def open_page(browser, live_server, locale, choice="system", **options):
     page = browser.new_context(locale=locale, viewport={"width": 1280, "height": 800}, **options).new_page()
     page.lw_errors = []
     page.on("pageerror", lambda e: page.lw_errors.append(str(e)))
+    if choice:
+        # Only when nothing is stored, so a later choice in the page survives a reload.
+        page.add_init_script(f"localStorage.getItem('lenswright-lang') || localStorage.setItem('lenswright-lang', '{choice}')")
     demo.fill(page)
     page.goto(f"{live_server}/webui", wait_until="networkidle")
     demo.settle(page)
     return page
 
 
+def test_english_is_the_default(browser, live_server):
+    page = open_page(browser, live_server, "sk-SK", choice="")
+    assert page.get_attribute("html", "lang") == "en"
+    assert page.inner_text("#pageTitle") == "Overview"
+    page.context.close()
+
+
 @pytest.mark.parametrize("locale, lang, title", [("sk-SK", "sk", "Prehľad"), ("en-GB", "en", "Overview"), ("de-DE", "en", "Overview")])
-def test_the_language_follows_the_browser(browser, live_server, locale, lang, title):
+def test_the_language_can_follow_the_browser(browser, live_server, locale, lang, title):
     page = open_page(browser, live_server, locale)
     assert page.get_attribute("html", "lang") == lang
     assert page.inner_text("#pageTitle") == title

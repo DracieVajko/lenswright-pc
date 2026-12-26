@@ -90,8 +90,8 @@ lw-native --models ./models --port 8101
 ```
 
 The desktop app has the pages Overview, Generate, Edit, Upscale, Describe,
-Transcribe, Voice, Chat, Outputs, Models, Tasks and Settings, in English and
-Slovak, light and dark, with five accent colours. Closing its window leaves the
+Transcribe, Voice, Chat, Outputs, Models, Tasks and Settings, in ten languages
+(English by default), light and dark, with five accent colours. Closing its window leaves the
 server running in the tray unless you switch that off in Settings. Details:
 [`docs/DESKTOP.md`](docs/DESKTOP.md).
 
@@ -292,8 +292,8 @@ catalogue record.
 
 ![A walk through the pages of the WebUI](docs/showcase/showcase-pc.gif)
 
-The pictures show the WebUI with invented example data. It has the same menu, look,
-languages (English, Slovak) and colours as the desktop app.
+The pictures show the WebUI with invented example data. It has the same menu, look
+and colours as the desktop app, in English and Slovak.
 
 Every UI surface (WebUI, native desktop app, CLI/API) and the example outputs
 are documented in [docs/UI.md](docs/UI.md).

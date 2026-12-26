@@ -148,7 +148,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Now choose what the model is for and download it.", "Teraz vyber, na čo model slúži, a stiahni ho."),
     ("Sound and video files", "Zvukové a video súbory"),
     // ready models
-    ("Best for Slovak and other languages. Slower on an older computer.", "Najlepší pre slovenčinu a ďalšie jazyky. Na staršom počítači pomalší."),
+    ("Best quality in every language. Slower on an older computer.", "Najlepšia kvalita vo všetkých jazykoch. Na staršom počítači pomalšie."),
     ("A good balance of speed and accuracy.", "Dobrý pomer rýchlosti a presnosti."),
     ("Small and quick, best for clear English.", "Malý a rýchly, najlepší pre zreteľnú angličtinu."),
     ("Works on most computers. Best at 512 × 512.", "Funguje na väčšine počítačov. Najlepší pri 512 × 512."),

@@ -7,8 +7,9 @@ WebView and no browser.
   Chat, Outputs, Models (on this computer, catalogue, engines, another model),
   Tasks, Settings.
 - **Look:** system, light or dark theme, five accent colours, text size, less
-  motion, English and Slovak. A test keeps the contrast of all colours at 4.5:1
-  or better and fails when a text has no Slovak translation.
+  motion, and ten languages: English (default), Czech, German, Spanish, French,
+  Hungarian, Italian, Polish, Slovak and Ukrainian (`lw-gui/src/lang`). A test keeps the contrast of all colours at 4.5:1
+  or better and fails when a text is missing in any language.
 - **Settings** are in `native.json` in the data folder; keys and tokens are in a
   separate file that only the user can read.
 - **Closing the window** hides it in the tray (without a tray it is minimized).

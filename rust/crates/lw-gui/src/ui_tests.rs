@@ -401,6 +401,9 @@ fn pictures() {
         ("dark-en", true, "en", [1280.0_f32, 900.0_f32]),
         ("light-sk", false, "sk", [1280.0, 900.0]),
         ("small-sk", true, "sk", [520.0, 900.0]),
+        ("small-de", false, "de", [520.0, 900.0]),
+        ("dark-uk", true, "uk", [1280.0, 900.0]),
+        ("light-hu", false, "hu", [1280.0, 900.0]),
     ] {
         let mut screen = screen(label, |n| {
             n.language = language.into();

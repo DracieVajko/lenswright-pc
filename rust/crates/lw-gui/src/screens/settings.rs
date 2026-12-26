@@ -4,7 +4,7 @@ use egui::{RichText, Ui};
 
 use super::{folder_field, run_button, Press};
 use crate::app::{fmt_size, App, Question};
-use crate::i18n::{tr, trf};
+use crate::i18n::{tr, trf, LANGUAGES};
 use crate::theme;
 
 const PROVIDERS: [(&str, &str); 9] = [
@@ -64,15 +64,18 @@ impl App {
                     }
                 }
             });
-            theme::field(ui, "Language");
-            theme::choice(
+            let mut languages = vec![("system".to_string(), tr("Like the system").to_string())];
+            languages.extend(
+                LANGUAGES
+                    .iter()
+                    .map(|(code, name, _)| ((*code).to_string(), (*name).to_string())),
+            );
+            theme::dropdown(
                 ui,
+                "Language",
                 &mut self.native.language,
-                &[
-                    ("system", "Like the system"),
-                    ("sk", "Slovenčina"),
-                    ("en", "English"),
-                ],
+                "English",
+                &languages,
             );
             theme::field(ui, "Text size");
             let mut size = self.native.text_size.to_string();
