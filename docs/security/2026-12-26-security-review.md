@@ -44,6 +44,8 @@ releases.
 | gitleaks 8.30.1, history | 3 hits, all false (field names and a checksum in a manifest) |
 | semgrep (`p/rust`, `p/github-actions`, `p/secrets`) | movable action tags (fixed); no finding in Rust code |
 | osv-scanner, `Cargo.lock` | no exploitable finding; `chrono`, `paste`, `proc-macro-error`, `ttf-parser` are unmaintained; `glib` 0.18 (Linux tray) has RUSTSEC-2024-0429 in `VariantStrIter`, which this program does not call |
+| trivy | legacy Python server only: `transformers` 5.17.0 (CVE-2026-145808, high, in `transformers serve`) and `pillow` 13.0.0 (CVE-2026-137940, medium, in `ImageMath`); this project calls neither |
+| Requests to a local copy | foreign `Host` 421, foreign or null `Origin` 403, no or wrong token 401, path traversal 404, nine local-address and malformed model URLs refused (one that only resolves to a local address is refused when the download starts), LAN start without a token refused |
 
 ## Remaining risks
 
