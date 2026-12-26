@@ -8,8 +8,9 @@ workflow and the updater. The older reports in this folder stay as history.
 - Programs running as the same user on this computer are trusted.
 - Web pages in the user's browser and devices on the network are not trusted.
 - Whoever has the API token is fully trusted: tasks may read, write and delete
-  files the user can access. Installing engines or updates and changing the
-  sign-in start are limited to this computer in every mode.
+  files the user can access, and engines, updates and the sign-in start can be
+  changed. Without a token these are refused even when the owner opened the
+  server to the network with `LENSWRIGHT_ALLOW_INSECURE_LAN=1`.
 
 ## Found and fixed
 

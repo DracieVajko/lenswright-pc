@@ -48,7 +48,8 @@ for prog in lw-native lenswright; do
   done
   [ "$ok" = 1 ] || { cat "$WORK/$prog.log"; exit 1; }
   curl -fsS http://127.0.0.1:18231/v1/settings | grep -F "\"version\":\"$VERSION\""
-  curl -fsS http://127.0.0.1:18231/webui | grep -qi "<title>"
+  curl -fsS http://127.0.0.1:18231/webui -o "$WORK/webui.html"
+  grep -qi "<title>" "$WORK/webui.html"
   kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
   echo "$prog: OK"
 done

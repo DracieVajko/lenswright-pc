@@ -79,3 +79,4 @@ core
 /data/benchmarks.jsonl
 /data/secrets.json
 /data/custom_models.json
+pc/tests/web/artifacts/
