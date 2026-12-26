@@ -1,0 +1,9 @@
+[package]
+name = "lw-buildinfo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Icon and version details for the Windows programs"
+
+[dependencies]
+winresource = "0.1"

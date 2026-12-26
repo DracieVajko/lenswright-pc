@@ -1,4 +1,7 @@
-# OPERATIONS
+# Legacy Python server: operations
+
+> This is about the old Python server in `pc/`. For the current one see
+> [DEPLOY](../../docs/DEPLOY.md).
 
 ## Service
 

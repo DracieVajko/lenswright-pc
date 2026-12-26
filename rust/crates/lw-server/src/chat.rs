@@ -77,8 +77,63 @@ pub fn last_user_prompt(messages: &[ChatMessage]) -> String {
         .join("\n")
 }
 
+/// The whole conversation as one prompt. The engine starts fresh for every
+/// answer, so earlier turns have to travel with the question. The oldest
+/// turns are dropped when it gets too long.
+pub fn conversation_prompt(messages: &[ChatMessage]) -> String {
+    const MAX_CHARS: usize = 12_000;
+    let last = last_user_prompt(messages);
+    let Some(end) = messages.iter().rposition(|m| m.role == "user") else {
+        return last;
+    };
+    let mut turns = Vec::new();
+    let mut length = last.chars().count();
+    for message in messages[..end].iter().rev() {
+        let name = match message.role.as_str() {
+            "user" => "User",
+            "assistant" => "Assistant",
+            _ => continue,
+        };
+        let turn = format!("{name}: {}", text_of(&message.content).trim());
+        length += turn.chars().count();
+        if length > MAX_CHARS {
+            break;
+        }
+        turns.push(turn);
+    }
+    if turns.is_empty() {
+        return last;
+    }
+    turns.reverse();
+    format!(
+        "Conversation so far:\n{}\n\nAnswer the last message.\nUser: {last}",
+        turns.join("\n")
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn earlier_turns_travel_with_the_question() {
+        let one = [msg("user", json!("Hi"))];
+        assert_eq!(conversation_prompt(&one), "Hi");
+        let talk = [
+            msg("system", json!("Be brief")),
+            msg("user", json!("My cat is Mia")),
+            msg("assistant", json!("Nice")),
+            msg("user", json!("What is her name?")),
+        ];
+        let prompt = conversation_prompt(&talk);
+        assert!(prompt.contains("User: My cat is Mia\nAssistant: Nice"));
+        assert!(prompt.ends_with("User: What is her name?"));
+        assert!(!prompt.contains("Be brief"));
+        let long = [
+            msg("user", json!("x".repeat(20_000))),
+            msg("user", json!("short")),
+        ];
+        assert_eq!(conversation_prompt(&long), "short");
+    }
+
     use super::*;
     use serde_json::json;
 

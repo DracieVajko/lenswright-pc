@@ -8,12 +8,16 @@
 mod api;
 mod app;
 mod desktop;
+mod i18n;
 mod native_settings;
 mod screens;
 mod server;
 mod shell;
+mod slovak;
 mod theme;
 mod tray;
+#[cfg(test)]
+mod ui_tests;
 
 use std::path::PathBuf;
 
@@ -38,10 +42,19 @@ struct Args {
     /// Start with the window minimized (used by login autostart).
     #[arg(long)]
     minimized: bool,
+    /// Started by the copy that is closing: wait for it instead of showing it.
+    #[arg(long, hide = true)]
+    restarted: bool,
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+
+    let exe = std::env::current_exe()?;
+    if args.restarted {
+        // The closing copy may still own the window and the port.
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
 
     // Clicking the Start Menu / launcher entry while Lenswright already runs
     // (minimized to the tray) must bring that window forward, not start a
@@ -63,14 +76,21 @@ fn main() -> anyhow::Result<()> {
         .data_dir
         .clone()
         .unwrap_or_else(server::default_data_dir);
+    let data_dir = lw_server::paths::absolute(&data_dir);
     std::fs::create_dir_all(&data_dir).ok();
+    lw_server::update::clean_up(&data_dir);
     let mut native = native_settings::NativeSettings::load(&data_dir);
 
-    // The login autostart entry starts the app with the system cwd, so a
-    // relative "models" would point into C:\Windows\System32. Prefer the
-    // last models root that worked, then a models folder beside the exe.
-    let models = resolve_models(args.models.as_deref(), &native);
-    if models.is_absolute() && native.models_dir.as_deref() != Some(models.as_path()) {
+    let models = lw_server::paths::models_dir(
+        args.models.as_deref(),
+        native.models_dir.as_deref(),
+        &data_dir,
+    );
+    std::fs::create_dir_all(&models).ok();
+    // A saved folder that is missing now (unplugged disk) stays saved.
+    if (args.models.is_some() || native.models_dir.is_none())
+        && native.models_dir.as_deref() != Some(models.as_path())
+    {
         native.models_dir = Some(models.clone());
         let _ = native.save(&data_dir);
     }
@@ -82,7 +102,7 @@ fn main() -> anyhow::Result<()> {
         data_dir.clone(),
         port,
         native.listen_lan,
-        native.device_role.clone(),
+        native.job_minutes,
     )?;
     eprintln!("Lenswright native: server on {}", server_info.address);
 
@@ -110,9 +130,9 @@ fn main() -> anyhow::Result<()> {
     // Self-heal a stale login-autostart entry on every platform (an old
     // build path would start an outdated exe at sign-in). The arguments are
     // the same ones the Settings toggle registers.
-    if let Ok(exe) = std::env::current_exe() {
-        desktop::heal_autostart(&exe, &server::autostart_args(&models, &data_dir));
-    }
+    desktop::heal_autostart(&exe, &server::autostart_args(&data_dir));
+    desktop::keep_running(native.keep_running);
+    i18n::select(&native.language);
 
     // System tray: close/minimize goes there instead of the taskbar.
     let tray = tray::Tray::create();
@@ -122,7 +142,7 @@ fn main() -> anyhow::Result<()> {
 
     let viewport = egui::ViewportBuilder::default()
         .with_inner_size([1180.0, 820.0])
-        .with_min_inner_size([860.0, 560.0])
+        .with_min_inner_size([480.0, 480.0])
         .with_title("Lenswright")
         .with_icon(icon)
         // Minimized start: stay invisible until the shell minimizes us, so
@@ -134,6 +154,7 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     };
     let handle = rt.handle().clone();
+    let folder = data_dir.clone();
     eframe::run_native(
         "Lenswright",
         options,
@@ -143,7 +164,7 @@ fn main() -> anyhow::Result<()> {
                 tracing::warn!("closing a minimized window may not work");
             }
             Ok(Box::new(app::App::new(
-                cc,
+                &cc.egui_ctx,
                 server_info.clone(),
                 handle.clone(),
                 start_minimized,
@@ -154,44 +175,8 @@ fn main() -> anyhow::Result<()> {
         }),
     )
     .map_err(|e| anyhow::anyhow!("ui error: {e}"))?;
+    // Ends running engines and frees the port.
+    rt.shutdown_timeout(std::time::Duration::from_secs(2));
+    desktop::restart_if_asked(&exe, &folder);
     Ok(())
-}
-
-/// Models root: explicit `--models` first, then the last one that worked,
-/// then `models` beside the executable, then the plain relative default.
-fn resolve_models(
-    requested: Option<&std::path::Path>,
-    native: &native_settings::NativeSettings,
-) -> PathBuf {
-    let absolute = |p: &std::path::Path| -> PathBuf {
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            std::env::current_dir()
-                .map(|d| d.join(p))
-                .unwrap_or_else(|_| p.to_path_buf())
-        }
-    };
-    if let Some(requested) = requested {
-        if requested.exists() || requested.is_absolute() {
-            return absolute(requested);
-        }
-    }
-    if let Some(cache) = std::env::var_os("LENS_MODELS_DIR") {
-        return PathBuf::from(cache);
-    }
-    if let Some(saved) = &native.models_dir {
-        if saved.is_dir() {
-            return saved.clone();
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let beside = dir.join("models");
-            if beside.is_dir() {
-                return beside;
-            }
-        }
-    }
-    absolute(std::path::Path::new("models"))
 }

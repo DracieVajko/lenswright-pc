@@ -100,14 +100,11 @@ pub async fn transcribe_pcm(
         .map_err(|_| "engine gate closed".to_string())?;
     let cli = state
         .whisper_cli_path()
-        .ok_or_else(|| "whisper.cpp is not configured (set LW_WHISPER_CLI)".to_string())?;
+        .ok_or_else(|| crate::engine_missing("whisper-cpp").message())?;
     let wanted = normalize_model(requested);
-    let model = find_whisper_model(&state.models_dir, &wanted).ok_or_else(|| {
-        format!(
-            "no whisper model '{wanted}' under {}",
-            state.models_dir.display()
-        )
-    })?;
+    let model = find_whisper_model(&state.models_dir, &wanted)
+        .ok_or_else(|| crate::model_missing("audio").message())?;
+    let _running = state.active.start("whisper.cpp", &model);
     let audio = resample_pcm16(pcm, rate);
     if audio.is_empty() {
         return Ok(String::new());

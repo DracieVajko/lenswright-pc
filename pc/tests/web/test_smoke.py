@@ -27,6 +27,27 @@ def test_theme_toggle_switches_and_persists(page):
     assert page.evaluate("document.documentElement.classList.contains('dark')") is False
 
 
+def test_theme_and_colour_choice_are_kept(page):
+    def accent():
+        return page.evaluate(
+            "getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()"
+        )
+
+    is_dark = "document.documentElement.classList.contains('dark')"
+    page.evaluate("look('lenswright-theme','system'); applyLook()")
+    page.emulate_media(color_scheme="dark")
+    page.wait_for_function(is_dark)
+    page.emulate_media(color_scheme="light")
+    page.wait_for_function(f"!{is_dark}")
+
+    page.evaluate("look('lenswright-theme','dark'); look('lenswright-accent','plum'); applyLook()")
+    assert accent() == "#d6a4f0"
+    page.reload()
+    assert page.evaluate(is_dark) is True
+    assert accent() == "#d6a4f0"
+    assert page.input_value("#lookAccent") == "plum"
+
+
 def test_generate_requires_a_prompt(page):
     """An empty prompt must be rejected with a dialog, not a request.
 

@@ -1,0 +1,112 @@
+name: release
+
+# A tag such as pc-v0.9.3 builds, tests and publishes the files people
+# download. "Run workflow" builds and tests the same files without publishing.
+on:
+  push:
+    tags: ["pc-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, name: windows-x64 }
+          - { runner: macos-15, name: macos-arm64 }
+          - { runner: macos-15-intel, name: macos-x64 }
+          # The oldest supported Ubuntu, so the programs also start on newer ones.
+          - { runner: ubuntu-22.04, name: linux-x64 }
+          - { runner: ubuntu-22.04-arm, name: linux-arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Check that the tag matches VERSION
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(tr -d ' \r\n' < VERSION)
+          test "pc-v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, VERSION $version"; exit 1; }
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Linux GUI dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libgtk-3-dev \
+            libayatana-appindicator3-dev libxdo-dev libglib2.0-dev libpango1.0-dev
+
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        run: |
+          [ -f "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" ] || choco install innosetup --yes --no-progress
+
+      - name: Build the release files
+        env:
+          # No runner paths inside the published programs.
+          RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=lenswright
+        run: scripts/release.sh
+
+      # Unpacks or installs what people download and starts it.
+      - name: Test the release files (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/test_release.ps1
+
+      - name: Test the release files (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: scripts/test_release.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/out/Lenswright-*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Every file is there and matches its checksum
+        run: |
+          cd dist
+          v=${GITHUB_REF_NAME#pc-v}
+          for f in windows-x64-setup.exe windows-x64-portable.zip macos-arm64.dmg macos-arm64.zip \
+                   macos-x64.dmg macos-x64.zip linux-x64.tar.gz linux-arm64.tar.gz; do
+            sha256sum -c "Lenswright-$v-$f.sha256"
+          done
+
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

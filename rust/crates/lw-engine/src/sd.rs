@@ -59,6 +59,24 @@ impl SdRequest {
     }
 }
 
+/// Make a picture larger with an ESRGAN model.
+pub fn upscale_args(
+    model: &std::path::Path,
+    input: &std::path::Path,
+    output: &std::path::Path,
+) -> Vec<String> {
+    vec![
+        "-M".into(),
+        "upscale".into(),
+        "--upscale-model".into(),
+        model.display().to_string(),
+        "-i".into(),
+        input.display().to_string(),
+        "-o".into(),
+        output.display().to_string(),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -211,9 +211,7 @@ mod tests {
         let empty = std::env::temp_dir().join(format!("lw-mmap-empty-{stamp}.bin"));
         File::create(&empty).unwrap();
         assert!(MappedModel::open(&empty, MapStrategy::LowMemory).is_err());
-        assert!(
-            MappedModel::open(&empty.with_extension("missing"), MapStrategy::Standard).is_err()
-        );
+        assert!(MappedModel::open(empty.with_extension("missing"), MapStrategy::Standard).is_err());
         std::fs::remove_file(empty).unwrap();
     }
 }

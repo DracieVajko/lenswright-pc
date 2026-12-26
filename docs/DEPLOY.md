@@ -9,9 +9,8 @@ run as a desktop app, a background service, or a headless server 24/7.
 The native app is `lenswright` (crate `lw-gui`): one Rust process that embeds
 `lw-server` on loopback and draws the UI with egui (OpenGL). No WebView, no
 browser, ~15 MB binary. It is the same design language as the Android app and
-covers Overview, Generate, Chat, Transcribe, Upscale, Caption, Edit & Inpaint,
-Models, Tasks, Outputs and Settings (fade/slide tab transitions, drag & drop
-files, save image dialogs).
+covers pictures, sound, chat, models, tasks and settings, see
+[DESKTOP.md](DESKTOP.md).
 
 ```bash
 # Windows / Linux / macOS
@@ -73,28 +72,28 @@ autostart entry are compared against the running executable on every
 desktop-app launch and rewritten when the build moved (e.g. old
 `target\debug` path after a release rebuild). `GET /v1/autostart` reports
 `enabled`, `current`, `registered_command`, `expected_command` and a
-`launcher` sub-object; the Settings → Startup screen shows the registered
-command, warns about an outdated entry, and offers **Repair autostart
-entry**.
+`launcher` sub-object; the Settings page
+tells when the entry belongs to another copy.
 
 ## Server (headless)
 
 ```
-lw-native --headless --models models --port 8101
+lw-native --models models --port 8101
 ```
 
-Useful flags:
+`lw-native --help` lists everything. The most useful:
 
 | Flag | Meaning |
 |------|---------|
-| `--headless` | no window (server only) |
-| `--bind 0.0.0.0` | reachable from the LAN / phone (default 127.0.0.1) |
-| `--port N` | fixed port (0 = pick a free one) |
-| `--max-engines 1` | one inference at a time (lowest RAM) |
-| `--lazy-load-timeout 900` | unload a model after N seconds idle (default 900 = 15 min) |
-| `--no-lazy-load` | keep models loaded |
-| `--install-service` | install as a Windows service (auto-start, restart on crash) |
-| `--enable-autostart` | start `--headless` at login (Windows Run key, macOS LaunchAgent, Linux XDG autostart) |
+| `--bind 0.0.0.0` | reachable from the network; needs an API token |
+| `--port N` | port (default 8101) |
+| `--data-dir DIR` | settings, results and engines |
+| `--max-engines 1` | engines working at the same time (1 to 4) |
+| `--timeout 1800` | longest time for one job in seconds |
+| `--install-service` | Windows service, needs an administrator |
+| `--enable-autostart` | start at sign-in |
+
+A model is loaded for each job and leaves the memory when the job ends.
 
 ---
 
@@ -112,7 +111,9 @@ sc stop Lenswright
 lw-native.exe --uninstall-service
 ```
 
-Logs: `%APPDATA%\Lenswright\logs\service.log`
+The service runs as *LocalService* and keeps its data in
+`%ProgramData%\Lenswright`, which only administrators and the service can read.
+`sc query Lenswright` shows whether it runs.
 
 ### At login (desktop session)
 
@@ -133,7 +134,7 @@ lw-native.exe --disable-autostart
 
 Both binaries register the entry with **absolute** `--models`/`--data-dir`
 paths (login starts with the system cwd) — `lw-gui` as
-`lenswright --minimized …`, `lw-native` as `lw-native --headless …`.
+`lenswright --minimized …`, `lw-native` as `lw-native …`.
 Registering from one binary replaces the other's entry; the desktop app
 heals a mismatched entry on launch.
 
@@ -162,11 +163,16 @@ Description=Lenswright local AI server
 After=network.target
 
 [Service]
-ExecStart=/opt/lenswright/lw-native --headless --models /opt/lenswright/models --port 8101
+ReadWritePaths=/opt/lenswright/models
+ExecStart=/opt/lenswright/lw-native --models /opt/lenswright/models --data-dir /var/lib/lenswright --port 8101
 Restart=on-failure
 RestartSec=30
 User=lenswright
-WorkingDirectory=/opt/lenswright
+StateDirectory=lenswright
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
 Environment=RUST_LOG=info
 
 [Install]
@@ -174,6 +180,9 @@ WantedBy=multi-user.target
 ```
 
 ```bash
+sudo useradd --system --no-create-home lenswright
+sudo mkdir -p /opt/lenswright/models   # unpack lw-native into /opt/lenswright
+sudo chown lenswright /opt/lenswright/models
 sudo systemctl daemon-reload
 sudo systemctl enable --now lenswright
 journalctl -u lenswright -f
@@ -182,8 +191,8 @@ journalctl -u lenswright -f
 For a per-user run without a service:
 
 ```bash
-lw-native --headless &
-# or: nohup lw-native --headless > ~/.local/share/Lenswright/server.log 2>&1 &
+lw-native &
+# or: nohup lw-native > ~/.local/share/Lenswright/server.log 2>&1 &
 ```
 
 ---
@@ -200,7 +209,6 @@ lw-native --headless &
   <key>ProgramArguments</key>
   <array>
     <string>/usr/local/bin/lw-native</string>
-    <string>--headless</string>
     <string>--models</string><string>/Users/me/Lenswright/models</string>
     <string>--port</string><string>8101</string>
   </array>
@@ -260,16 +268,12 @@ Helper script (Windows PowerShell):
 | `GET /v1/settings` | engine/capability info |
 | `GET /webui` | full browser UI |
 
-### Optional API token
+### API token
 
-Set a token to keep the LAN-exposed server private:
-
-```json
-// %APPDATA%\Lenswright\settings.json -> server.api_token
-{"server": {"api_token": "change-me"}}
-```
-
-Clients then send `Authorization: Bearer change-me`.
+Anything but this computer needs a token. Set it in Settings, or for the server
+in the environment variable `LENSWRIGHT_API_TOKEN` (for systemd in an
+`EnvironmentFile` only root can read). Clients send
+`Authorization: Bearer <token>`.
 
 ---
 
@@ -325,7 +329,6 @@ same contract. Verified on a vivo V2415: whisper-tiny-q8_0 transcribed
 
 ## System requirements
 
-- Windows 10/11, Linux or macOS, x86-64
-- No Python, no runtime, no WebView required for the server
-- RAM: baseline is a few tens of MB; a model is loaded only while in use and
-  unloaded after the idle timeout (default 15 minutes)
+- Windows 10/11 x64, Linux x64/arm64 (glibc 2.35 or newer), macOS 11 or newer
+- No Python and no WebView
+- Memory depends on the model; the catalogue says how much each one needs

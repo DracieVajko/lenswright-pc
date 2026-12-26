@@ -1,265 +1,189 @@
-//! Small async client for the embedded local server.
+//! Small client of the server that runs inside this process.
 
 use serde_json::Value;
+use std::path::Path;
 use std::time::Duration;
 
-#[derive(Debug, Clone)]
-pub enum Msg {
-    Overview(Value),
-    Models(Vec<Value>),
-    Catalogue(Vec<Value>),
-    Outputs(Vec<Value>),
-    /// `/v1/models/resident` payload (currently loaded model, or none).
-    Resident(Value),
-    /// `/v1/autostart` state (login autostart enabled or not).
-    Autostart(Value),
-    Tasks(Vec<Value>),
-    /// Image result for a screen tag ("generate", "upscale", "edit").
-    Image {
-        tag: &'static str,
-        image: String,
-        info: String,
-    },
-    ImageErr {
-        tag: &'static str,
-        error: String,
-    },
-    /// Text result for a screen tag ("chat", "transcribe", "caption").
-    Text {
-        tag: &'static str,
-        text: String,
-    },
-    TextErr {
-        tag: &'static str,
-        error: String,
-    },
-    Progress {
-        id: String,
-        value: Value,
-    },
-    /// Catalogue download started (server model id known).
-    CatStarted {
-        cat_id: String,
-        model_id: String,
-    },
-    /// Catalogue download could not start.
-    CatFailed {
-        cat_id: String,
-        error: String,
-    },
-    HfResults(Vec<Value>),
-    /// Raw thumbnail bytes for an image output (path is the outputs rel path).
-    OutputThumb {
-        path: String,
-        bytes: Vec<u8>,
-    },
-    /// Voice ids from /v1/audio/voices.
-    Voices(Vec<String>),
-    /// `/v1/settings/secrets` masked view.
-    Secrets(Value),
-    Toast(String),
+/// Why something did not work, in words for the user.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Problem {
+    /// 0 when the server was not reached at all.
+    pub status: u16,
+    pub text: String,
+    /// What has to be downloaded first: ("engine" or "model", its id).
+    pub missing: Option<(String, String)>,
 }
 
-pub fn format_error(code: u16, body: &str) -> String {
-    if let Ok(v) = serde_json::from_str::<Value>(body) {
-        for key in ["error", "detail", "reason"] {
-            if let Some(s) = v.get(key).and_then(|x| x.as_str()) {
-                if !s.is_empty() {
-                    return format!("{code}: {s}");
-                }
-            }
+impl Problem {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::default()
         }
     }
-    let trimmed: String = body.chars().take(300).collect();
-    format!("{code}: {trimmed}")
+
+    fn from_answer(status: u16, body: &str) -> Self {
+        let value: Value = serde_json::from_str(body).unwrap_or_default();
+        let text = ["error", "detail", "message", "reason"]
+            .iter()
+            .find_map(|key| value[*key].as_str().filter(|text| !text.is_empty()))
+            .map(str::to_string)
+            .unwrap_or_else(|| match status {
+                401 => "The API token is not accepted.".to_string(),
+                413 => "The file is too large.".to_string(),
+                _ => format!(
+                    "The server answered with an error ({status}). {}",
+                    body.chars().take(200).collect::<String>()
+                ),
+            });
+        let part = |key: &str| value["missing"][key].as_str().map(str::to_string);
+        Self {
+            status,
+            text,
+            missing: part("kind").zip(part("id")),
+        }
+    }
 }
 
-fn base_client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(900))
-        // The server is this process: never send its token to a proxy.
-        .no_proxy()
-        .build()
-        .expect("http client")
+impl From<reqwest::Error> for Problem {
+    fn from(error: reqwest::Error) -> Self {
+        tracing::warn!("server not reached: {error}");
+        Self::new("The built-in server does not answer. Close Lenswright and open it again.")
+    }
 }
+
+pub type Answer<T> = Result<T, Problem>;
 
 #[derive(Clone)]
 pub struct Api {
-    pub client: reqwest::Client,
-    pub base: String,
+    client: reqwest::Client,
+    base: String,
     /// Source of the server's own API token, needed in LAN mode.
     auth: lw_server::auth::AuthConfig,
 }
 
 impl Api {
     pub fn new(base: String, auth: lw_server::auth::AuthConfig) -> Self {
-        Self {
-            client: base_client(),
-            base,
-            auth,
-        }
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            // The server is this process: never send its token to a proxy.
+            // There is no overall limit, the server limits each job itself.
+            .no_proxy()
+            .build()
+            .expect("http client");
+        Self { client, base, auth }
     }
 
-    /// A request to the embedded server, authenticated with the current
-    /// token (read per request, so a changed token applies at once).
-    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        let request = self.client.request(method, self.url(path));
-        match self.auth.effective_token() {
+    /// Send with the current token (read each time, so a changed one applies
+    /// at once) and return the body of a successful answer.
+    async fn send(&self, request: reqwest::RequestBuilder) -> Answer<Vec<u8>> {
+        let request = match self.auth.effective_token() {
             Some(token) => request.bearer_auth(token),
             None => request,
+        };
+        let response = request.send().await?;
+        let status = response.status();
+        let body = response.bytes().await?;
+        if status.is_success() {
+            Ok(body.to_vec())
+        } else {
+            Err(Problem::from_answer(
+                status.as_u16(),
+                &String::from_utf8_lossy(&body),
+            ))
         }
     }
 
-    pub fn url(&self, path: &str) -> String {
-        format!("{}{}", self.base, path)
-    }
-
-    pub async fn get_json(&self, path: &str) -> Result<Value, String> {
-        let r = self
-            .request(reqwest::Method::GET, path)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let text = r.text().await.map_err(|e| e.to_string())?;
-        if !status.is_success() {
-            return Err(format_error(status.as_u16(), &text));
-        }
-        serde_json::from_str(&text).map_err(|e| format!("bad JSON from {path}: {e}"))
-    }
-
-    /// Fetch raw bytes (used for output thumbnails).
-    pub async fn get_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
-        let r = self
-            .request(reqwest::Method::GET, path)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        if !status.is_success() {
-            return Err(format!("HTTP {}", status.as_u16()));
-        }
-        let bytes = r.bytes().await.map_err(|e| e.to_string())?;
-        Ok(bytes.to_vec())
-    }
-
-    /// POST JSON and return the raw response bytes (audio, images).
-    pub async fn post_bytes(&self, path: &str, body: &Value) -> Result<Vec<u8>, String> {
-        let r = self
-            .request(reqwest::Method::POST, path)
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let bytes = r.bytes().await.map_err(|e| e.to_string())?;
-        if !status.is_success() {
-            let body = String::from_utf8_lossy(&bytes);
-            return Err(format_error(status.as_u16(), &body));
-        }
-        Ok(bytes.to_vec())
-    }
-
-    pub async fn put_json(&self, path: &str, body: &Value) -> Result<Value, String> {
-        let r = self
-            .request(reqwest::Method::PUT, path)
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let text = r.text().await.map_err(|e| e.to_string())?;
-        if !status.is_success() {
-            return Err(format_error(status.as_u16(), &text));
-        }
-        serde_json::from_str(&text).map_err(|e| format!("bad JSON from {path}: {e}"))
-    }
-
-    pub async fn post_json(&self, path: &str, body: &Value) -> Result<Value, String> {
-        let r = self
-            .request(reqwest::Method::POST, path)
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let text = r.text().await.map_err(|e| e.to_string())?;
-        if !status.is_success() {
-            return Err(format_error(status.as_u16(), &text));
-        }
-        if text.trim().is_empty() {
+    async fn send_json(&self, request: reqwest::RequestBuilder) -> Answer<Value> {
+        let body = self.send(request).await?;
+        if body.is_empty() {
             return Ok(Value::Null);
         }
-        serde_json::from_str(&text).map_err(|e| format!("bad JSON from {path}: {e}"))
+        serde_json::from_slice(&body)
+            .map_err(|_| Problem::new("The server returned an unexpected answer."))
     }
 
-    pub async fn post_empty(&self, path: &str) -> Result<Value, String> {
-        let r = self
-            .request(reqwest::Method::POST, path)
-            .send()
+    fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base)
+    }
+
+    pub async fn get(&self, path: &str) -> Answer<Value> {
+        let request = self.client.get(self.url(path));
+        self.send_json(request.timeout(Duration::from_secs(90)))
             .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let text = r.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(format_error(status.as_u16(), &text));
-        }
-        if text.trim().is_empty() {
-            Ok(Value::Null)
-        } else {
-            serde_json::from_str(&text).map_err(|e| format!("bad JSON from {path}: {e}"))
-        }
     }
 
-    pub async fn delete(&self, path: &str) -> Result<Value, String> {
-        let r = self
-            .request(reqwest::Method::DELETE, path)
-            .send()
+    pub async fn get_bytes(&self, path: &str) -> Answer<Vec<u8>> {
+        self.send(self.client.get(self.url(path))).await
+    }
+
+    pub async fn post(&self, path: &str, body: &Value) -> Answer<Value> {
+        self.send_json(self.client.post(self.url(path)).json(body))
             .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let text = r.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(format_error(status.as_u16(), &text));
-        }
-        if text.trim().is_empty() {
-            Ok(Value::Null)
-        } else {
-            Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
-        }
     }
 
-    /// Multipart transcription upload.
-    pub async fn transcribe(
+    /// For answers that are a file (speech).
+    pub async fn post_for_bytes(&self, path: &str, body: &Value) -> Answer<Vec<u8>> {
+        self.send(self.client.post(self.url(path)).json(body)).await
+    }
+
+    pub async fn put(&self, path: &str, body: &Value) -> Answer<Value> {
+        self.send_json(self.client.put(self.url(path)).json(body))
+            .await
+    }
+
+    pub async fn delete(&self, path: &str) -> Answer<Value> {
+        self.send_json(self.client.delete(self.url(path))).await
+    }
+
+    async fn upload(
         &self,
-        file: &std::path::Path,
-        model: &str,
-        language: &str,
-    ) -> Result<Value, String> {
+        path: &str,
+        file: &Path,
+        fields: &[(&'static str, &str)],
+    ) -> Answer<Value> {
         let bytes = tokio::fs::read(file)
             .await
-            .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            .map_err(|e| Problem::new(format!("{}: {e}", file.display())))?;
         let name = file
             .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("audio.wav")
-            .to_string();
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
         let part = reqwest::multipart::Part::bytes(bytes).file_name(name);
-        let form = reqwest::multipart::Form::new()
-            .part("file", part)
-            .text("model", model.to_string())
-            .text("language", language.to_string());
-        let r = self
-            .request(reqwest::Method::POST, "/v1/audio/transcriptions")
-            .multipart(form)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        let status = r.status();
-        let text = r.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(format_error(status.as_u16(), &text));
+        let mut form = reqwest::multipart::Form::new().part("file", part);
+        for (key, value) in fields {
+            form = form.text(*key, (*value).to_string());
         }
-        serde_json::from_str(&text).map_err(|e| format!("bad JSON: {e}"))
+        self.send_json(self.client.post(self.url(path)).multipart(form))
+            .await
+    }
+
+    pub async fn transcribe(&self, file: &Path, model: &str, language: &str) -> Answer<Value> {
+        let fields = [("model", model), ("language", language)];
+        self.upload("/v1/audio/transcriptions", file, &fields).await
+    }
+
+    /// Text of a document.
+    pub async fn extract(&self, file: &Path) -> Answer<Value> {
+        self.upload("/v1/documents/extract", file, &[]).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_engine_is_recognised() {
+        let body =
+            r#"{"error":"Needs whisper.cpp.","missing":{"kind":"engine","id":"whisper-cpp"}}"#;
+        let problem = Problem::from_answer(503, body);
+        assert_eq!(problem.text, "Needs whisper.cpp.");
+        assert_eq!(
+            problem.missing,
+            Some(("engine".into(), "whisper-cpp".into()))
+        );
+        let plain = Problem::from_answer(500, "<html>");
+        assert!(plain.text.contains("500") && plain.missing.is_none());
     }
 }

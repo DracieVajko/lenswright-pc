@@ -48,6 +48,57 @@ pub fn handshake_allowed(headers: &HeaderMap) -> bool {
     )
 }
 
+/// Whether a request may use this name for the server.
+///
+/// DNS rebinding: a web page can point its own name at 127.0.0.1 and then the
+/// browser treats this server as part of that page. Such an attack needs a
+/// public name, so addresses, single-word names of the home network and
+/// `.local` style names stay allowed. Behind a reverse proxy, list the public
+/// name in LW_ALLOWED_HOSTS (comma separated).
+pub fn host_allowed(host: &str, extra: &str) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    let name = if let Some(v6) = host.strip_prefix('[') {
+        let Some((address, _)) = v6.split_once(']') else {
+            return false;
+        };
+        return address.parse::<std::net::Ipv6Addr>().is_ok();
+    } else {
+        host.split(':').next().unwrap_or("").trim_end_matches('.')
+    };
+    if name.is_empty() {
+        return false;
+    }
+    name.parse::<std::net::Ipv4Addr>().is_ok()
+        || !name.contains('.')
+        || [".localhost", ".local", ".lan", ".home.arpa", ".internal"]
+            .iter()
+            .any(|end| name.ends_with(end))
+        || extra
+            .split(',')
+            .any(|allowed| allowed.trim().eq_ignore_ascii_case(name))
+}
+
+pub async fn reject_foreign_hosts(req: Request<axum::body::Body>, next: Next) -> Response {
+    // Browsers always send Host; a request without it is a local program.
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .map(|value| value.to_str().unwrap_or("").to_string())
+        .or_else(|| req.uri().authority().map(|a| a.to_string()));
+    let extra = std::env::var("LW_ALLOWED_HOSTS").unwrap_or_default();
+    if host.is_some_and(|host| !host_allowed(&host, &extra)) {
+        return (
+            StatusCode::MISDIRECTED_REQUEST,
+            Json(json!({
+                "error": "unknown server name",
+                "detail": "Open this server by its address, or add the name to LW_ALLOWED_HOSTS.",
+            })),
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 pub async fn reject_cross_origin_writes(req: Request<axum::body::Body>, next: Next) -> Response {
     let is_write = matches!(
         *req.method(),
@@ -69,6 +120,24 @@ pub async fn reject_cross_origin_writes(req: Request<axum::body::Body>, next: Ne
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_foreign_name_for_this_pc_is_refused() {
+        for good in [
+            "127.0.0.1:8101",
+            "192.168.1.20:8101",
+            "[::1]:8101",
+            "localhost:8101",
+            "my-pc:8101",
+            "my-pc.local:8101",
+        ] {
+            assert!(host_allowed(good, ""), "{good}");
+        }
+        for bad in ["evil.example:8101", "127.0.0.1.evil.example", "", "[evil"] {
+            assert!(!host_allowed(bad, ""), "{bad}");
+        }
+        assert!(host_allowed("ai.example.com", "x.com, AI.example.com"));
+    }
 
     #[test]
     fn same_origin_and_native_clients_are_allowed() {

@@ -540,11 +540,14 @@ pub async fn raw(State(state): State<AppState>, mp: Multipart) -> Result<Json<Va
                 .unwrap_or("bin")
                 .to_string();
         }
-        if ext.starts_with('.') {
-            ext
-        } else {
-            format!(".{ext}")
+        let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+        // Results can be opened with one click, so never write a program.
+        if !lw_engine::ffmpeg::is_media_extension(&ext) {
+            return Err(ApiError::BadRequest(format!(
+                "\"{ext}\" is not an audio, video, picture or text format."
+            )));
         }
+        format!(".{ext}")
     };
     let out = run_transform(&state, &up, &out_ext, |input, output| {
         raw_args(&up, input, output)

@@ -541,10 +541,26 @@ pub fn catalogue_json(state: &AppState, profile: &CompatibilityProfile) -> Value
     categories.sort();
     categories.dedup();
     let updated = catalogue().updated.clone();
+    // Models that run here as they are; the rest of the list is an overview.
+    let ready: Vec<Value> = crate::models::ready_models()
+        .iter()
+        .map(|model| {
+            let mut model = model.clone();
+            let id = model["id"].as_str().unwrap_or("").to_string();
+            let size: u64 = model["files"]
+                .as_array()
+                .map(|files| files.iter().filter_map(|f| f["size_bytes"].as_u64()).sum())
+                .unwrap_or(0);
+            model["size_bytes"] = json!(size);
+            model["installed"] = state.model_manager.status(&id)["installed"].clone();
+            model
+        })
+        .collect();
     json!({
         "object": "list",
         "data": entries,
         "count": entries.len(),
+        "ready": ready,
         "categories": categories,
         "platforms": ["pc", "android"],
         "snapshot_date": updated,
@@ -597,6 +613,12 @@ pub fn model_json(m: &ModelFile, profile: &CompatibilityProfile) -> Value {
 }
 
 pub fn find_path(root: &Path, local_id: &str) -> Option<PathBuf> {
+    find_inside(root, local_id).filter(|path| path.is_file())
+}
+
+/// A model file or folder under the models root, or `None` when the name
+/// leads anywhere else.
+pub fn find_inside(root: &Path, local_id: &str) -> Option<PathBuf> {
     let raw = local_id.trim();
     if raw.is_empty() {
         return None;
@@ -617,7 +639,7 @@ pub fn find_path(root: &Path, local_id: &str) -> Option<PathBuf> {
     let path = root.join(rel);
     let root_canon = std::fs::canonicalize(root).ok()?;
     let path_canon = std::fs::canonicalize(&path).ok()?;
-    (path_canon.starts_with(&root_canon) && path_canon.is_file()).then_some(path)
+    path_canon.starts_with(&root_canon).then_some(path)
 }
 
 #[cfg(test)]
@@ -704,7 +726,7 @@ mod tests {
             assert!(entry["id"].as_str().is_some());
             assert!(entry["name"].as_str().is_some());
             assert!(entry["compatibility"]["status"].as_str().is_some());
-            assert!(entry["platforms"].as_array().unwrap().len() >= 1);
+            assert!(!entry["platforms"].as_array().unwrap().is_empty());
         }
         let categories = value["categories"].as_array().unwrap();
         assert!(categories.len() >= 3);

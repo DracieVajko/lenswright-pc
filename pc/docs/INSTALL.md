@@ -1,6 +1,9 @@
-# PC installation
+# Legacy Python server: installation
 
-Lenswright’s PC product is a Python 3.12 FastAPI server with a single-file WebUI.
+> This is about the old Python server in `pc/`. The current app and server need
+> no Python, see the [main README](../../README.md).
+
+The legacy server is a Python 3.12 FastAPI server with a single-file WebUI.
 The server starts without model weights; models are optional downloads and are
 never committed.
 
@@ -129,8 +132,8 @@ The same Python steps apply. Install the launchd agent with:
 
 ## Android
 
-The Android app is independent: see [`android/README.md`](../../android/README.md)
-and [`android/docs/ANDROID.md`](../../android/docs/ANDROID.md). The PC server is
+The Android app is independent: see [`android/README.md`](https://github.com/DracieVajko/lenswright-android)
+and [`android/docs/ANDROID.md`](https://github.com/DracieVajko/lenswright-android). The PC server is
 optional for Android’s Remote/Auto connection modes; Local mode never needs it.
 
 ## Verify

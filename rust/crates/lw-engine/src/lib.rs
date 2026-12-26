@@ -9,12 +9,13 @@
 pub mod ffmpeg;
 pub mod les;
 pub mod models;
+pub mod open;
 pub mod process;
 pub mod sd;
 
 pub use les::LesRequest;
 pub use models::{discover, find_les_pair, find_sd_weights, ModelFile, ModelKind};
-pub use process::{run, run_with_stdin, CommandOutput};
+pub use process::{quiet, run, run_with_stdin, CommandOutput};
 pub use sd::SdRequest;
 
 /// Default timeout for a single engine call (30 min, like the Android app).

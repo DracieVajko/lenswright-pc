@@ -21,6 +21,32 @@ pub const KNOWN_STEPS: &[&str] = &[
     "delete_source",
 ];
 
+/// Where tasks are kept: in the data folder. Versions up to 0.9.2 used the
+/// current folder, which an installed copy may not write to; such a file is
+/// taken over once.
+pub fn default_file(data_dir: &Path) -> PathBuf {
+    let file = data_dir.join("tasks.json");
+    let old = Path::new("tasks.json");
+    if !file.exists() {
+        // The name is common (editors use it too), so look at the content.
+        let ours = std::fs::read_to_string(old)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|value| value.as_array().cloned())
+            .is_some_and(|tasks| {
+                !tasks.is_empty()
+                    && tasks
+                        .iter()
+                        .all(|t| t["id"].is_string() && TaskRegistry::validate(t).is_ok())
+            });
+        if ours {
+            let _ = std::fs::create_dir_all(data_dir);
+            let _ = std::fs::copy(old, &file);
+        }
+    }
+    file
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -99,7 +125,7 @@ impl TaskRegistry {
                     id.to_string(),
                     TaskState {
                         task: task.clone(),
-                        next_run: 0.0,
+                        next_run: Self::next_run(task, now() as f64),
                         running: false,
                         last_run: task.get("last_run").and_then(|v| v.as_f64()),
                     },
@@ -335,28 +361,40 @@ impl TaskRegistry {
                     .unwrap_or(60);
                 now + minutes.max(5) as f64 * 60.0
             }
-            SCHEDULE_DAILY => {
-                let hour = schedule.get("hour").and_then(|v| v.as_i64()).unwrap_or(0) as u32 % 24;
-                let minute =
-                    schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u32 % 60;
-                let seconds = now as u64;
-                let day = seconds / 86_400;
-                let mut candidate = day * 86_400 + hour as u64 * 3600 + minute as u64 * 60;
-                if candidate <= seconds {
-                    candidate += 86_400;
+            // The clock on the wall, not UTC. A time that does not exist on
+            // the day the clocks change moves to the next day that has it.
+            SCHEDULE_DAILY | SCHEDULE_HOURLY => {
+                use chrono::{DateTime, Days, Local, NaiveTime, TimeDelta, Timelike};
+                let part = |name: &str, limit: i64| {
+                    schedule
+                        .get(name)
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0)
+                        .rem_euclid(limit) as u32
+                };
+                let Some(current) =
+                    DateTime::from_timestamp(now as i64, 0).map(|time| time.with_timezone(&Local))
+                else {
+                    return 0.0;
+                };
+                let minute = part("minute", 60);
+                if stype == SCHEDULE_HOURLY {
+                    let start = current
+                        - TimeDelta::seconds(i64::from(current.minute() * 60 + current.second()));
+                    let candidate = start + TimeDelta::minutes(i64::from(minute));
+                    let next = if candidate <= current {
+                        candidate + TimeDelta::hours(1)
+                    } else {
+                        candidate
+                    };
+                    return next.timestamp() as f64;
                 }
-                candidate as f64
-            }
-            SCHEDULE_HOURLY => {
-                let minute =
-                    schedule.get("minute").and_then(|v| v.as_i64()).unwrap_or(0) as u64 % 60;
-                let seconds = now as u64;
-                let candidate = (seconds / 3600) * 3600 + minute * 60;
-                if candidate > seconds {
-                    candidate as f64
-                } else {
-                    (candidate + 3600) as f64
-                }
+                let time = NaiveTime::from_hms_opt(part("hour", 24), minute, 0).unwrap_or_default();
+                (0..3)
+                    .filter_map(|days| current.date_naive().checked_add_days(Days::new(days)))
+                    .filter_map(|day| day.and_time(time).and_local_timezone(Local).earliest())
+                    .find(|candidate| *candidate > current)
+                    .map_or(0.0, |next| next.timestamp() as f64)
             }
             _ => 0.0,
         }
@@ -379,6 +417,8 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
         .cloned()
         .unwrap_or_default();
     let mut files: Vec<PathBuf> = Vec::new();
+    // Text made from a file by an earlier step.
+    let mut texts: Vec<(PathBuf, String)> = Vec::new();
     let mut saved_sources: Vec<PathBuf> = Vec::new();
     let mut had_error = false;
     for step in &steps {
@@ -397,21 +437,48 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
                     })
                     .unwrap_or_else(|| vec![".mp3".into(), ".wav".into(), ".m4a".into()]);
                 files = list_files(&folder, &exts);
-                results.push(json!({
+                // A repeated task transcribes only what is new or changed.
+                let found = files.len();
+                if steps.iter().any(|s| s["type"] == "transcribe") {
+                    let done =
+                        output_folder(state, steps.iter().find(|s| s["type"] == "save_output"));
+                    files.retain(|file| !has_transcript(file, &done));
+                }
+                let mut result = json!({
                     "step": "check_folder",
                     "folder": folder.display().to_string(),
                     "files": files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-                }));
+                    "already_done": found - files.len(),
+                });
+                if !folder.is_dir() {
+                    had_error = true;
+                    result["error"] =
+                        json!(format!("The folder {} does not exist.", folder.display()));
+                }
+                results.push(result);
             }
             "save_output" => {
-                let default_dir = state.outputs.root().join("text");
-                let dir = PathBuf::from(
-                    step.get("folder")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_else(|| default_dir.to_str().unwrap_or("output/text")),
-                );
+                let dir = output_folder(state, Some(step));
                 let _ = std::fs::create_dir_all(&dir);
                 let mut saved = Vec::new();
+                if !texts.is_empty() {
+                    for (file, text) in &texts {
+                        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+                        let target = free_name(&dir, &name, "txt");
+                        if std::fs::write(&target, text).is_ok() {
+                            saved.push(target.display().to_string());
+                            saved_sources.push(file.clone());
+                        }
+                    }
+                    let ok = saved.len() == texts.len();
+                    had_error |= !ok;
+                    let mut result = json!({"step": "save_output", "saved": saved});
+                    if !ok {
+                        result["error"] = json!(format!("Cannot write to {}.", dir.display()));
+                    }
+                    results.push(result);
+                    continue;
+                }
                 for file in &files {
                     let name = file.file_name().unwrap_or_default();
                     let target = dir.join(name);
@@ -441,12 +508,56 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
                     results.push(json!({"step": "delete_source", "deleted": deleted}));
                 }
             }
-            "transcribe" | "llm_process" => {
-                had_error = true;
-                results.push(json!({
-                    "step": kind,
-                    "error": "this step needs a running engine; call the matching HTTP route"
-                }));
+            "transcribe" => {
+                let text = |key: &str| step.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                texts.clear();
+                let mut error = None;
+                for file in &files {
+                    match crate::audio::transcribe_file(
+                        state,
+                        file,
+                        text("model"),
+                        text("language"),
+                        false,
+                    )
+                    .await
+                    {
+                        Ok(done) => texts.push((file.clone(), done.text)),
+                        Err(e) => {
+                            error = Some(e.message());
+                            break;
+                        }
+                    }
+                }
+                had_error |= error.is_some();
+                let mut result = json!({"step": "transcribe", "files": texts.len()});
+                if let Some(error) = error {
+                    result["error"] = json!(error);
+                }
+                results.push(result);
+            }
+            "llm_process" => {
+                let instruction = step
+                    .get("prompt")
+                    .and_then(|v| v.as_str())
+                    .filter(|p| !p.trim().is_empty())
+                    .unwrap_or("Clean up this transcript.");
+                let mut error = None;
+                for (_, text) in texts.iter_mut() {
+                    match crate::edit_text(state, instruction, text).await {
+                        Ok(edited) => *text = edited,
+                        Err(e) => {
+                            error = Some(e.message());
+                            break;
+                        }
+                    }
+                }
+                had_error |= error.is_some();
+                let mut result = json!({"step": "llm_process", "files": texts.len()});
+                if let Some(error) = error {
+                    result["error"] = json!(error);
+                }
+                results.push(result);
             }
             other => {
                 had_error = true;
@@ -464,6 +575,38 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
     Ok(result)
 }
 
+/// Where a task saves. Only a full path is taken literally: what a relative
+/// one means would depend on how the app was started.
+fn output_folder(state: &AppState, step: Option<&Value>) -> PathBuf {
+    step.and_then(|step| step.get("folder"))
+        .and_then(|v| v.as_str())
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .unwrap_or_else(|| state.outputs.root().join("text"))
+}
+
+/// Whether the folder has a transcript newer than the recording.
+fn has_transcript(source: &Path, dir: &Path) -> bool {
+    let changed = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let name = source.file_stem().unwrap_or_default().to_string_lossy();
+    match (changed(source), changed(&dir.join(format!("{name}.txt")))) {
+        (Some(source), Some(transcript)) => transcript >= source,
+        _ => false,
+    }
+}
+
+/// A file name that does not overwrite an earlier result.
+fn free_name(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    let first = dir.join(format!("{stem}.{ext}"));
+    if !first.exists() {
+        return first;
+    }
+    (2..)
+        .map(|n| dir.join(format!("{stem} ({n}).{ext}")))
+        .find(|path| !path.exists())
+        .unwrap_or(first)
+}
+
 fn list_files(dir: &Path, exts: &[String]) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -475,7 +618,10 @@ fn list_files(dir: &Path, exts: &[String]) -> Vec<PathBuf> {
             p.is_file()
                 && p.extension()
                     .and_then(|e| e.to_str())
-                    .map(|e| exts.iter().any(|x| x.trim_start_matches('.') == e))
+                    .map(|e| {
+                        exts.iter()
+                            .any(|x| x.trim_start_matches('.').eq_ignore_ascii_case(e))
+                    })
                     .unwrap_or(false)
         })
         .collect();
@@ -561,11 +707,58 @@ mod tests {
         let t = task(json!({"type": "interval", "minutes": 15}));
         assert_eq!(TaskRegistry::next_run(&t, 1000.0), 1000.0 + 900.0);
         let daily = task(json!({"type": "daily", "hour": 1, "minute": 0}));
+        // One o'clock on this PC's clock, whatever its time zone is.
         let next = TaskRegistry::next_run(&daily, 0.0);
-        assert_eq!(next, 3600.0);
-        assert_eq!(TaskRegistry::next_run(&daily, 3600.0), 3600.0 + 86_400.0);
+        let shown = chrono::DateTime::from_timestamp(next as i64, 0)
+            .unwrap()
+            .with_timezone(&chrono::Local);
+        assert_eq!(shown.format("%H:%M").to_string(), "01:00");
+        assert!(next > 0.0 && next <= 86_400.0);
+        assert_eq!(TaskRegistry::next_run(&daily, next), next + 86_400.0);
         let manual = task(json!({"type": "manual"}));
         assert_eq!(TaskRegistry::next_run(&manual, 1000.0), 0.0);
+    }
+
+    #[test]
+    fn a_recording_is_transcribed_once() {
+        let dir = std::env::temp_dir().join(format!("lw-tasks-once-{}", nanos()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let recording = dir.join("talk.mp3");
+        std::fs::write(&recording, b"x").unwrap();
+        assert!(!has_transcript(&recording, &dir));
+        std::fs::write(dir.join("talk.txt"), b"hello").unwrap();
+        assert!(has_transcript(&recording, &dir));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A saved schedule used to stay silent forever after a restart.
+    #[test]
+    fn a_schedule_survives_a_restart() {
+        let path = std::env::temp_dir().join(format!("lw-tasks-restart-{}.json", nanos()));
+        let registry = TaskRegistry::new(path.clone());
+        registry
+            .add(task(json!({"type": "interval", "minutes": 5})))
+            .unwrap();
+        let again = TaskRegistry::new(path.clone());
+        let next = again.inner.lock().unwrap()["t1"].next_run;
+        assert!(next > now() as f64, "{next}");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_daily_task_runs_at_the_local_time() {
+        use chrono::{Local, TimeZone, Timelike};
+        let from = Local.with_ymd_and_hms(2026, 1, 15, 12, 0, 0).unwrap();
+        let next = |hour: i64| {
+            let next = TaskRegistry::next_run(
+                &task(json!({"type": "daily", "hour": hour, "minute": 30})),
+                from.timestamp() as f64,
+            );
+            Local.timestamp_opt(next as i64, 0).unwrap()
+        };
+        assert_eq!((next(2).hour(), next(2).minute()), (2, 30));
+        assert_eq!((next(2) - from).num_hours(), 14);
+        assert_eq!((next(13) - from).num_minutes(), 90);
     }
 
     #[test]

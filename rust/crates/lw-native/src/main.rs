@@ -1,319 +1,193 @@
-//! Lenswright PC Native - Main entry point.
-//!
-//! A native Rust application for the Lenswright local AI workbench,
-//! featuring an embedded server, Windows service support,
-//! and optimized for 24/7 operation with minimal resource usage.
+//! `lw-native`: the Lenswright server without a window.
+
+use std::path::PathBuf;
 
 use clap::Parser;
-use tracing::info;
+use lw_native::{Config, DEFAULT_PORT};
 
-use lw_native::settings::Settings;
-use lw_native::{run_headless, NativeConfig};
-use std::collections::HashMap;
-
-/// Command line arguments.
 #[derive(Parser, Debug)]
-#[command(version, about = "Lenswright PC Native - Local AI Workbench")]
+#[command(version, about = "Lenswright server without a window")]
 struct Args {
-    /// Run as Windows service.
+    /// Folder with models. Default: LENS_MODELS_DIR, a "models" folder next
+    /// to the program or in the current folder, then <data-dir>/models.
     #[arg(long)]
-    service: bool,
+    models: Option<PathBuf>,
 
-    /// Models directory.
-    #[arg(long, default_value = "models")]
-    models: std::path::PathBuf,
-
-    /// Data directory.
+    /// Folder for settings, results and engines.
     #[arg(long)]
-    data_dir: Option<std::path::PathBuf>,
+    data_dir: Option<PathBuf>,
 
-    /// HTTP server port.
-    #[arg(long, default_value = "8101")]
+    /// Port of the server.
+    #[arg(long, default_value_t = DEFAULT_PORT)]
     port: u16,
 
-    /// Bind address.
+    /// Address to listen on. Anything but this PC needs an API token
+    /// (LENSWRIGHT_API_TOKEN or Settings).
     #[arg(long, default_value = "127.0.0.1")]
-    bind: String,
+    bind: std::net::IpAddr,
 
-    /// Maximum concurrent engines.
-    #[arg(long, default_value = "1")]
+    /// Engines running at the same time (1 to 4). Each keeps a model in memory.
+    #[arg(long, default_value_t = 1)]
     max_engines: usize,
 
-    /// Request timeout in seconds.
-    #[arg(long, default_value = "300")]
+    /// Longest time for one job in seconds.
+    #[arg(long, default_value_t = lw_engine::DEFAULT_TIMEOUT_SECS)]
     timeout: u64,
 
-    /// Log level.
+    /// error, warn, info, debug or trace.
     #[arg(long, default_value = "info")]
     log_level: String,
 
-    /// Path to stable-diffusion.cpp binary.
+    /// Path to sd-cli (stable-diffusion.cpp).
     #[arg(long)]
-    sd_cli: Option<std::path::PathBuf>,
+    sd_cli: Option<PathBuf>,
 
-    /// Path to llama.cpp-omni binary.
+    /// Path to llama-mtmd-cli (llama.cpp).
     #[arg(long)]
-    les_cli: Option<std::path::PathBuf>,
+    les_cli: Option<PathBuf>,
 
-    /// Path to whisper.cpp binary.
+    /// Path to whisper-cli (whisper.cpp).
     #[arg(long)]
-    whisper_cli: Option<std::path::PathBuf>,
+    whisper_cli: Option<PathBuf>,
 
-    /// Path to ffmpeg binary.
+    /// Path to ffmpeg.
     #[arg(long)]
-    ffmpeg: Option<std::path::PathBuf>,
+    ffmpeg: Option<PathBuf>,
 
-    /// Path to ffprobe binary.
+    /// Path to ffprobe.
     #[arg(long)]
-    ffprobe: Option<std::path::PathBuf>,
+    ffprobe: Option<PathBuf>,
 
-    /// Accepted for compatibility; lw-native is always headless (the desktop
-    /// app is lw-gui / lenswright).
-    #[arg(long)]
-    headless: bool,
-
-    /// Disable lazy model loading.
-    #[arg(long)]
-    no_lazy_load: bool,
-
-    /// Lazy load idle timeout (seconds).
-    #[arg(long)]
-    lazy_load_timeout: Option<u64>,
-
-    /// Install as a Windows service (auto-start, restart on failure). Needs an elevated shell.
-    #[arg(long)]
-    install_service: bool,
-
-    /// Remove the Windows service.
-    #[arg(long)]
-    uninstall_service: bool,
-
-    /// Start automatically when this user logs in.
+    /// Start automatically when this user signs in.
     #[arg(long)]
     enable_autostart: bool,
 
-    /// Stop starting automatically at login.
+    /// Stop starting automatically at sign-in.
     #[arg(long)]
     disable_autostart: bool,
+
+    /// Windows: run as a service from boot. Needs an administrator.
+    #[arg(long)]
+    install_service: bool,
+
+    /// Windows: remove the service.
+    #[arg(long)]
+    uninstall_service: bool,
+
+    /// Used by Windows to start the service.
+    #[arg(long, hide = true)]
+    service: bool,
+
+    // Accepted so that older start entries keep working; they do nothing.
+    #[arg(long, hide = true)]
+    headless: bool,
+    #[arg(long, hide = true)]
+    no_lazy_load: bool,
+    #[arg(long, hide = true)]
+    lazy_load_timeout: Option<u64>,
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
-
-    // Initialize logging early (a service has no console, so it logs to a file)
-    init_logging(&args.log_level, args.service);
-
-    info!("Starting Lenswright Native v{}", env!("CARGO_PKG_VERSION"));
-    info!("Args: {:?}", args);
-
-    // Service / autostart management exits after changing the system state.
     if args.install_service {
         return install_service();
     }
     if args.uninstall_service {
         return uninstall_service();
     }
-    if args.enable_autostart {
-        return set_autostart(true, &args);
-    }
-    if args.disable_autostart {
-        return set_autostart(false, &args);
-    }
-
-    // Load persistent settings
-    let settings = Settings::load().unwrap_or_default();
-
-    // Build config from args, with settings as fallback
-    let config = NativeConfig {
-        models_dir: args.models,
-        bind: args.bind,
-        data_dir: args.data_dir.unwrap_or_else(|| {
-            dirs_next::data_dir()
-                .unwrap_or_else(|| std::path::PathBuf::from("."))
-                .join("Lenswright")
-        }),
+    let data_dir = lw_server::paths::absolute(
+        &args
+            .data_dir
+            .clone()
+            .unwrap_or_else(lw_native::default_data_dir),
+    );
+    init_logging(&args.log_level, args.service.then_some(data_dir.as_path()));
+    let config = Config {
+        models_dir: lw_server::paths::models_dir(args.models.as_deref(), None, &data_dir),
+        data_dir,
         port: args.port,
-        run_as_service: args.service,
+        bind: args.bind,
         max_engines: args.max_engines,
         timeout_secs: args.timeout,
-        sd_cli: args
-            .sd_cli
-            .or(settings.advanced.engine_overrides.sd_cli.clone()),
-        les_cli: args
-            .les_cli
-            .or(settings.advanced.engine_overrides.les_cli.clone()),
-        whisper_cli: args
-            .whisper_cli
-            .or(settings.advanced.engine_overrides.whisper_cli.clone()),
-        ffmpeg: args
-            .ffmpeg
-            .or(settings.advanced.engine_overrides.ffmpeg.clone()),
-        ffprobe: args
-            .ffprobe
-            .or(settings.advanced.engine_overrides.ffprobe.clone()),
-        log_level: args.log_level,
-        lazy_load: lw_native::lazy_loader::LazyModelConfig {
-            enabled: settings.performance.lazy_load_enabled && !args.no_lazy_load,
-            idle_timeout_secs: args
-                .lazy_load_timeout
-                .unwrap_or(settings.performance.lazy_load_idle_timeout_secs),
-            check_interval_secs: settings.performance.lazy_load_check_interval_secs,
-            unload_on_pressure: settings.performance.lazy_load_unload_on_pressure,
-            pressure_threshold_mb: settings.performance.lazy_load_pressure_threshold_mb,
-            preload_on_startup: false,
-            model_timeouts: HashMap::new(),
-        },
+        sd_cli: args.sd_cli,
+        les_cli: args.les_cli,
+        whisper_cli: args.whisper_cli,
+        ffmpeg: args.ffmpeg,
+        ffprobe: args.ffprobe,
+        is_service: args.service,
     };
-
-    // lw-native is the headless server/service binary; the desktop UI lives
-    // in lw-gui (`lenswright`).
-    let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(run_headless(config))
+    if args.enable_autostart || args.disable_autostart {
+        return set_autostart(args.enable_autostart, &config);
+    }
+    #[cfg(windows)]
+    if args.service {
+        return lw_native::service::dispatch(config);
+    }
+    tokio::runtime::Runtime::new()?.block_on(lw_native::run(config, async {
+        let _ = tokio::signal::ctrl_c().await;
+    }))
 }
 
-/// Initialize logging.
-///
-/// Interactive runs log to the console. A Windows service has no console, so
-/// its output is appended to `<data>/Lenswright/logs/service.log` instead.
-fn init_logging(level: &str, service: bool) {
+/// Log to the console; a service has none and logs to a file, which starts
+/// over when it gets large.
+fn init_logging(level: &str, service_data: Option<&std::path::Path>) {
     use tracing_subscriber::{fmt, EnvFilter};
-
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| level.parse().unwrap());
-
-    if service {
-        let dir = dirs_next::data_dir()
-            .unwrap_or_else(|| std::path::PathBuf::from("."))
-            .join("Lenswright")
-            .join("logs");
-        std::fs::create_dir_all(&dir).ok();
-        if let Ok(file) = std::fs::OpenOptions::new()
+    let filter = EnvFilter::try_from_default_env()
+        .or_else(|_| EnvFilter::try_new(level))
+        .unwrap_or_else(|_| EnvFilter::new("info"));
+    let log = fmt().with_env_filter(filter).with_target(false);
+    let file = service_data.and_then(|data| {
+        let dir = data.join("logs");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join("service.log");
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > 5_000_000) {
+            let _ = std::fs::rename(&path, dir.join("service.old.log"));
+        }
+        std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(dir.join("service.log"))
-        {
-            fmt()
-                .with_env_filter(filter)
-                .with_target(false)
-                .with_ansi(false)
-                .with_writer(file)
-                .try_init()
-                .ok();
-            return;
-        }
-    }
-
-    fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_thread_ids(true)
-        .with_file(true)
-        .with_line_number(true)
-        .try_init()
-        .ok();
+            .open(path)
+            .ok()
+    });
+    let _ = match file {
+        Some(file) => log.with_ansi(false).with_writer(file).try_init(),
+        None => log.try_init(),
+    };
 }
 
-/// Install the Windows service: auto-start at boot, restart on failure.
+/// The per-user start entry: Windows Run key, macOS LaunchAgent, Linux XDG
+/// autostart.
+fn set_autostart(enable: bool, config: &Config) -> anyhow::Result<()> {
+    let result = if enable {
+        let owned = lw_native::start_arguments(config);
+        let args: Vec<&str> = owned.iter().map(String::as_str).collect();
+        lw_server::autostart::enable_with(&std::env::current_exe()?, &args)
+    } else {
+        lw_server::autostart::disable()
+    };
+    result.map_err(|e| anyhow::anyhow!(e))?;
+    println!("Start at sign-in is {}.", if enable { "on" } else { "off" });
+    Ok(())
+}
+
 #[cfg(windows)]
 fn install_service() -> anyhow::Result<()> {
-    let exe = std::env::current_exe()?;
-    let run = |args: &[&str]| -> anyhow::Result<std::process::Output> {
-        let out = std::process::Command::new("sc").args(args).output()?;
-        if !out.status.success() {
-            anyhow::bail!(
-                "sc {} failed: {}",
-                args.join(" "),
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-        }
-        Ok(out)
-    };
-    run(&[
-        "create",
-        "Lenswright",
-        &format!("binPath= \"{}\" --service", exe.display()),
-        "DisplayName= Lenswright Local AI Workbench",
-        "start= auto",
-        "obj= LocalSystem",
-    ])?;
-    let _ = run(&[
-        "description",
-        "Lenswright",
-        "Local AI inference server (OpenAI-compatible) running in the background.",
-    ]);
-    // Restart 30 s after a crash, reset the counter hourly.
-    let _ = run(&[
-        "failure",
-        "Lenswright",
-        "reset= 3600",
-        "actions= restart/30000/restart/30000/restart/30000",
-    ]);
-    // Start it now as well as at boot, so the installer flow leaves a
-    // running server behind instead of a service that only starts on the
-    // next reboot. Best effort: an already-running service is fine.
-    match run(&["start", "Lenswright"]) {
-        Ok(_) => println!("Service 'Lenswright' installed and started."),
-        Err(e) => {
-            println!("Service 'Lenswright' installed. Start it with:  sc start Lenswright ({e})")
-        }
-    }
-    Ok(())
+    lw_native::service::install()
 }
 
-/// Remove the Windows service.
 #[cfg(windows)]
 fn uninstall_service() -> anyhow::Result<()> {
-    let _ = std::process::Command::new("sc")
-        .args(["stop", "Lenswright"])
-        .output();
-    let out = std::process::Command::new("sc")
-        .args(["delete", "Lenswright"])
-        .output()?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "sc delete failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    println!("Service 'Lenswright' removed.");
-    Ok(())
+    lw_native::service::uninstall()
 }
 
-/// Add or remove the per-user login autostart entry (Windows Run key, macOS
-/// LaunchAgent, Linux XDG autostart). Runs `--headless` at login with the
-/// same absolute models/data paths this invocation uses.
-fn set_autostart(enable: bool, args: &Args) -> anyhow::Result<()> {
-    let exe = std::env::current_exe()?;
-    if enable {
-        let data_dir = args.data_dir.clone().unwrap_or_else(|| {
-            dirs_next::data_dir()
-                .unwrap_or_else(|| std::path::PathBuf::from("."))
-                .join("Lenswright")
-        });
-        let owned = lw_native::autostart_args(&args.models, &data_dir);
-        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        lw_server::autostart::enable_with(&exe, &refs).map_err(|e| anyhow::anyhow!(e))?;
-        let location = lw_server::autostart::info()["location"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        println!("Autostart enabled (runs --headless at login): {location}");
-    } else {
-        lw_server::autostart::disable().map_err(|e| anyhow::anyhow!(e))?;
-        println!("Autostart disabled.");
-    }
-    Ok(())
-}
-
-/// Non-Windows builds keep the same flags but explain what to use instead.
 #[cfg(not(windows))]
 fn install_service() -> anyhow::Result<()> {
     anyhow::bail!(
-        "Windows services only exist on Windows. On Linux use a systemd unit \
-         (see docs/DEPLOY.md); on macOS use a launchd agent."
+        "This is for Windows. On Linux use a systemd unit (docs/DEPLOY.md), on macOS --enable-autostart."
     )
 }
 
 #[cfg(not(windows))]
 fn uninstall_service() -> anyhow::Result<()> {
-    anyhow::bail!("Windows services only exist on Windows.")
+    anyhow::bail!("This is for Windows.")
 }

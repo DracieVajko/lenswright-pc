@@ -1,237 +1,339 @@
-//! Lenswright native desktop app (egui), mirroring the WebUI.
+//! State of the window and everything it asks the built-in server to do.
 //!
-//! One Rust process: the embedded `lw-server` runs on loopback in a background
-//! thread and this window is the UI. No WebView, no browser.
+//! One process: `lw-server` runs in background threads on this PC only and
+//! this window is its first client. The pages are in `screens/`.
 
-use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use egui::{Color32, TextureHandle};
-use serde_json::Value;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+use egui::TextureHandle;
+use serde_json::{json, Value};
 
-use crate::api::{Api, Msg};
+use crate::api::{Answer, Api, Problem};
+use crate::i18n::{self, tr, trf};
 use crate::native_settings::NativeSettings;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Icon};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Overview,
     Generate,
-    Transcribe,
+    Edit,
     Upscale,
     Caption,
-    Edit,
-    Tools,
+    Transcribe,
     Voice,
+    Chat,
     Outputs,
     Models,
-    Settings,
     Tasks,
+    Settings,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 12] = [
-        Tab::Overview,
-        Tab::Generate,
-        Tab::Transcribe,
-        Tab::Upscale,
-        Tab::Caption,
-        Tab::Edit,
-        Tab::Tools,
-        Tab::Voice,
-        Tab::Outputs,
-        Tab::Models,
-        Tab::Settings,
-        Tab::Tasks,
+    /// Side bar order; an empty group name continues the group above.
+    pub const ALL: [(&'static str, Tab); 12] = [
+        ("", Tab::Overview),
+        ("Pictures", Tab::Generate),
+        ("", Tab::Edit),
+        ("", Tab::Upscale),
+        ("", Tab::Caption),
+        ("Sound and text", Tab::Transcribe),
+        ("", Tab::Voice),
+        ("", Tab::Chat),
+        ("Library", Tab::Outputs),
+        ("", Tab::Models),
+        ("", Tab::Tasks),
+        ("", Tab::Settings),
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Tab::Overview => "Overview",
             Tab::Generate => "Generate",
-            Tab::Transcribe => "Transcribe",
+            Tab::Edit => "Edit",
             Tab::Upscale => "Upscale",
-            Tab::Caption => "Caption",
-            Tab::Edit => "Edit & Inpaint",
-            Tab::Tools => "Tools",
+            Tab::Caption => "Describe",
+            Tab::Transcribe => "Transcribe",
             Tab::Voice => "Voice",
+            Tab::Chat => "Chat",
             Tab::Outputs => "Outputs",
             Tab::Models => "Models",
-            Tab::Settings => "Settings",
             Tab::Tasks => "Tasks",
+            Tab::Settings => "Settings",
         }
     }
 
-    pub fn icon(self) -> &'static str {
+    pub fn note(self) -> &'static str {
         match self {
-            Tab::Overview => "🏠",
-            Tab::Generate => "🎨",
-            Tab::Transcribe => "🎤",
-            Tab::Upscale => "↗",
-            Tab::Caption => "📝",
-            Tab::Edit => "🖼",
-            Tab::Tools => "🔧",
-            Tab::Voice => "🎤",
-            Tab::Outputs => "📁",
-            Tab::Models => "📦",
-            Tab::Settings => "⚙",
-            Tab::Tasks => "⏱",
+            Tab::Overview => "What is ready and what you made last",
+            Tab::Generate => "Make a picture from a description",
+            Tab::Edit => "Change, fill in, extend or repair a picture",
+            Tab::Upscale => "Make a picture two to four times larger",
+            Tab::Caption => "Get a description or the text of a picture",
+            Tab::Transcribe => "Turn speech into text",
+            Tab::Voice => "Have a text read aloud and saved as sound",
+            Tab::Chat => "Talk to a model on this computer",
+            Tab::Outputs => "Everything you have made, newest first",
+            Tab::Models => "Download and remove models and engines",
+            Tab::Tasks => "Transcribe a folder by itself on a schedule",
+            Tab::Settings => "Look, start, network, keys and updates",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Tab::Overview => Icon::Overview,
+            Tab::Generate => Icon::Image,
+            Tab::Edit => Icon::Edit,
+            Tab::Upscale => Icon::Upscale,
+            Tab::Caption => Icon::Caption,
+            Tab::Transcribe => Icon::Transcribe,
+            Tab::Voice => Icon::Voice,
+            Tab::Chat => Icon::Chat,
+            Tab::Outputs => Icon::Outputs,
+            Tab::Models => Icon::Models,
+            Tab::Tasks => Icon::Tasks,
+            Tab::Settings => Icon::Settings,
         }
     }
 }
 
-pub struct ImageOut {
-    pub tex: TextureHandle,
-    pub info: String,
-    pub b64: String,
+/// Something the window waits for. The result of the last run stays visible
+/// while the next one works.
+pub struct Job<T> {
+    pub result: Option<T>,
+    pub problem: Option<Problem>,
+    running: Option<(Instant, tokio::task::AbortHandle)>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum EditMode {
-    Edit,
-    Inpaint,
+impl<T> Default for Job<T> {
+    fn default() -> Self {
+        Self {
+            result: None,
+            problem: None,
+            running: None,
+        }
+    }
+}
+
+impl<T> Job<T> {
+    pub fn busy(&self) -> bool {
+        self.running.is_some()
+    }
+
+    pub fn seconds(&self) -> u64 {
+        self.running
+            .as_ref()
+            .map_or(0, |(since, _)| since.elapsed().as_secs())
+    }
+
+    /// Stop waiting. The server ends the engine when the connection closes.
+    pub fn cancel(&mut self) {
+        if let Some((_, handle)) = self.running.take() {
+            handle.abort();
+        }
+    }
+}
+
+/// A finished picture.
+pub struct Picture {
+    pub texture: TextureHandle,
+    pub png: Vec<u8>,
+    pub info: String,
+}
+
+/// A model on its way to the disk.
+pub struct Download {
+    pub label: String,
+    /// Id the server gave it; empty until the download is registered.
+    pub id: String,
+    pub percent: u64,
+    pub problem: Option<Problem>,
+}
+
+/// The form for a new task.
+#[derive(Clone)]
+pub struct NewTask {
+    pub open: bool,
+    pub name: String,
+    pub folder: String,
+    pub save_to: String,
+    pub language: String,
+    pub clean_up: bool,
+    pub instruction: String,
+    pub delete_source: bool,
+    pub schedule: String,
+    pub hour: u32,
+    pub minute: u32,
+    pub every: u32,
+}
+
+impl Default for NewTask {
+    fn default() -> Self {
+        Self {
+            open: false,
+            name: String::new(),
+            folder: String::new(),
+            save_to: String::new(),
+            language: "auto".into(),
+            clean_up: false,
+            instruction: String::new(),
+            delete_source: false,
+            schedule: "daily".into(),
+            hour: 2,
+            minute: 0,
+            every: 60,
+        }
+    }
+}
+
+/// The key fields of the Settings page.
+#[derive(Clone, Default, PartialEq)]
+pub struct Keys {
+    pub api_token: String,
+    pub hf_token: String,
+    pub provider: String,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+}
+
+type Event = Box<dyn FnOnce(&mut App, &egui::Context) + Send>;
+
+/// Lets background work report to the window.
+#[derive(Clone)]
+pub struct Remote {
+    tx: Sender<Event>,
+    ctx: egui::Context,
+}
+
+impl Remote {
+    pub fn send(&self, event: impl FnOnce(&mut App, &egui::Context) + Send + 'static) {
+        let _ = self.tx.send(Box::new(event));
+        self.ctx.request_repaint();
+    }
 }
 
 pub struct App {
-    pub rt: tokio::runtime::Handle,
+    rt: tokio::runtime::Handle,
     pub api: Api,
-    pub tx: Sender<Msg>,
-    pub rx: Receiver<Msg>,
+    pub remote: Remote,
+    rx: Receiver<Event>,
     pub server: crate::server::ServerInfo,
-    /// Whether an API token is configured (environment or Settings).
-    pub token_set: bool,
-    pub tab: Tab,
-    pub dark: bool,
-    pub pal: Palette,
-    /// When the current tab was entered (drives the fade animation).
-    pub tab_started: Instant,
-    /// When to minimize the window (login autostart / start-minimized).
-    pub minimize_at: Option<Instant>,
-    /// System tray icon (None when the platform has no tray).
-    pub tray: Option<crate::tray::Tray>,
-    /// Desktop preferences edited on the Settings screen.
-    pub native: NativeSettings,
     pub data_dir: PathBuf,
-    /// Console lines (the WebUI "CONSOLE · EVERY ACTION" panel).
-    pub log_lines: Vec<String>,
+    /// What the user set, and what this run started with. When the server
+    /// part differs, a restart is offered.
+    pub native: NativeSettings,
+    pub started: NativeSettings,
+    pub look_dark: bool,
+    pub tab: Tab,
+    pub tab_since: Instant,
+    /// When to hide the window after a quiet start.
+    pub minimize_at: Option<Instant>,
+    pub tray: Option<crate::tray::Tray>,
+    pub toast: Option<(String, Instant)>,
+    pub log: VecDeque<String>,
+    pub ask: Option<Question>,
 
-    // overview
-    pub settings: Option<Value>,
-    pub server_ok: bool,
-
-    // lists
+    pub online: bool,
+    pub settings: Value,
     pub models: Vec<Value>,
     pub catalogue: Vec<Value>,
+    pub engines: Vec<Value>,
     pub outputs: Vec<Value>,
-    /// `/v1/models/resident` response: what is loaded right now (or none).
-    pub resident: Option<Value>,
-    /// `/v1/autostart` state: login autostart enabled and where it is stored.
-    pub autostart: Option<Value>,
-    /// `/v1/settings/secrets` masked view and the editable fields.
-    pub secrets: Option<Value>,
-    pub api_token_input: String,
-    pub hf_token_input: String,
-    pub llm_provider_input: String,
-    pub llm_base_input: String,
-    pub llm_model_input: String,
-    pub llm_key_input: String,
-    /// Image preview thumbnails keyed by output rel path (e.g. "image/x.png").
-    pub thumbs: HashMap<String, TextureHandle>,
-    /// Thumbnail fetches already in flight so a refresh never duplicates them.
-    pub thumb_pending: HashSet<String>,
+    pub resident: Vec<Value>,
+    pub autostart: Value,
     pub tasks: Vec<Value>,
+    pub voices: Vec<(String, String)>,
+    pub keys: Keys,
+    pub saved_keys: Keys,
+    pub token_set: bool,
+    pub thumbs: HashMap<String, TextureHandle>,
+    thumbs_asked: HashSet<String>,
 
-    // generate
-    pub gen_model: String,
-    pub gen_prompt: String,
-    pub gen_negative: String,
-    pub gen_size: String,
-    pub gen_steps: u32,
-    pub gen_cfg: f32,
-    pub gen_seed: i64,
-    pub gen_busy: bool,
-    pub gen_result: Option<ImageOut>,
-    pub gen_error: Option<String>,
+    pub image_model: String,
+    pub prompt: String,
+    pub negative: String,
+    pub size: String,
+    pub steps: u32,
+    pub guidance: f32,
+    pub seed: i64,
+    pub generate: Job<Picture>,
 
-    // chat (Tools tab)
-    pub chat_model: String,
-    pub chat_input: String,
-    pub chat_max_tokens: u32,
-    pub chat_temperature: f32,
-    pub chat_busy: bool,
-    pub chat_log: Vec<(bool, String)>,
-    pub chat_error: Option<String>,
-
-    // transcribe
-    pub tr_model: String,
-    pub tr_lang: String,
-    pub tr_file: Option<PathBuf>,
-    pub tr_busy: bool,
-    pub tr_result: String,
-    pub tr_error: Option<String>,
-
-    // upscale
-    pub up_file: Option<PathBuf>,
-    pub up_dims: Option<(u32, u32)>,
-    pub up_scale: u32,
-    pub up_model: String,
-    pub up_busy: bool,
-    pub up_result: Option<ImageOut>,
-    pub up_error: Option<String>,
-
-    // caption
-    pub cap_file: Option<PathBuf>,
-    pub cap_prompt: String,
-    pub cap_model: String,
-    pub cap_busy: bool,
-    pub cap_result: Option<String>,
-    pub cap_error: Option<String>,
-
-    // edit & inpaint
-    pub edit_mode: EditMode,
+    pub edit_mode: String,
     pub edit_file: Option<PathBuf>,
     pub edit_mask: Option<PathBuf>,
     pub edit_prompt: String,
     pub edit_strength: f32,
-    pub edit_size: String,
-    pub edit_busy: bool,
-    pub edit_result: Option<ImageOut>,
-    pub edit_error: Option<String>,
+    pub edit: Job<Picture>,
 
-    // models
-    pub cat_filter: String,
-    pub cat_tier: String,
-    pub cat_category: String,
-    pub add_repo: String,
-    pub add_kind: String,
-    pub progress: HashMap<String, Value>,
-    /// Catalogue download status by catalogue id (e.g. "queued", "downloading 45%").
-    pub cat_status: HashMap<String, String>,
-    /// Hugging Face search results (/v1/models/find).
-    pub hf_query: String,
-    pub hf_results: Vec<Value>,
-    pub hf_busy: bool,
+    pub up_file: Option<PathBuf>,
+    pub up_scale: String,
+    pub upscale: Job<Picture>,
 
-    // voice (TTS)
+    pub cap_mode: String,
+    pub cap_file: Option<PathBuf>,
+    pub cap_prompt: String,
+    pub vision_model: String,
+    pub caption: Job<String>,
+
+    pub tr_file: Option<PathBuf>,
+    pub tr_language: String,
+    pub audio_model: String,
+    pub transcribe: Job<String>,
+
     pub voice_text: String,
     pub voice_name: String,
     pub voice_speed: f32,
-    pub voice_list: Vec<String>,
-    pub voice_busy: bool,
-    pub voice_result: Option<String>,
-    pub voice_saved: Option<PathBuf>,
-    pub voice_error: Option<String>,
+    pub voice: Job<PathBuf>,
 
-    // toast
-    pub toast: Option<(String, Instant)>,
+    pub chat_model: String,
+    pub chat_input: String,
+    pub chat_file: Option<(String, String)>,
+    pub chat_tokens: u32,
+    pub chat_temperature: f32,
+    pub chat_log: Vec<(bool, String)>,
+    pub chat: Job<()>,
+    pub attach: Job<()>,
+
+    pub models_view: String,
+    pub category: String,
+    pub output_kind: String,
+    /// Chosen version of an engine, by engine id.
+    pub engine_choice: HashMap<String, String>,
+    pub add_address: String,
+    pub add_kind: String,
+    pub hub_query: String,
+    pub hub: Job<Vec<Value>>,
+    pub downloads: BTreeMap<String, Download>,
+    pub engine_jobs: BTreeMap<String, Job<()>>,
+
+    pub new_task: NewTask,
+    pub create_task: Job<()>,
+    pub running_task: Option<String>,
+
+    pub update: Job<Value>,
+    pub install: Job<Value>,
+    pub test_llm: Job<String>,
+    pub test_hf: Job<String>,
+}
+
+/// Something that needs a yes first.
+pub struct Question {
+    pub title: String,
+    pub text: String,
+    pub yes: &'static str,
+    pub action: Box<dyn FnOnce(&mut App)>,
 }
 
 impl App {
     pub fn new(
-        cc: &eframe::CreationContext<'_>,
+        ctx: &egui::Context,
         server: crate::server::ServerInfo,
         rt: tokio::runtime::Handle,
         start_minimized: bool,
@@ -239,1463 +341,1190 @@ impl App {
         data_dir: PathBuf,
         tray: Option<crate::tray::Tray>,
     ) -> Self {
-        // The app opens in the dark theme (the reference look); light stays a toggle.
-        let dark = cc
-            .storage
-            .and_then(|s| s.get_string("theme_v2"))
-            .map(|t| t == "dark")
-            .unwrap_or(true);
-        let pal = theme::palette(dark);
-        theme::apply(&cc.egui_ctx, &pal);
         let (tx, rx) = channel();
-        let api = Api::new(server.base.clone(), server.auth.clone());
-        let token_set = server.auth.effective_token().is_some();
         let mut app = Self {
             rt,
-            api,
-            tx,
-            rx,
-            server,
-            token_set,
-            tab: Tab::Overview,
-            dark,
-            pal,
-            tab_started: Instant::now(),
-            minimize_at: if start_minimized {
-                Some(Instant::now() + Duration::from_millis(250))
-            } else {
-                None
+            api: Api::new(server.base.clone(), server.auth.clone()),
+            remote: Remote {
+                tx,
+                ctx: ctx.clone(),
             },
-            tray,
-            native,
+            rx,
+            token_set: server.auth.effective_token().is_some(),
+            server,
             data_dir,
-            log_lines: Vec::new(),
-            settings: None,
-            server_ok: true,
+            started: native.clone(),
+            native,
+            look_dark: true,
+            tab: Tab::Overview,
+            tab_since: Instant::now(),
+            minimize_at: start_minimized.then(|| Instant::now() + Duration::from_millis(250)),
+            tray,
+            toast: None,
+            log: VecDeque::new(),
+            ask: None,
+            online: true,
+            settings: Value::Null,
             models: Vec::new(),
             catalogue: Vec::new(),
+            engines: Vec::new(),
             outputs: Vec::new(),
-            resident: None,
-            autostart: None,
-            secrets: None,
-            api_token_input: String::new(),
-            hf_token_input: String::new(),
-            llm_provider_input: String::new(),
-            llm_base_input: String::new(),
-            llm_model_input: String::new(),
-            llm_key_input: String::new(),
-            thumbs: HashMap::new(),
-            thumb_pending: HashSet::new(),
+            resident: Vec::new(),
+            autostart: Value::Null,
             tasks: Vec::new(),
-            gen_model: String::new(),
-            gen_prompt: String::new(),
-            gen_negative: String::new(),
-            gen_size: "512x512".into(),
-            gen_steps: 6,
-            gen_cfg: 7.0,
-            gen_seed: 42,
-            gen_busy: false,
-            gen_result: None,
-            gen_error: None,
-            chat_model: String::new(),
-            chat_input: String::new(),
-            chat_max_tokens: 512,
-            chat_temperature: 0.7,
-            chat_busy: false,
-            chat_log: Vec::new(),
-            chat_error: None,
-            tr_model: String::new(),
-            tr_lang: "auto".into(),
-            tr_file: None,
-            tr_busy: false,
-            tr_result: String::new(),
-            tr_error: None,
-            up_file: None,
-            up_dims: None,
-            up_scale: 2,
-            up_model: String::new(),
-            up_busy: false,
-            up_result: None,
-            up_error: None,
-            cap_file: None,
-            cap_prompt: "Describe the image in detail.".into(),
-            cap_model: String::new(),
-            cap_busy: false,
-            cap_result: None,
-            cap_error: None,
-            edit_mode: EditMode::Edit,
+            voices: Vec::new(),
+            keys: Keys::default(),
+            saved_keys: Keys::default(),
+            thumbs: HashMap::new(),
+            thumbs_asked: HashSet::new(),
+            image_model: String::new(),
+            prompt: String::new(),
+            negative: String::new(),
+            size: "512x512".into(),
+            steps: 20,
+            guidance: 7.0,
+            seed: 42,
+            generate: Job::default(),
+            edit_mode: "edits".into(),
             edit_file: None,
             edit_mask: None,
             edit_prompt: String::new(),
             edit_strength: 0.75,
-            edit_size: "512x512".into(),
-            edit_busy: false,
-            edit_result: None,
-            edit_error: None,
-            cat_filter: String::new(),
-            cat_tier: String::new(),
-            cat_category: String::new(),
-            add_repo: String::new(),
-            add_kind: "image".into(),
-            progress: HashMap::new(),
-            cat_status: HashMap::new(),
-            hf_query: String::new(),
-            hf_results: Vec::new(),
-            hf_busy: false,
+            edit: Job::default(),
+            up_file: None,
+            up_scale: "2".into(),
+            upscale: Job::default(),
+            cap_mode: "caption".into(),
+            cap_file: None,
+            cap_prompt: String::new(),
+            vision_model: String::new(),
+            caption: Job::default(),
+            tr_file: None,
+            tr_language: "auto".into(),
+            audio_model: String::new(),
+            transcribe: Job::default(),
             voice_text: String::new(),
-            voice_name: String::new(),
+            voice_name: "system".into(),
             voice_speed: 1.0,
-            voice_list: Vec::new(),
-            voice_busy: false,
-            voice_result: None,
-            voice_saved: None,
-            voice_error: None,
-            toast: None,
+            voice: Job::default(),
+            chat_model: String::new(),
+            chat_input: String::new(),
+            chat_file: None,
+            chat_tokens: 512,
+            chat_temperature: 0.7,
+            chat_log: Vec::new(),
+            chat: Job::default(),
+            attach: Job::default(),
+            models_view: "installed".into(),
+            category: String::new(),
+            output_kind: String::new(),
+            engine_choice: HashMap::new(),
+            add_address: String::new(),
+            add_kind: "image".into(),
+            hub_query: String::new(),
+            hub: Job::default(),
+            downloads: BTreeMap::new(),
+            engine_jobs: BTreeMap::new(),
+            new_task: NewTask::default(),
+            create_task: Job::default(),
+            running_task: None,
+            update: Job::default(),
+            install: Job::default(),
+            test_llm: Job::default(),
+            test_hf: Job::default(),
         };
-        app.log("INFO", "app", "WebUI loaded (native)");
+        theme::install(ctx);
+        app.apply_look(ctx);
         app.refresh();
+        let today = today();
+        if app.native.check_updates && app.native.last_update_check != today && !cfg!(test) {
+            app.native.last_update_check = today;
+            let _ = app.native.save(&app.data_dir);
+            app.check_for_update();
+        }
         app
     }
 
-    /// Append a console line like the WebUI's `log(level, tag, msg)`.
-    pub fn log(&mut self, level: &str, tag: &str, msg: &str) {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let h = (now / 3600) % 24;
-        let m = (now / 60) % 60;
-        let s = now % 60;
-        self.log_lines
-            .push(format!("[{h:02}:{m:02}:{s:02} {level}] [{tag}] {msg}"));
-        if self.log_lines.len() > 300 {
-            let drop = self.log_lines.len() - 300;
-            self.log_lines.drain(0..drop);
-        }
+    /// Bring colours, language and text size in line with the settings.
+    pub fn apply_look(&mut self, ctx: &egui::Context) {
+        let dark = match self.native.theme.as_str() {
+            "light" => false,
+            "dark" => true,
+            _ => ctx.system_theme().unwrap_or(egui::Theme::Dark) == egui::Theme::Dark,
+        };
+        i18n::select(&self.native.language);
+        theme::select(dark, &self.native.accent, self.native.reduce_motion);
+        theme::apply(ctx);
+        ctx.set_zoom_factor((self.native.text_size as f32 / 100.0).clamp(0.8, 2.0));
+        self.look_dark = dark;
     }
 
-    pub fn switch_tab(&mut self, tab: Tab) {
-        if self.tab != tab {
-            self.tab = tab;
-            self.tab_started = Instant::now();
-            self.log("BTN", "tab", tab.label());
-            if tab == Tab::Outputs {
-                self.refresh_outputs();
-            } else if tab == Tab::Overview {
-                self.refresh_resident();
-            } else if tab == Tab::Settings {
-                self.refresh_autostart();
-                self.refresh_secrets();
-            } else if tab == Tab::Tasks {
-                self.refresh_tasks();
-            } else if tab == Tab::Models {
-                self.refresh();
+    /// Follow the system while the app is open.
+    pub fn follow_system_theme(&mut self, ctx: &egui::Context) {
+        if self.native.theme != "system" {
+            return;
+        }
+        if let Some(system) = ctx.system_theme() {
+            if (system == egui::Theme::Dark) != self.look_dark {
+                self.apply_look(ctx);
             }
         }
     }
 
-    pub fn handle_dropped(&mut self, path: PathBuf) {
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-        let audio = ["wav", "mp3", "m4a", "flac", "ogg", "opus", "aac"];
-        let image = ["png", "jpg", "jpeg", "webp", "bmp"];
-        match self.tab {
-            Tab::Transcribe => self.tr_file = Some(path),
-            Tab::Upscale => self.pick_upscale_file(path),
-            Tab::Caption => self.cap_file = Some(path),
-            Tab::Edit => self.edit_file = Some(path),
-            _ => {
-                if audio.contains(&ext.as_str()) {
-                    self.tr_file = Some(path);
-                    self.switch_tab(Tab::Transcribe);
-                } else if image.contains(&ext.as_str()) {
-                    self.pick_upscale_file(path);
-                    self.switch_tab(Tab::Upscale);
+    pub fn save_native(&mut self) {
+        if let Err(error) = self.native.save(&self.data_dir) {
+            self.say(trf("The settings were not saved: {}", &[&error]));
+        }
+    }
+
+    /// Whether saved server settings differ from the running ones.
+    pub fn restart_needed(&self) -> bool {
+        let part = |s: &NativeSettings| (s.listen_lan, s.port, s.models_dir.clone(), s.job_minutes);
+        part(&self.native) != part(&self.started)
+            || (self.native.listen_lan && self.token_set && !self.server.open_to_lan)
+    }
+
+    /// Short message in the corner, also kept in the log.
+    pub fn say(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        self.note(&text);
+        self.toast = Some((text, Instant::now()));
+    }
+
+    pub fn note(&mut self, text: &str) {
+        let time = chrono::Local::now().format("%H:%M:%S");
+        self.log.push_back(format!("{time}  {text}"));
+        if self.log.len() > 300 {
+            self.log.pop_front();
+        }
+    }
+
+    pub fn open(&mut self, tab: Tab) {
+        if self.tab == tab {
+            return;
+        }
+        self.tab = tab;
+        self.tab_since = Instant::now();
+        match tab {
+            Tab::Outputs => self.refresh_outputs(),
+            Tab::Tasks => self.refresh_tasks(),
+            Tab::Voice if self.voices.is_empty() => self.load_voices(),
+            Tab::Overview | Tab::Models => self.refresh(),
+            Tab::Settings => self.refresh_settings(),
+            _ => {}
+        }
+    }
+
+    pub fn handle_events(&mut self, ctx: &egui::Context) {
+        while let Ok(event) = self.rx.try_recv() {
+            event(self, ctx);
+        }
+    }
+
+    // ------------------------------------------------- background work ---
+
+    fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) -> tokio::task::AbortHandle {
+        self.rt.spawn(work).abort_handle()
+    }
+
+    /// Run `work` for the job that `pick` selects.
+    fn start<T: Send + 'static>(
+        &mut self,
+        pick: fn(&mut App) -> &mut Job<T>,
+        work: impl Future<Output = Answer<T>> + Send + 'static,
+    ) {
+        let remote = self.remote.clone();
+        let handle = self.spawn(async move {
+            let answer = work.await;
+            remote.send(move |app, _| {
+                let failed = answer.as_ref().err().map(|p| p.text.clone());
+                let job = pick(app);
+                job.running = None;
+                match answer {
+                    Ok(value) => job.result = Some(value),
+                    Err(problem) => job.problem = Some(problem),
                 }
+                if let Some(text) = failed {
+                    app.note(tr(&text).to_string().as_str());
+                }
+                app.refresh_outputs();
+            });
+        });
+        let job = pick(self);
+        job.cancel();
+        job.problem = None;
+        job.running = Some((Instant::now(), handle));
+    }
+
+    /// Load `path` and hand the answer to `done`; problems only mark the
+    /// server as offline, the next refresh tries again.
+    fn load(&self, path: &'static str, done: fn(&mut App, Value)) {
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.spawn(async move {
+            match api.get(path).await {
+                Ok(value) => remote.send(move |app, _| {
+                    app.online = true;
+                    done(app, value);
+                }),
+                Err(problem) => remote.send(move |app, _| {
+                    app.online = problem.status != 0;
+                    app.note(&format!("{path}: {}", problem.text));
+                }),
             }
-        }
+        });
     }
 
-    pub fn toast(&mut self, msg: impl Into<String>) {
-        let m = msg.into();
-        self.log("WARN", "app", &m);
-        self.toast = Some((m, Instant::now()));
-    }
-
-    pub fn set_theme(&mut self, dark: bool, ctx: &egui::Context) {
-        self.dark = dark;
-        self.pal = theme::palette(dark);
-        theme::apply(ctx, &self.pal);
-    }
-
-    /// Fetch settings, models, catalogue, outputs and tasks in the background.
     pub fn refresh(&self) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        let rt = self.rt.clone();
-        rt.spawn(async move {
-            match api.get_json("/v1/settings").await {
-                Ok(v) => {
-                    let _ = tx.send(Msg::Overview(v));
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::Toast(format!("server unreachable: {e}")));
-                }
-            }
-            if let Ok(v) = api.get_json("/v1/models").await {
-                let rows = v["data"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Models(rows));
-            }
-            if let Ok(v) = api.get_json("/v1/catalogue/models").await {
-                let rows = v["data"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Catalogue(rows));
-            }
-            if let Ok(v) = api.get_json("/v1/outputs?limit=100").await {
-                let rows = v["outputs"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Outputs(rows));
-            }
-            if let Ok(v) = api.get_json("/v1/models/resident").await {
-                let _ = tx.send(Msg::Resident(v));
-            }
-            if let Ok(v) = api.get_json("/v1/autostart").await {
-                let _ = tx.send(Msg::Autostart(v));
-            }
-            if let Ok(v) = api.get_json("/v1/tasks").await {
-                let rows = v["tasks"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Tasks(rows));
-            }
+        self.load("/v1/settings", |app, value| app.settings = value);
+        self.load("/v1/models", |app, value| {
+            app.set_models(rows(&value, "data"))
         });
-    }
-
-    /// Fetch the masked secrets view (`/v1/settings/secrets`).
-    pub fn refresh_secrets(&self) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            if let Ok(v) = api.get_json("/v1/settings/secrets").await {
-                let _ = tx.send(Msg::Secrets(v));
-            }
+        self.load("/v1/catalogue/models", |app, value| {
+            app.catalogue = rows(&value, "ready");
         });
-    }
-
-    /// Save the keys edited on the Settings screen. Masked placeholders
-    /// (`****1234`) are ignored by the server, so untouched fields stay.
-    pub fn save_secrets(&mut self) {
-        let body = serde_json::json!({
-            "api_token": self.api_token_input,
-            "hf_token": self.hf_token_input,
-            "llm": {
-                "provider": self.llm_provider_input,
-                "base_url": self.llm_base_input,
-                "model": self.llm_model_input,
-                "api_key": self.llm_key_input,
-            }
+        self.load("/v1/runtime-catalog", |app, value| {
+            app.engines = rows(&value, "packages");
         });
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            match api.put_json("/v1/settings/secrets", &body).await {
-                Ok(v) => {
-                    let _ = tx.send(Msg::Secrets(v));
-                    let _ = tx.send(Msg::Toast("Keys saved".into()));
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::Toast(format!("Keys not saved: {e}")));
-                }
-            }
+        self.load("/v1/models/resident", |app, value| {
+            app.resident = rows(&value, "resident");
         });
-    }
-
-    /// Refresh the login autostart state (`/v1/autostart`).
-    pub fn refresh_autostart(&self) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            if let Ok(v) = api.get_json("/v1/autostart").await {
-                let _ = tx.send(Msg::Autostart(v));
-            }
-        });
-    }
-
-    /// Enable or disable starting Lenswright at login.
-    pub fn set_autostart(&mut self, enabled: bool) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.log(
-            "BTN",
-            "settings",
-            if enabled {
-                "autostart enable"
-            } else {
-                "autostart disable"
-            },
-        );
-        self.rt.spawn(async move {
-            match api
-                .post_json("/v1/autostart", &serde_json::json!({"enabled": enabled}))
-                .await
-            {
-                Ok(v) => {
-                    let _ = tx.send(Msg::Autostart(v));
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::Toast(format!("Autostart failed: {e}")));
-                }
-            }
-        });
-    }
-
-    /// Refresh what is loaded right now (`/v1/models/resident`).
-    pub fn refresh_resident(&self) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            if let Ok(v) = api.get_json("/v1/models/resident").await {
-                let _ = tx.send(Msg::Resident(v));
-            }
-        });
+        self.refresh_outputs();
     }
 
     pub fn refresh_outputs(&self) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            if let Ok(v) = api.get_json("/v1/outputs?limit=100").await {
-                let rows = v["outputs"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Outputs(rows));
-            }
-        });
-    }
-
-    pub fn refresh_models(&self) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            if let Ok(v) = api.get_json("/v1/models").await {
-                let rows = v["data"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Models(rows));
-            }
+        self.load("/v1/outputs?limit=200", |app, value| {
+            app.outputs = rows(&value, "outputs");
+            app.load_thumbs();
         });
     }
 
     pub fn refresh_tasks(&self) {
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            if let Ok(v) = api.get_json("/v1/tasks").await {
-                let rows = v["tasks"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Tasks(rows));
-            }
+        self.load("/v1/tasks", |app, value| {
+            app.tasks = rows(&value, "tasks");
+            app.tasks
+                .sort_by_key(|task| task["created"].as_u64().unwrap_or(0));
         });
     }
 
-    /// Installed models of the given kinds as (id, label).
-    pub fn models_of_kind(&self, kinds: &[&str]) -> Vec<(String, String)> {
+    fn refresh_settings(&self) {
+        self.load("/v1/autostart", |app, value| app.autostart = value);
+        self.load("/v1/settings/secrets", |app, value| app.set_keys(&value));
+    }
+
+    fn load_voices(&self) {
+        self.load("/v1/audio/voices", |app, value| {
+            app.voices = rows(&value, "voices")
+                .iter()
+                .map(|voice| {
+                    let part = |key: &str| voice[key].as_str().unwrap_or("").to_string();
+                    let label = match part("language").as_str() {
+                        "" => part("label"),
+                        language => format!("{} ({language})", part("label")),
+                    };
+                    (part("id"), label)
+                })
+                .collect();
+        });
+    }
+
+    fn set_models(&mut self, models: Vec<Value>) {
+        self.models = models;
+        for (field, kinds) in [
+            (0, IMAGE_KINDS),
+            (1, VISION_KINDS),
+            (2, AUDIO_KINDS),
+            (3, CHAT_KINDS),
+        ] {
+            let ids = self.models_of(kinds);
+            let field = match field {
+                0 => &mut self.image_model,
+                1 => &mut self.vision_model,
+                2 => &mut self.audio_model,
+                _ => &mut self.chat_model,
+            };
+            if !ids.iter().any(|(id, _)| id == field) {
+                *field = ids.first().map(|(id, _)| id.clone()).unwrap_or_default();
+            }
+        }
+    }
+
+    /// Installed models of these kinds as (id, text for the list).
+    pub fn models_of(&self, kinds: &[&str]) -> Vec<(String, String)> {
         self.models
             .iter()
-            .filter(|m| {
-                m["installed"].as_bool().unwrap_or(false)
-                    && kinds.iter().any(|k| m["kind"].as_str() == Some(*k))
-            })
+            .filter(|m| m["installed"] == true)
+            .filter(|m| kinds.contains(&m["kind"].as_str().unwrap_or("")))
             .map(|m| {
                 let id = m["id"].as_str().unwrap_or("").to_string();
-                let label = format!("{} · {} MB", id, m["size_mb"].as_u64().unwrap_or(0));
+                let size = fmt_size(m["size_bytes"].as_u64().unwrap_or(0));
+                let label = format!("{id}  ({size})");
                 (id, label)
             })
             .collect()
     }
 
-    pub fn handle_msg(&mut self, ctx: &egui::Context, msg: Msg) {
-        match msg {
-            Msg::Overview(v) => {
-                self.server_ok = true;
-                self.log("INFO", "http", "GET /v1/settings -> 200");
-                self.settings = Some(v);
-            }
-            Msg::Models(rows) => {
-                self.log(
-                    "INFO",
-                    "http",
-                    &format!("GET /v1/models -> {} model(s)", rows.len()),
-                );
-                self.models = rows;
-                let first = |kinds: &[&str]| {
-                    self.models
-                        .iter()
-                        .find(|m| {
-                            m["installed"].as_bool().unwrap_or(false)
-                                && kinds.iter().any(|k| m["kind"].as_str() == Some(*k))
-                        })
-                        .and_then(|m| m["id"].as_str().map(str::to_string))
-                        .unwrap_or_default()
-                };
-                let still_exists =
-                    |m: &str, models: &[Value]| models.iter().any(|x| x["id"].as_str() == Some(m));
-                if self.gen_model.is_empty() || !still_exists(&self.gen_model, &self.models) {
-                    self.gen_model = first(&["image"]);
-                }
-                if self.chat_model.is_empty() || !still_exists(&self.chat_model, &self.models) {
-                    self.chat_model = first(&["les", "vlm", "ocr", "chat"]);
-                }
-                if self.tr_model.is_empty() || !still_exists(&self.tr_model, &self.models) {
-                    self.tr_model = first(&["audio"]);
-                }
-                if self.up_model.is_empty() || !still_exists(&self.up_model, &self.models) {
-                    self.up_model = first(&["image"]);
-                }
-            }
-            Msg::Catalogue(rows) => {
-                self.log(
-                    "INFO",
-                    "http",
-                    &format!("GET /v1/catalogue/models -> {} model(s)", rows.len()),
-                );
-                self.catalogue = rows;
-            }
-            Msg::Outputs(rows) => {
-                self.outputs = rows;
-                // Drop stale thumbnails, then fetch previews for new images.
-                let live: HashSet<String> = self
-                    .outputs
-                    .iter()
-                    .filter_map(|o| o["path"].as_str().map(str::to_string))
-                    .collect();
-                self.thumbs.retain(|k, _| live.contains(k));
-                self.thumb_pending.retain(|k| live.contains(k));
-                let mut wanted: Vec<(String, String)> = Vec::new();
-                for o in &self.outputs {
-                    if o["kind"].as_str() != Some("image") {
-                        continue;
-                    }
-                    let (Some(path), Some(url)) = (o["path"].as_str(), o["url"].as_str()) else {
-                        continue;
-                    };
-                    if self.thumbs.contains_key(path) || self.thumb_pending.contains(path) {
-                        continue;
-                    }
-                    wanted.push((path.to_string(), url.to_string()));
-                    if wanted.len() >= 24 {
-                        break;
-                    }
-                }
-                for (path, url) in wanted {
-                    self.thumb_pending.insert(path.clone());
-                    let api = self.api.clone();
-                    let tx = self.tx.clone();
-                    self.rt.spawn(async move {
-                        if let Ok(bytes) = api.get_bytes(&url).await {
-                            let _ = tx.send(Msg::OutputThumb { path, bytes });
-                        }
-                    });
-                }
-            }
-            Msg::OutputThumb { path, bytes } => {
-                if let Some(tex) = decode_thumb_texture(ctx, &path, &bytes) {
-                    self.thumbs.insert(path, tex);
-                }
-            }
-            Msg::Resident(v) => self.resident = Some(v),
-            Msg::Autostart(v) => {
-                let state = if v["disabled_by_system"].as_bool().unwrap_or(false) {
-                    "switched off in Task Manager"
-                } else if v["enabled"].as_bool().unwrap_or(false) {
-                    "enabled"
-                } else {
-                    "disabled"
-                };
-                self.log("INFO", "http", &format!("autostart is {state}"));
-                self.autostart = Some(v);
-            }
-            Msg::Tasks(rows) => self.tasks = rows,
-            Msg::Image { tag, image, info } => {
-                match decode_texture(ctx, &format!("img-{tag}"), &image) {
-                    Some(tex) => {
-                        let out = ImageOut {
-                            tex,
-                            info: info.clone(),
-                            b64: image,
-                        };
-                        match tag {
-                            "generate" => {
-                                self.gen_busy = false;
-                                self.gen_result = Some(out);
-                            }
-                            "upscale" => {
-                                self.up_busy = false;
-                                self.up_result = Some(out);
-                            }
-                            "edit" => {
-                                self.edit_busy = false;
-                                self.edit_result = Some(out);
-                            }
-                            _ => {}
-                        }
-                        self.log("SUCCESS", "image", &format!("{tag} done · {info}"));
-                    }
-                    None => {
-                        let err = "server returned an image that could not be decoded".to_string();
-                        match tag {
-                            "generate" => {
-                                self.gen_busy = false;
-                                self.gen_error = Some(err.clone());
-                            }
-                            "upscale" => {
-                                self.up_busy = false;
-                                self.up_error = Some(err.clone());
-                            }
-                            "edit" => {
-                                self.edit_busy = false;
-                                self.edit_error = Some(err.clone());
-                            }
-                            _ => {}
-                        }
-                        self.log("ERROR", tag, &err);
-                    }
-                }
-                self.refresh_outputs();
-                self.refresh_resident();
-            }
-            Msg::ImageErr { tag, error } => {
-                self.log("ERROR", tag, &error);
-                match tag {
-                    "generate" => {
-                        self.gen_busy = false;
-                        self.gen_error = Some(error);
-                    }
-                    "upscale" => {
-                        self.up_busy = false;
-                        self.up_error = Some(error);
-                    }
-                    "edit" => {
-                        self.edit_busy = false;
-                        self.edit_error = Some(error);
-                    }
-                    _ => {}
-                }
-            }
-            Msg::Text { tag, text } => match tag {
-                "chat" => {
-                    self.chat_busy = false;
-                    self.log("SUCCESS", "chat", &format!("reply ({} chars)", text.len()));
-                    self.chat_log.push((false, text));
-                }
-                "transcribe" => {
-                    self.tr_busy = false;
-                    self.log("SUCCESS", "transcribe", &format!("{} chars", text.len()));
-                    self.tr_result = text;
-                }
-                "caption" => {
-                    self.cap_busy = false;
-                    self.log("SUCCESS", "caption", &format!("{} chars", text.len()));
-                    self.cap_result = Some(text);
-                }
-                "voice" => {
-                    self.voice_busy = false;
-                    self.log("SUCCESS", "voice", &text);
-                    self.voice_saved = Some(PathBuf::from(text.clone()));
-                    self.voice_result = Some(text);
-                }
-                _ => {}
-            },
-            Msg::TextErr { tag, error } => {
-                self.log("ERROR", tag, &error);
-                match tag {
-                    "chat" => {
-                        self.chat_busy = false;
-                        self.chat_log.push((false, format!("Error: {error}")));
-                    }
-                    "transcribe" => {
-                        self.tr_busy = false;
-                        self.tr_error = Some(error);
-                    }
-                    "caption" => {
-                        self.cap_busy = false;
-                        self.cap_error = Some(error);
-                    }
-                    "voice" => {
-                        self.voice_busy = false;
-                        self.voice_error = Some(error);
-                    }
-                    _ => {}
-                }
-            }
-            Msg::Progress { id, value } => {
-                let state = value["state"].as_str().unwrap_or("").to_string();
-                let pct = value["percent"].as_u64().unwrap_or(0);
-                // Update catalogue status rows that point at this download id.
-                for st in self.cat_status.values_mut() {
-                    if st.ends_with(&format!("|{id}")) || st == &id {
-                        *st = format!("{state} {pct}%|{id}");
-                    }
-                }
-                self.progress.insert(id.clone(), value.clone());
-                if state == "error" {
-                    let err = value["error"]
-                        .as_str()
-                        .unwrap_or("download failed")
-                        .to_string();
-                    self.log("ERROR", "models", &format!("{id} failed: {err}"));
-                }
-                if state == "done" || state == "error" || state == "cancelled" {
-                    self.log("INFO", "models", &format!("{id} {state}"));
-                    self.refresh_models();
-                }
-            }
-            Msg::CatStarted { cat_id, model_id } => {
-                self.log(
-                    "INFO",
-                    "models",
-                    &format!("{cat_id} -> downloading {model_id}"),
-                );
-                self.cat_status.insert(cat_id, format!("queued|{model_id}"));
-            }
-            Msg::CatFailed { cat_id, error } => {
-                self.log(
-                    "ERROR",
-                    "models",
-                    &format!("{cat_id} download failed: {error}"),
-                );
-                self.cat_status.insert(cat_id, format!("failed: {error}"));
-            }
-            Msg::HfResults(rows) => {
-                self.hf_busy = false;
-                self.log(
-                    "INFO",
-                    "http",
-                    &format!("GET /v1/models/find -> {} repo(s)", rows.len()),
-                );
-                self.hf_results = rows;
-            }
-            Msg::Voices(list) => {
-                self.voice_list = list;
-            }
-            Msg::Secrets(view) => {
-                self.token_set = self.server.auth.effective_token().is_some();
-                self.api_token_input = view["api_token"].as_str().unwrap_or("").to_string();
-                self.hf_token_input = view["hf_token"].as_str().unwrap_or("").to_string();
-                self.llm_provider_input =
-                    view["llm"]["provider"].as_str().unwrap_or("").to_string();
-                self.llm_base_input = view["llm"]["base_url"].as_str().unwrap_or("").to_string();
-                self.llm_model_input = view["llm"]["model"].as_str().unwrap_or("").to_string();
-                self.llm_key_input = view["llm"]["api_key"].as_str().unwrap_or("").to_string();
-                self.secrets = Some(view);
-            }
-            Msg::Toast(text) => self.toast(text),
+    fn set_keys(&mut self, view: &Value) {
+        let text = |value: &Value| value.as_str().unwrap_or("").to_string();
+        self.keys = Keys {
+            api_token: text(&view["api_token"]),
+            hf_token: text(&view["hf_token"]),
+            provider: text(&view["llm"]["provider"]),
+            base_url: text(&view["llm"]["base_url"]),
+            model: text(&view["llm"]["model"]),
+            api_key: text(&view["llm"]["api_key"]),
+        };
+        if self.keys.provider.is_empty() {
+            self.keys.provider = "none".into();
         }
+        self.saved_keys = self.keys.clone();
+        self.token_set = self.server.auth.effective_token().is_some();
     }
 
-    // ---------------- actions ----------------
+    fn load_thumbs(&mut self) {
+        let wanted: Vec<(String, String)> = self
+            .outputs
+            .iter()
+            .filter(|o| o["kind"] == "image")
+            .filter_map(|o| {
+                Some((
+                    o["path"].as_str()?.to_string(),
+                    o["url"].as_str()?.to_string(),
+                ))
+            })
+            .take(60)
+            .collect();
+        let live: HashSet<&String> = wanted.iter().map(|(path, _)| path).collect();
+        self.thumbs.retain(|path, _| live.contains(path));
+        let new: Vec<_> = wanted
+            .iter()
+            .filter(|(path, _)| !self.thumbs_asked.contains(path))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        self.thumbs_asked
+            .extend(new.iter().map(|(path, _)| path.clone()));
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.spawn(async move {
+            // One after the other: a gallery of large pictures must not fill
+            // the memory.
+            for (path, url) in new {
+                let Ok(bytes) = api.get_bytes(&url).await else {
+                    continue;
+                };
+                let Some(texture) = texture(&remote.ctx, &bytes, Some(160)) else {
+                    continue;
+                };
+                remote.send(move |app, _| {
+                    app.thumbs.insert(path, texture);
+                });
+            }
+        });
+    }
+
+    // --------------------------------------------------------- pictures ---
+
+    fn picture(
+        &mut self,
+        pick: fn(&mut App) -> &mut Job<Picture>,
+        path: &'static str,
+        file: Option<(PathBuf, Option<PathBuf>)>,
+        mut body: Value,
+    ) {
+        let (api, ctx) = (self.api.clone(), self.remote.ctx.clone());
+        self.start(pick, async move {
+            if let Some((file, mask)) = file {
+                body["image"] = json!(read_base64(&file).await?);
+                if let Some(mask) = mask {
+                    body["mask"] = json!(read_base64(&mask).await?);
+                }
+            }
+            let answer = api.post(path, &body).await?;
+            let encoded = answer["data"][0]["b64_json"].as_str().unwrap_or("");
+            let png = BASE64.decode(encoded).unwrap_or_default();
+            let texture = texture(&ctx, &png, None)
+                .ok_or_else(|| Problem::new("The engine returned no picture."))?;
+            let mut info = vec![format!("{} × {}", texture.size()[0], texture.size()[1])];
+            let seconds = answer["elapsed"].as_f64().unwrap_or(0.0);
+            if seconds > 0.0 {
+                info.push(fmt_elapsed(seconds));
+            }
+            match answer["engine"].as_str() {
+                Some("real-esrgan") => info.push("Real-ESRGAN".into()),
+                Some("ffmpeg-lanczos") => info.push(tr("without AI").into()),
+                _ => {}
+            }
+            if let Some(seed) = answer["seed"].as_i64() {
+                info.push(format!("{} {seed}", tr("Seed")));
+            }
+            Ok(Picture {
+                texture,
+                png,
+                info: info.join("  ·  "),
+            })
+        });
+    }
 
     pub fn run_generate(&mut self) {
-        if self.gen_busy {
+        if self.prompt.trim().is_empty() {
+            self.generate.problem = Some(Problem::new("Describe the picture first."));
             return;
         }
-        if self.gen_prompt.trim().is_empty() {
-            self.toast("Enter a prompt");
-            return;
-        }
-        self.gen_busy = true;
-        self.gen_error = None;
-        self.log(
-            "INFO",
-            "generate",
-            &format!(
-                "POST /v1/images/generations model={} size={} steps={}",
-                self.gen_model, self.gen_size, self.gen_steps
-            ),
+        let body = json!({
+            "model": self.image_model,
+            "prompt": self.prompt.trim(),
+            "negative_prompt": self.negative.trim(),
+            "size": self.size,
+            "steps": self.steps,
+            "cfg_scale": self.guidance,
+            "seed": self.seed,
+        });
+        self.picture(
+            |app| &mut app.generate,
+            "/v1/images/generations",
+            None,
+            body,
         );
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        let body = serde_json::json!({
-            "model": self.gen_model,
-            "prompt": self.gen_prompt,
-            "negative_prompt": self.gen_negative,
-            "size": self.gen_size,
-            "steps": self.gen_steps,
-            "cfg_scale": self.gen_cfg,
-            "seed": self.gen_seed,
-        });
-        self.rt.spawn(async move {
-            match api.post_json("/v1/images/generations", &body).await {
-                Ok(v) => {
-                    let b64 = v["data"][0]["b64_json"].as_str().unwrap_or("").to_string();
-                    if b64.is_empty() {
-                        let _ = tx.send(Msg::ImageErr {
-                            tag: "generate",
-                            error: "server returned no image".into(),
-                        });
-                    } else {
-                        let info = format!(
-                            "{} · {} · seed {} · {} steps · {:.1}s",
-                            v["model"].as_str().unwrap_or(""),
-                            v["size"].as_str().unwrap_or(""),
-                            v["seed"].as_i64().unwrap_or(0),
-                            v["steps"].as_u64().unwrap_or(0),
-                            v["elapsed"].as_f64().unwrap_or(0.0)
-                        );
-                        let _ = tx.send(Msg::Image {
-                            tag: "generate",
-                            image: b64,
-                            info,
-                        });
-                    }
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::ImageErr {
-                        tag: "generate",
-                        error: e,
-                    });
-                }
-            }
-        });
     }
 
-    pub fn run_chat(&mut self) {
-        if self.chat_busy || self.chat_input.trim().is_empty() {
+    pub fn run_edit(&mut self) {
+        let Some(file) = self.edit_file.clone() else {
+            self.edit.problem = Some(Problem::new("Choose a picture first."));
+            return;
+        };
+        let (path, needs_text) = match self.edit_mode.as_str() {
+            "inpaint" => ("/v1/images/inpaint", true),
+            "outpaint" => ("/v1/images/outpaint", true),
+            "restore" => ("/v1/images/restore", false),
+            "colorize" => ("/v1/images/colorize", false),
+            _ => ("/v1/images/edits", true),
+        };
+        let mask = self
+            .edit_mask
+            .clone()
+            .filter(|_| self.edit_mode == "inpaint");
+        if self.edit_mode == "inpaint" && mask.is_none() {
+            self.edit.problem = Some(Problem::new(
+                "Choose a mask: a picture of the same size where white marks what to change.",
+            ));
             return;
         }
-        let text = self.chat_input.trim().to_string();
-        self.chat_log.push((true, text));
-        self.chat_input.clear();
-        self.chat_busy = true;
-        self.chat_error = None;
-        self.log(
-            "INFO",
-            "chat",
-            &format!("POST /v1/chat/completions model={}", self.chat_model),
-        );
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        let mut messages: Vec<Value> = Vec::new();
-        for (is_user, text) in &self.chat_log {
-            messages.push(serde_json::json!({
-                "role": if *is_user { "user" } else { "assistant" },
-                "content": text,
-            }));
+        if needs_text && self.edit_prompt.trim().is_empty() {
+            self.edit.problem = Some(Problem::new("Write what should be in the picture."));
+            return;
         }
-        let body = serde_json::json!({
-            "model": self.chat_model,
-            "messages": messages,
-            "max_tokens": self.chat_max_tokens,
-            "temperature": self.chat_temperature,
-            "stream": false,
+        let body = json!({
+            "prompt": self.edit_prompt.trim(),
+            "strength": self.edit_strength,
+            "size": self.size,
+            "steps": self.steps,
+            "seed": self.seed,
+            "model": self.image_model,
         });
-        self.rt.spawn(async move {
-            match api.post_json("/v1/chat/completions", &body).await {
-                Ok(v) => {
-                    let text = v["choices"][0]["message"]["content"]
-                        .as_str()
-                        .unwrap_or("(empty reply)")
-                        .to_string();
-                    let _ = tx.send(Msg::Text { tag: "chat", text });
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::TextErr {
-                        tag: "chat",
-                        error: e,
-                    });
-                }
-            }
+        self.picture(|app| &mut app.edit, path, Some((file, mask)), body);
+    }
+
+    pub fn run_upscale(&mut self) {
+        let Some(file) = self.up_file.clone() else {
+            self.upscale.problem = Some(Problem::new("Choose a picture first."));
+            return;
+        };
+        let body = json!({"scale": self.up_scale.parse::<u32>().unwrap_or(2)});
+        self.picture(
+            |app| &mut app.upscale,
+            "/v1/images/upscale",
+            Some((file, None)),
+            body,
+        );
+    }
+
+    // ----------------------------------------------------- text and sound ---
+
+    pub fn run_caption(&mut self) {
+        let Some(file) = self.cap_file.clone() else {
+            self.caption.problem = Some(Problem::new("Choose a picture first."));
+            return;
+        };
+        let path = if self.cap_mode == "ocr" {
+            "/v1/images/ocr"
+        } else {
+            "/v1/images/caption"
+        };
+        let api = self.api.clone();
+        let mut body = json!({"prompt": self.cap_prompt.trim(), "model": self.vision_model});
+        self.start(|app| &mut app.caption, async move {
+            body["image"] = json!(read_base64(&file).await?);
+            text_of(&api.post(path, &body).await?["text"])
         });
     }
 
     pub fn run_transcribe(&mut self) {
-        if self.tr_busy {
-            return;
-        }
         let Some(file) = self.tr_file.clone() else {
-            self.toast("Pick an audio file first");
+            self.transcribe.problem = Some(Problem::new("Choose a recording first."));
             return;
         };
-        self.tr_busy = true;
-        self.tr_error = None;
-        self.tr_result.clear();
-        self.log(
-            "INFO",
-            "transcribe",
-            &format!(
-                "POST /v1/audio/transcriptions model={} lang={} file={}",
-                self.tr_model,
-                self.tr_lang,
-                file.file_name().and_then(|n| n.to_str()).unwrap_or("")
-            ),
-        );
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        let model = self.tr_model.clone();
-        let lang = self.tr_lang.clone();
-        self.rt.spawn(async move {
-            match api.transcribe(&file, &model, &lang).await {
-                Ok(v) => {
-                    let text = v["text"].as_str().unwrap_or("").to_string();
-                    let _ = tx.send(Msg::Text {
-                        tag: "transcribe",
-                        text,
-                    });
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::TextErr {
-                        tag: "transcribe",
-                        error: e,
-                    });
-                }
-            }
+        let (model, language) = (self.audio_model.clone(), self.tr_language.clone());
+        self.start(|app| &mut app.transcribe, async move {
+            text_of(&api.transcribe(&file, &model, &language).await?["text"])
         });
     }
 
-    pub fn pick_upscale_file(&mut self, path: PathBuf) {
-        self.up_dims = image::image_dimensions(&path).ok();
-        self.up_file = Some(path);
-        self.up_error = None;
-    }
-
-    pub fn run_upscale(&mut self) {
-        if self.up_busy {
-            return;
-        }
-        let Some(path) = self.up_file.clone() else {
-            self.toast("Pick an image first");
-            return;
-        };
-        let Ok(bytes) = std::fs::read(&path) else {
-            self.toast("Cannot read the image file");
-            return;
-        };
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        let (w, h) = self.up_dims.unwrap_or((512, 512));
-        let out_w = (w * self.up_scale).clamp(256, 1024);
-        let out_h = (h * self.up_scale).clamp(256, 1024);
-        self.up_busy = true;
-        self.up_error = None;
-        self.log(
-            "INFO",
-            "upscale",
-            &format!("POST /v1/images/upscale {}x{} → {}x{}", w, h, out_w, out_h),
-        );
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        let body = serde_json::json!({
-            "image": b64,
-            "size": format!("{out_w}x{out_h}"),
-            "strength": 0.5,
-            "model": self.up_model,
-            "request_id": format!("gui-up-{}", unix_now()),
-        });
-        self.rt.spawn(async move {
-            match api.post_json("/v1/images/upscale", &body).await {
-                Ok(v) => {
-                    let img = v["image"].as_str().unwrap_or("").to_string();
-                    if img.is_empty() {
-                        let _ = tx.send(Msg::ImageErr {
-                            tag: "upscale",
-                            error: "server returned no image".into(),
-                        });
-                    } else {
-                        let info = format!(
-                            "{} · {:.1}s",
-                            v["engine"].as_str().unwrap_or("sd.cpp"),
-                            v["elapsed"].as_f64().unwrap_or(0.0)
-                        );
-                        let _ = tx.send(Msg::Image {
-                            tag: "upscale",
-                            image: img,
-                            info,
-                        });
-                    }
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::ImageErr {
-                        tag: "upscale",
-                        error: e,
-                    });
-                }
-            }
-        });
-    }
-
-    /// Load TTS voice ids once (GET /v1/audio/voices).
-    pub fn load_voices(&mut self) {
-        if !self.voice_list.is_empty() {
-            return;
-        }
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            if let Ok(v) = api.get_json("/v1/audio/voices").await {
-                let mut list = Vec::new();
-                if let Some(rows) = v["voices"].as_array().or(v["data"].as_array()) {
-                    for r in rows {
-                        if let Some(s) = r.as_str() {
-                            list.push(s.to_string());
-                        } else if let Some(id) = r["id"].as_str().or(r["name"].as_str()) {
-                            list.push(id.to_string());
-                        }
-                    }
-                }
-                let _ = tx.send(Msg::Voices(list));
-            }
-        });
-    }
-
-    /// Speak the text with the local TTS and save the audio under outputs/audio.
     pub fn run_voice(&mut self) {
-        if self.voice_busy {
-            return;
-        }
         let text = self.voice_text.trim().to_string();
         if text.is_empty() {
-            self.toast("Enter text to speak");
+            self.voice.problem = Some(Problem::new("Write the text to read."));
             return;
         }
-        self.voice_busy = true;
-        self.voice_error = None;
-        self.log("INFO", "voice", "POST /v1/audio/speech");
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        let voice = self.voice_name.clone();
-        let speed = self.voice_speed;
-        let body = serde_json::json!({
-            "input": text,
-            "voice": voice,
-            "speed": speed,
-        });
-        let outputs = self.data_dir.join("outputs").join("audio");
-        let stamp = unix_now();
-        self.rt.spawn(async move {
-            match api.post_bytes("/v1/audio/speech", &body).await {
-                Ok(bytes) => {
-                    let _ = std::fs::create_dir_all(&outputs);
-                    let path = outputs.join(format!("voice-{stamp}.wav"));
-                    match std::fs::write(&path, &bytes) {
-                        Ok(()) => {
-                            let _ = tx.send(Msg::Text {
-                                tag: "voice",
-                                text: format!("{} · {} KB", path.display(), bytes.len() / 1024),
-                            });
-                        }
-                        Err(e) => {
-                            let _ = tx.send(Msg::TextErr {
-                                tag: "voice",
-                                error: format!("cannot save audio: {e}"),
-                            });
-                        }
-                    }
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::TextErr {
-                        tag: "voice",
-                        error: e,
-                    });
-                }
-            }
+        let body = json!({"input": text, "voice": self.voice_name, "speed": self.voice_speed});
+        let folder = self.data_dir.join("outputs").join("audio");
+        self.start(|app| &mut app.voice, async move {
+            let bytes = api.post_for_bytes("/v1/audio/speech", &body).await?;
+            let name = chrono::Local::now().format("voice-%Y%m%d-%H%M%S.wav");
+            let file = folder.join(name.to_string());
+            std::fs::create_dir_all(&folder)
+                .and_then(|()| std::fs::write(&file, bytes))
+                .map_err(|e| Problem::new(format!("{}: {e}", file.display())))?;
+            Ok(file)
         });
     }
 
-    pub fn run_caption(&mut self) {
-        if self.cap_busy {
-            return;
-        }
-        let Some(path) = self.cap_file.clone() else {
-            self.toast("Pick an image first");
-            return;
-        };
-        let Ok(bytes) = std::fs::read(&path) else {
-            self.toast("Cannot read the image file");
-            return;
-        };
-        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        self.cap_busy = true;
-        self.cap_error = None;
-        self.log("INFO", "caption", "POST /v1/images/caption");
+    pub fn attach_document(&mut self, file: PathBuf) {
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        let body = serde_json::json!({
-            "image": b64,
-            "prompt": self.cap_prompt,
-            "model": self.cap_model,
-        });
-        self.rt.spawn(async move {
-            match api.post_json("/v1/images/caption", &body).await {
-                Ok(v) => {
-                    let text = v["text"].as_str().unwrap_or("").to_string();
-                    let _ = tx.send(Msg::Text {
-                        tag: "caption",
-                        text,
-                    });
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::TextErr {
-                        tag: "caption",
-                        error: e,
-                    });
-                }
-            }
+        let remote = self.remote.clone();
+        self.start(|app| &mut app.attach, async move {
+            let answer = api.extract(&file).await?;
+            let text = text_of(&answer["text"])?;
+            let name = file_name(&file);
+            remote.send(move |app, _| app.chat_file = Some((name, text)));
+            Ok(())
         });
     }
 
-    pub fn run_edit(&mut self) {
-        if self.edit_busy {
+    pub fn run_chat(&mut self) {
+        let mut text = self.chat_input.trim().to_string();
+        if self.chat.busy() || text.is_empty() {
             return;
         }
-        let Some(path) = self.edit_file.clone() else {
-            self.toast("Pick an image first");
-            return;
-        };
-        let Ok(bytes) = std::fs::read(&path) else {
-            self.toast("Cannot read the image file");
-            return;
-        };
-        let image_b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        let mask_b64 = self
-            .edit_mask
-            .as_ref()
-            .and_then(|p| std::fs::read(p).ok())
-            .map(|b| base64::engine::general_purpose::STANDARD.encode(b))
-            .unwrap_or_default();
-        let inpaint = self.edit_mode == EditMode::Inpaint;
-        if inpaint && mask_b64.is_empty() {
-            self.toast("Inpaint needs a mask image");
-            return;
+        if let Some((name, content)) = self.chat_file.take() {
+            text = format!("{text}\n\n[{name}]\n{content}");
         }
-        self.edit_busy = true;
-        self.edit_error = None;
-        self.log(
-            "INFO",
-            "edit",
-            if inpaint {
-                "POST /v1/images/inpaint"
-            } else {
-                "POST /v1/images/edits"
+        self.chat_input.clear();
+        self.chat_log.push((true, text));
+        self.ask_chat();
+    }
+
+    /// Send the conversation; also used to try again after a problem.
+    pub fn ask_chat(&mut self) {
+        let messages: Vec<Value> = self
+            .chat_log
+            .iter()
+            .map(|(user, text)| {
+                json!({"role": if *user { "user" } else { "assistant" }, "content": text})
+            })
+            .collect();
+        let body = json!({
+            "model": self.chat_model,
+            "messages": messages,
+            "max_tokens": self.chat_tokens,
+            "temperature": self.chat_temperature,
+            "stream": false,
+        });
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.start(|app| &mut app.chat, async move {
+            let answer = api.post("/v1/chat/completions", &body).await?;
+            let text = text_of(&answer["choices"][0]["message"]["content"])?;
+            remote.send(move |app, _| app.chat_log.push((false, text)));
+            Ok(())
+        });
+    }
+
+    // ---------------------------------------------- models and engines ---
+
+    /// Download a model; `key` identifies its row on the page.
+    pub fn download(&mut self, key: String, label: String, body: Value) {
+        self.downloads.insert(
+            key.clone(),
+            Download {
+                label,
+                id: String::new(),
+                percent: 0,
+                problem: None,
             },
         );
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        let body = serde_json::json!({
-            "image": image_b64,
-            "mask": mask_b64,
-            "prompt": self.edit_prompt,
-            "strength": self.edit_strength,
-            "size": self.edit_size,
-            "steps": 20,
-            "model": self.gen_model,
-            "request_id": format!("gui-edit-{}", unix_now()),
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.spawn(async move {
+            let result = follow_download(&api, &remote, &key, &body).await;
+            remote.send(move |app, _| {
+                let Some(download) = app.downloads.get_mut(&key) else {
+                    return;
+                };
+                match result {
+                    Ok(true) => {
+                        let text = trf("{} is installed", &[&download.label]);
+                        app.downloads.remove(&key);
+                        app.say(text);
+                    }
+                    Ok(false) => {
+                        app.downloads.remove(&key);
+                    }
+                    Err(problem) => download.problem = Some(problem),
+                }
+                app.refresh();
+            });
         });
-        let path = if inpaint {
-            "/v1/images/inpaint"
+    }
+
+    /// Download a model of the catalogue.
+    pub fn download_ready(&mut self, id: &str, name: &str) {
+        self.download(id.into(), name.into(), json!({"ready_id": id}));
+    }
+
+    /// Download from an address or a Hugging Face `owner/name`.
+    pub fn download_own(&mut self, address: String) {
+        let address = address.trim().trim_end_matches('/').to_string();
+        let name = address.rsplit('/').next().unwrap_or("").to_string();
+        let body = if address.starts_with("https://") {
+            json!({"name": name, "kind": self.add_kind, "url": address})
         } else {
-            "/v1/images/edits"
+            json!({"repo_id": address, "kind": self.add_kind})
         };
-        self.rt.spawn(async move {
-            match api.post_json(path, &body).await {
-                Ok(v) => {
-                    let img = v["image"].as_str().unwrap_or("").to_string();
-                    if img.is_empty() {
-                        let _ = tx.send(Msg::ImageErr {
-                            tag: "edit",
-                            error: "server returned no image".into(),
-                        });
-                    } else {
-                        let info = format!(
-                            "{} · {:.1}s",
-                            v["operation"].as_str().unwrap_or("edit"),
-                            v["elapsed"].as_f64().unwrap_or(0.0)
-                        );
-                        let _ = tx.send(Msg::Image {
-                            tag: "edit",
-                            image: img,
-                            info,
-                        });
-                    }
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::ImageErr {
-                        tag: "edit",
-                        error: e,
-                    });
-                }
-            }
+        self.download(address, name, body);
+    }
+
+    pub fn cancel_download(&mut self, key: &str) {
+        let Some(download) = self.downloads.get(key) else {
+            return;
+        };
+        if download.problem.is_some() || download.id.is_empty() {
+            self.downloads.remove(key);
+            return;
+        }
+        let (api, body) = (self.api.clone(), json!({"id": download.id}));
+        self.spawn(async move {
+            let _ = api.post("/v1/models/cancel", &body).await;
         });
     }
 
-    pub fn add_model(&mut self) {
-        let input = self.add_repo.trim().to_string();
-        if input.is_empty() {
-            self.toast("Enter a Hugging Face repo id or a direct URL");
-            return;
-        }
-        let kind = self.add_kind.clone();
-        let body = if input.starts_with("http://") || input.starts_with("https://") {
-            let name = input
-                .trim_end_matches('/')
-                .rsplit('/')
-                .next()
-                .unwrap_or("model")
-                .to_string();
-            serde_json::json!({"name": name, "kind": kind, "url": input})
-        } else {
-            serde_json::json!({"repo_id": input, "kind": kind})
-        };
-        let api = self.api.clone();
-        let tx = self.tx.clone();
-        let rt = self.rt.clone();
-        self.add_repo.clear();
-        self.log(
-            "INFO",
-            "models",
-            &format!(
-                "POST /v1/models/add {}",
-                serde_json::to_string(&body).unwrap_or_default()
-            ),
+    /// Post something small, tell the outcome and load the lists again.
+    fn quick(
+        &self,
+        work: impl Future<Output = Answer<Value>> + Send + 'static,
+        done: String,
+        after: fn(&App),
+    ) {
+        let remote = self.remote.clone();
+        self.spawn(async move {
+            let answer = work.await;
+            remote.send(move |app, _| {
+                match answer {
+                    Ok(_) if done.is_empty() => {}
+                    Ok(_) => app.say(done),
+                    Err(problem) => app.say(tr(&problem.text).to_string()),
+                }
+                after(app);
+            });
+        });
+    }
+
+    pub fn remove_model(&self, id: String) {
+        let (api, done) = (self.api.clone(), trf("{} was removed", &[&id]));
+        self.quick(
+            async move { api.post("/v1/models/uninstall", &json!({"id": id})).await },
+            done,
+            App::refresh,
         );
-        rt.spawn(async move {
-            match api.post_json("/v1/models/add", &body).await {
-                Ok(v) => {
-                    let id = v["id"].as_str().unwrap_or("").to_string();
-                    let state = v["state"].as_str().unwrap_or("");
-                    let _ = tx.send(Msg::Toast(format!("Added {id}; starting download")));
-                    // The repo flow starts the download inside /add; only the
-                    // URL flow needs a separate /install call.
-                    if state != "queued" && state != "downloading" {
-                        let _ = api
-                            .post_json("/v1/models/install", &serde_json::json!({"id": id}))
-                            .await;
+    }
+
+    pub fn install_engine(&mut self, id: &str, variant: String) {
+        let (api, remote, id) = (self.api.clone(), self.remote.clone(), id.to_string());
+        let name = id.clone();
+        let handle = self.spawn(async move {
+            let path = format!("/v1/runtime-catalog/{id}/install");
+            let body = json!({"variant_id": variant, "confirm": true});
+            let answer = api.post(&path, &body).await;
+            remote.send(move |app, _| {
+                let job = app.engine_jobs.entry(id.clone()).or_default();
+                job.running = None;
+                match answer {
+                    Ok(_) => {
+                        job.result = Some(());
+                        app.say(trf("{} is installed", &[engine_name(&id)]));
                     }
-                    poll_progress(api, tx, id).await;
+                    Err(problem) => job.problem = Some(problem),
                 }
-                Err(e) => {
-                    let _ = tx.send(Msg::Toast(e));
-                }
-            }
+                app.refresh();
+            });
         });
-        self.refresh_models();
+        let job = self.engine_jobs.entry(name).or_default();
+        job.problem = None;
+        job.running = Some((Instant::now(), handle));
     }
 
-    /// Search Hugging Face through the server's /v1/models/find proxy.
-    pub fn search_hf(&mut self) {
-        let q = self.hf_query.trim().to_string();
-        if q.is_empty() {
-            return;
-        }
-        self.hf_busy = true;
-        self.log("INFO", "models", &format!("GET /v1/models/find?q={q}"));
+    pub fn remove_engine(&self, id: String) {
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            match api
-                .get_json(&format!("/v1/models/find?q={}&limit=12", urlenc(&q)))
-                .await
-            {
-                Ok(v) => {
-                    let rows = v["models"].as_array().cloned().unwrap_or_default();
-                    let _ = tx.send(Msg::HfResults(rows));
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::Toast(e));
-                }
-            }
-        });
-    }
-
-    /// Download a catalogue entry through /v1/models/add (HF repo derived from
-    /// the catalogue's download_url).
-    pub fn download_catalogue(&mut self, cat_id: String) {
-        let Some(entry) = self
-            .catalogue
-            .iter()
-            .find(|c| c["id"].as_str() == Some(cat_id.as_str()))
-            .cloned()
-        else {
-            return;
-        };
-        let Some(repo) = hf_repo(&entry) else {
-            self.toast("This catalogue entry has no Hugging Face repo to download; use Source");
-            return;
-        };
-        let kind = cat_kind(entry["category"].as_str().unwrap_or(""));
-        self.cat_status
-            .insert(cat_id.clone(), format!("adding…|{repo}"));
-        self.log(
-            "INFO",
-            "models",
-            &format!("POST /v1/models/add repo={repo} kind={kind}"),
+        let done = trf("{} was removed", &[engine_name(&id)]);
+        self.quick(
+            async move { api.delete(&format!("/v1/runtime-packages/{id}")).await },
+            done,
+            App::refresh,
         );
+    }
+
+    /// Whether an engine can be used, from the list or already on this PC.
+    pub fn has_engine(&self, id: &str) -> bool {
+        let key = match id {
+            "sd-cpp" => "sd",
+            "llama-cpp" => "les",
+            "whisper-cpp" => "whisper",
+            _ => return true,
+        };
+        // Unknown until the first answer: do not flash a warning.
+        self.settings["engines"][key]["available"] != false
+    }
+
+    pub fn search_hub(&mut self) {
+        let query = self.hub_query.trim().to_string();
+        if query.is_empty() {
+            return;
+        }
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        let cat_clone = cat_id.clone();
-        self.rt.spawn(async move {
-            match api
-                .post_json(
-                    "/v1/models/add",
-                    &serde_json::json!({"repo_id": repo, "kind": kind}),
-                )
-                .await
-            {
-                Ok(v) => {
-                    let id = v["id"].as_str().unwrap_or("").to_string();
-                    let state = v["state"].as_str().unwrap_or("");
-                    let _ = tx.send(Msg::CatStarted {
-                        cat_id: cat_clone,
-                        model_id: id.clone(),
-                    });
-                    if state != "queued" && state != "downloading" {
-                        let _ = api
-                            .post_json("/v1/models/install", &serde_json::json!({"id": id}))
-                            .await;
-                    }
-                    poll_progress(api, tx, id).await;
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::CatFailed {
-                        cat_id: cat_id.clone(),
-                        error: e,
-                    });
-                }
-            }
+        self.start(|app| &mut app.hub, async move {
+            let path = format!("/v1/models/find?q={}&limit=12", percent_encode(&query));
+            Ok(rows(&api.get(&path).await?, "models"))
         });
     }
 
-    pub fn model_action(&mut self, id: String, action: &'static str) {
+    // --------------------------------------------- outputs and tasks ---
+
+    pub fn open_output(&self, path: String) {
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        let rt = self.rt.clone();
-        match action {
-            "install" => {
-                self.log(
-                    "INFO",
-                    "models",
-                    &format!("POST /v1/models/install id={id}"),
-                );
-                rt.spawn(async move {
-                    if let Err(e) = api
-                        .post_json("/v1/models/install", &serde_json::json!({"id": id}))
-                        .await
-                    {
-                        let _ = tx.send(Msg::Toast(e));
-                    }
-                    poll_progress(api, tx, id).await;
-                });
-            }
-            "uninstall" => {
-                self.log(
-                    "INFO",
-                    "models",
-                    &format!("POST /v1/models/uninstall id={id}"),
-                );
-                rt.spawn(async move {
-                    if let Err(e) = api
-                        .post_json("/v1/models/uninstall", &serde_json::json!({"id": id}))
-                        .await
-                    {
-                        let _ = tx.send(Msg::Toast(e));
-                    }
-                    if let Ok(v) = api.get_json("/v1/models").await {
-                        let rows = v["data"].as_array().cloned().unwrap_or_default();
-                        let _ = tx.send(Msg::Models(rows));
-                    }
-                });
-            }
-            "cancel" => {
-                rt.spawn(async move {
-                    let _ = api
-                        .post_json("/v1/models/cancel", &serde_json::json!({"id": id}))
-                        .await;
-                });
-            }
-            _ => {}
+        self.quick(
+            async move {
+                api.post("/v1/outputs/open-file", &json!({"path": path}))
+                    .await
+            },
+            String::new(),
+            |_| {},
+        );
+    }
+
+    pub fn delete_output(&self, path: String) {
+        let api = self.api.clone();
+        let encoded: Vec<String> = path.split('/').map(percent_encode).collect();
+        self.quick(
+            async move {
+                api.delete(&format!("/v1/outputs/{}", encoded.join("/")))
+                    .await
+            },
+            tr("Deleted").to_string(),
+            App::refresh_outputs,
+        );
+    }
+
+    pub fn add_task(&mut self) {
+        let form = self.new_task.clone();
+        let folder = PathBuf::from(form.folder.trim());
+        if !folder.is_dir() {
+            self.create_task.problem = Some(Problem::new("Choose the folder with recordings."));
+            return;
         }
+        let mut steps = vec![
+            json!({"type": "check_folder", "folder": folder,
+                "extensions": AUDIO_FILES.iter().map(|e| format!(".{e}")).collect::<Vec<_>>()}),
+            json!({"type": "transcribe", "language": form.language}),
+        ];
+        if form.clean_up {
+            steps.push(json!({"type": "llm_process", "prompt": form.instruction.trim()}));
+        }
+        steps.push(json!({"type": "save_output", "folder": form.save_to.trim()}));
+        if form.delete_source {
+            steps.push(json!({"type": "delete_source"}));
+        }
+        let schedule = match form.schedule.as_str() {
+            "interval" => json!({"type": "interval", "minutes": form.every}),
+            "daily" => json!({"type": "daily", "hour": form.hour, "minute": form.minute}),
+            other => json!({"type": other}),
+        };
+        let name = match form.name.trim() {
+            "" => file_name(&folder),
+            name => name.to_string(),
+        };
+        let api = self.api.clone();
+        let remote = self.remote.clone();
+        let body = json!({"name": name, "enabled": true, "schedule": schedule, "steps": steps});
+        self.start(|app| &mut app.create_task, async move {
+            api.post("/v1/tasks", &body).await?;
+            remote.send(|app, _| {
+                app.new_task = NewTask::default();
+                app.say(tr("The task is saved").to_string());
+                app.refresh_tasks();
+            });
+            Ok(())
+        });
     }
 
     pub fn run_task(&mut self, id: String) {
+        self.running_task = Some(id.clone());
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.spawn(async move {
+            let answer = api.post(&format!("/v1/tasks/{id}/run"), &json!({})).await;
+            remote.send(move |app, _| {
+                app.running_task = None;
+                let text = match answer {
+                    Ok(value) if value["ok"] == true => tr("The task is done").to_string(),
+                    Ok(value) => task_problem(&value)
+                        .unwrap_or_else(|| tr("The task did not finish").to_string()),
+                    Err(problem) => tr(&problem.text).to_string(),
+                };
+                app.say(text);
+                app.refresh_tasks();
+                app.refresh_outputs();
+            });
+        });
+    }
+
+    pub fn set_task_enabled(&self, id: String, enabled: bool) {
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            match api.post_empty(&format!("/v1/tasks/{id}/run")).await {
-                Ok(v) => {
-                    let ok = v["ok"].as_bool().unwrap_or(false);
-                    let _ = tx.send(Msg::Toast(format!(
-                        "Task {id} {}",
-                        if ok {
-                            "finished"
-                        } else {
-                            "finished with errors"
-                        }
-                    )));
-                }
-                Err(e) => {
-                    let _ = tx.send(Msg::Toast(e));
-                }
+        self.quick(
+            async move {
+                api.put(&format!("/v1/tasks/{id}"), &json!({"enabled": enabled}))
+                    .await
+            },
+            String::new(),
+            App::refresh_tasks,
+        );
+    }
+
+    pub fn delete_task(&self, id: String) {
+        let api = self.api.clone();
+        self.quick(
+            async move { api.delete(&format!("/v1/tasks/{id}")).await },
+            tr("Deleted").to_string(),
+            App::refresh_tasks,
+        );
+    }
+
+    // --------------------------------------------------------- settings ---
+
+    pub fn save_keys(&mut self) {
+        let keys = &self.keys;
+        // Values shown as dots (****1234) are left as they are by the server.
+        let body = json!({
+            "api_token": keys.api_token,
+            "hf_token": keys.hf_token,
+            "llm": {
+                "provider": keys.provider,
+                "base_url": keys.base_url,
+                "model": keys.model,
+                "api_key": keys.api_key,
             }
-            if let Ok(v) = api.get_json("/v1/tasks").await {
-                let rows = v["tasks"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Tasks(rows));
+        });
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.spawn(async move {
+            let answer = api.put("/v1/settings/secrets", &body).await;
+            remote.send(move |app, _| match answer {
+                Ok(view) => {
+                    app.set_keys(&view);
+                    app.say(tr("Saved").to_string());
+                }
+                Err(problem) => app.say(tr(&problem.text).to_string()),
+            });
+        });
+    }
+
+    pub fn set_autostart(&self, enabled: bool) {
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.spawn(async move {
+            let answer = api
+                .post("/v1/autostart", &json!({"enabled": enabled}))
+                .await;
+            remote.send(move |app, _| match answer {
+                Ok(value) => app.autostart = value,
+                Err(problem) => app.say(tr(&problem.text).to_string()),
+            });
+        });
+    }
+
+    fn test(&mut self, pick: fn(&mut App) -> &mut Job<String>, path: &'static str) {
+        let api = self.api.clone();
+        self.start(pick, async move {
+            let answer = api.post(path, &json!({})).await?;
+            if answer["ok"] == true {
+                let who = answer["user"].as_str().or(answer["model"].as_str());
+                Ok(who.unwrap_or("").to_string())
+            } else {
+                Err(Problem::new(answer["error"].as_str().unwrap_or("")))
             }
         });
     }
 
-    pub fn delete_task(&mut self, id: String) {
+    pub fn test_text_model(&mut self) {
+        self.test(|app| &mut app.test_llm, "/v1/settings/secrets/test/llm");
+    }
+
+    pub fn test_hugging_face(&mut self) {
+        self.test(|app| &mut app.test_hf, "/v1/settings/secrets/test/hf");
+    }
+
+    pub fn check_for_update(&mut self) {
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            let _ = api.delete(&format!("/v1/tasks/{id}")).await;
-            if let Ok(v) = api.get_json("/v1/tasks").await {
-                let rows = v["tasks"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Tasks(rows));
+        self.start(|app| &mut app.update, async move {
+            let answer = api.get("/v1/update/check").await?;
+            match answer["error"].as_str() {
+                Some(error) => Err(Problem::new(error)),
+                None => Ok(answer),
             }
         });
     }
 
-    pub fn output_action(&mut self, path: String, action: &'static str) {
+    pub fn install_update(&mut self) {
         let api = self.api.clone();
-        let tx = self.tx.clone();
-        self.rt.spawn(async move {
-            match action {
-                "open" => {
-                    if let Err(e) = api
-                        .post_json("/v1/outputs/open-file", &serde_json::json!({"path": path}))
-                        .await
-                    {
-                        let _ = tx.send(Msg::Toast(e));
-                    }
-                }
-                "delete" => {
-                    let _ = api.delete(&format!("/v1/outputs/{path}")).await;
-                }
-                _ => {}
+        let remote = self.remote.clone();
+        self.start(|app| &mut app.install, async move {
+            let answer = api.post("/v1/update/apply", &json!({})).await?;
+            if answer["closing"] == true {
+                // The installer replaces the files, so nothing may run.
+                tokio::time::sleep(Duration::from_millis(1200)).await;
+                remote.send(|app, ctx| app.quit(ctx));
             }
-            if let Ok(v) = api.get_json("/v1/outputs?limit=100").await {
-                let rows = v["outputs"].as_array().cloned().unwrap_or_default();
-                let _ = tx.send(Msg::Outputs(rows));
-            }
+            Ok(answer)
         });
     }
 
-    pub fn save_b64_png(&mut self, b64: &str, suggested: &str) {
-        let bytes = match base64::engine::general_purpose::STANDARD.decode(b64) {
-            Ok(b) => b,
-            Err(e) => {
-                self.toast(format!("Bad image data: {e}"));
-                return;
+    /// Back to the look of a new installation.
+    pub fn reset_look(&mut self) {
+        let fresh = NativeSettings::default();
+        self.native.theme = fresh.theme;
+        self.native.accent = fresh.accent;
+        self.native.language = fresh.language;
+        self.native.text_size = fresh.text_size;
+        self.native.reduce_motion = fresh.reduce_motion;
+        self.save_native();
+        let ctx = self.remote.ctx.clone();
+        self.apply_look(&ctx);
+    }
+
+    /// Close completely, not to the tray.
+    pub fn quit(&self, ctx: &egui::Context) {
+        crate::desktop::begin_quit();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// Close completely and open again.
+    pub fn restart(&self, ctx: &egui::Context) {
+        crate::desktop::request_restart();
+        self.quit(ctx);
+    }
+
+    pub fn handle_dropped(&mut self, path: PathBuf) {
+        let ext = extension(&path);
+        match self.tab {
+            Tab::Chat => self.attach_document(path),
+            _ if AUDIO_FILES.contains(&ext.as_str()) => {
+                self.tr_file = Some(path);
+                self.open(Tab::Transcribe);
             }
-        };
-        let res = native_dialog::FileDialogBuilder::default()
-            .add_filter("PNG image", ["png"])
-            .set_filename(suggested)
+            _ if IMAGE_FILES.contains(&ext.as_str()) => match self.tab {
+                Tab::Caption => self.cap_file = Some(path),
+                Tab::Edit => self.edit_file = Some(path),
+                _ => {
+                    self.up_file = Some(path);
+                    self.open(Tab::Upscale);
+                }
+            },
+            _ => self.say(tr("This type of file is not supported here.").to_string()),
+        }
+    }
+
+    pub fn save_file(&mut self, bytes: &[u8], name: &str, kind: &str) {
+        let extension = name.rsplit('.').next().unwrap_or("png").to_string();
+        let chosen = native_dialog::FileDialogBuilder::default()
+            .add_filter(tr(kind), [extension])
+            .set_filename(name)
             .save_single_file()
             .show();
-        match res {
-            Ok(Some(path)) => match std::fs::write(&path, &bytes) {
-                Ok(_) => self.toast(format!("Saved {}", path.display())),
-                Err(e) => self.toast(format!("Save failed: {e}")),
+        match chosen {
+            Ok(Some(path)) => match std::fs::write(&path, bytes) {
+                Ok(()) => self.say(trf("Saved as {}", &[&path.display().to_string()])),
+                Err(e) => self.say(trf("The file was not saved: {}", &[&e.to_string()])),
             },
             Ok(None) => {}
-            Err(e) => self.toast(format!("Save failed: {e}")),
+            Err(e) => self.say(trf("The file was not saved: {}", &[&e.to_string()])),
         }
     }
 }
 
-/// Derive a Hugging Face `owner/repo` from a catalogue entry's download_url.
-pub fn hf_repo(entry: &Value) -> Option<String> {
-    let url = entry["download_url"].as_str()?.trim();
-    let rest = url
-        .strip_prefix("https://huggingface.co/")
-        .or_else(|| url.strip_prefix("http://huggingface.co/"))?;
-    let mut parts = rest.split('/');
-    let owner = parts.next()?;
-    let repo = parts.next()?;
-    if owner.is_empty() || repo.is_empty() {
-        return None;
-    }
-    Some(format!("{owner}/{repo}"))
-}
+pub const IMAGE_KINDS: &[&str] = &["image"];
+pub const VISION_KINDS: &[&str] = &["les", "vlm", "ocr"];
+pub const AUDIO_KINDS: &[&str] = &["audio"];
+pub const CHAT_KINDS: &[&str] = &["les", "vlm", "ocr", "chat", "llm"];
+pub const AUDIO_FILES: &[&str] = &[
+    "wav", "mp3", "m4a", "flac", "ogg", "opus", "aac", "mp4", "webm", "mkv", "mov",
+];
+pub const IMAGE_FILES: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp"];
 
-/// Map a catalogue category to a server model kind.
-pub fn cat_kind(category: &str) -> &'static str {
-    match category {
-        c if c.starts_with("image") => "image",
-        "transcription" | "text_to_speech" => "audio",
-        "upscaling_restoration" => "upscale",
-        "ocr" | "ocr_document_ai" => "ocr",
-        "colorization" | "face_restoration" | "background_removal" | "segmentation" => {
-            "restoration"
-        }
-        c if c.starts_with("vision_language") => "vlm",
-        _ => "custom",
+/// Register the download, then report progress until it ends. `Ok(false)`
+/// means it was cancelled.
+async fn follow_download(
+    api: &Api,
+    remote: &Remote,
+    key: &str,
+    body: &Value,
+) -> Result<bool, Problem> {
+    let added = api.post("/v1/models/add", body).await?;
+    let id = added["id"].as_str().unwrap_or("").to_string();
+    if !matches!(added["state"].as_str(), Some("queued" | "downloading")) {
+        api.post("/v1/models/install", &json!({"id": id})).await?;
     }
-}
-
-pub async fn poll_progress(api: Api, tx: Sender<Msg>, id: String) {
     loop {
-        match api.get_json(&format!("/v1/models/progress/{id}")).await {
-            Ok(v) => {
-                let state = v["state"].as_str().unwrap_or("").to_string();
-                let _ = tx.send(Msg::Progress {
-                    id: id.clone(),
-                    value: v,
-                });
-                if state == "done" || state == "error" || state == "cancelled" {
-                    break;
-                }
+        let state = api
+            .get(&format!("/v1/models/progress/{}", percent_encode(&id)))
+            .await?;
+        match state["state"].as_str().unwrap_or("") {
+            "done" => return Ok(true),
+            "cancelled" => return Ok(false),
+            "error" => {
+                return Err(Problem::new(
+                    state["error"].as_str().unwrap_or("The download failed."),
+                ))
             }
-            Err(_) => break,
+            _ => {}
         }
+        let (key, id, percent) = (
+            key.to_string(),
+            id.clone(),
+            state["percent"].as_u64().unwrap_or(0),
+        );
+        remote.send(move |app, _| {
+            if let Some(download) = app.downloads.get_mut(&key) {
+                download.id = id;
+                download.percent = percent;
+            }
+        });
         tokio::time::sleep(Duration::from_millis(700)).await;
     }
-    if let Ok(v) = api.get_json("/v1/models").await {
-        let rows = v["data"].as_array().cloned().unwrap_or_default();
-        let _ = tx.send(Msg::Models(rows));
+}
+
+fn rows(value: &Value, key: &str) -> Vec<Value> {
+    value[key].as_array().cloned().unwrap_or_default()
+}
+
+fn text_of(value: &Value) -> Answer<String> {
+    match value.as_str().map(str::trim) {
+        Some(text) if !text.is_empty() => Ok(text.to_string()),
+        _ => Err(Problem::new("The model returned no text.")),
     }
 }
 
-fn urlenc(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+async fn read_base64(file: &Path) -> Answer<String> {
+    let bytes = tokio::fs::read(file)
+        .await
+        .map_err(|e| Problem::new(format!("{}: {e}", file.display())))?;
+    Ok(BASE64.encode(bytes))
 }
 
-pub fn unix_now() -> u64 {
+/// First error of a finished task.
+pub fn task_problem(result: &Value) -> Option<String> {
+    let steps = result["steps"].as_array()?;
+    let error = steps.iter().find_map(|step| step["error"].as_str())?;
+    Some(tr(error).to_string())
+}
+
+pub fn engine_name(id: &str) -> &'static str {
+    match id {
+        "sd-cpp" => "stable-diffusion.cpp",
+        "llama-cpp" => "llama.cpp",
+        "whisper-cpp" => "whisper.cpp",
+        _ => "FFmpeg",
+    }
+}
+
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+pub fn extension(path: &Path) -> String {
+    path.extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+pub fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// "340 MB", "2.1 GB".
+pub fn fmt_size(bytes: u64) -> String {
+    let bytes = bytes as f64;
+    if bytes >= 1e9 {
+        format!("{:.1} GB", bytes / 1e9)
+    } else if bytes >= 1e6 {
+        format!("{:.0} MB", bytes / 1e6)
+    } else {
+        format!("{:.0} KB", (bytes / 1e3).ceil())
+    }
+}
+
+/// "37.2 s" under a minute, "1 min 24 s" above.
+pub fn fmt_elapsed(seconds: f64) -> String {
+    if seconds < 60.0 {
+        format!("{seconds:.1} s")
+    } else {
+        let whole = seconds.round() as u64;
+        format!("{} min {:02} s", whole / 60, whole % 60)
+    }
+}
+
+/// Days since 1970.
+fn today() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs() / 86_400)
 }
 
-pub fn decode_texture(ctx: &egui::Context, name: &str, b64: &str) -> Option<TextureHandle> {
-    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
-    let img = image::load_from_memory(&bytes).ok()?;
-    let rgba = img.to_rgba8();
-    let (w, h) = rgba.dimensions();
-    let color = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-    Some(ctx.load_texture(
-        format!("{name}-{}", unix_now()),
-        color,
-        egui::TextureOptions::LINEAR,
-    ))
+/// Decode a picture for painting, made smaller than `limit` when given.
+fn texture(ctx: &egui::Context, bytes: &[u8], limit: Option<u32>) -> Option<TextureHandle> {
+    let picture = image::load_from_memory(bytes).ok()?;
+    // Graphics cards refuse larger textures; the saved file keeps its size.
+    let limit = limit.unwrap_or(2048);
+    let picture = if picture.width().max(picture.height()) > limit {
+        picture.thumbnail(limit, limit)
+    } else {
+        picture
+    };
+    let rgba = picture.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &rgba);
+    Some(ctx.load_texture("picture", pixels, egui::TextureOptions::LINEAR))
 }
 
-/// Decode a small square preview (<= 96 px) from raw image bytes.
-pub fn decode_thumb_texture(
-    ctx: &egui::Context,
-    path: &str,
-    bytes: &[u8],
-) -> Option<TextureHandle> {
-    let img = image::load_from_memory(bytes).ok()?;
-    let thumb = img.thumbnail(96, 96);
-    let rgba = thumb.to_rgba8();
-    let (w, h) = rgba.dimensions();
-    let color = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
-    Some(ctx.load_texture(format!("thumb-{path}"), color, egui::TextureOptions::LINEAR))
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[allow(dead_code)]
-pub fn accent_text(pal: &Palette) -> Color32 {
-    pal.accent
+    #[test]
+    fn numbers_are_readable() {
+        assert_eq!(fmt_size(2_100_000_000), "2.1 GB");
+        assert_eq!(fmt_size(340_000_000), "340 MB");
+        assert_eq!(fmt_elapsed(37.24), "37.2 s");
+        assert_eq!(fmt_elapsed(84.0), "1 min 24 s");
+    }
+
+    #[test]
+    fn names_are_safe_in_addresses() {
+        assert_eq!(percent_encode("a b/č"), "a%20b%2F%C4%8D");
+    }
 }

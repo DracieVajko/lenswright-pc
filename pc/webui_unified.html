@@ -163,6 +163,17 @@
   --danger: oklch(0.76 0.15 20);
   --danger-on: oklch(0.17 0.02 275);
 }
+/* The same accent colours as the desktop app (rust/crates/lw-gui/src/theme.rs). */
+:root[data-accent="sage"] { --accent: #33511f; --accent-on: #ffffff; }
+:root.dark[data-accent="sage"] { --accent: #a9ce8b; --accent-on: #14160f; }
+:root[data-accent="midnight"] { --accent: #242e8c; --accent-on: #ffffff; }
+:root.dark[data-accent="midnight"] { --accent: #a0b2ff; --accent-on: #14160f; }
+:root[data-accent="plum"] { --accent: #742c92; --accent-on: #ffffff; }
+:root.dark[data-accent="plum"] { --accent: #d6a4f0; --accent-on: #14160f; }
+:root[data-accent="amber"] { --accent: #804e00; --accent-on: #ffffff; }
+:root.dark[data-accent="amber"] { --accent: #f0bc60; --accent-on: #14160f; }
+:root[data-accent="coral"] { --accent: #a42e1c; --accent-on: #ffffff; }
+:root.dark[data-accent="coral"] { --accent: #ff9b8a; --accent-on: #14160f; }
 input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
 body { font-family: var(--font-body); background: var(--bg); color: var(--fg); margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); -webkit-font-smoothing: antialiased; }
 .topbar { height: 64px; padding: 0 var(--space-6); background: var(--surface); border-bottom: 1px solid var(--border); display: flex; gap: var(--space-3); align-items: center; position: sticky; top: 0; z-index: 10; line-height: 1; }
@@ -755,7 +766,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <label>Folder to scan</label><input type="text" id="taskFolder" placeholder="C:/recordings">
 <label>Schedule</label><select id="taskSchedule"><option value="manual">Manual only</option><option value="interval">Every N minutes</option><option value="daily">Daily at time</option><option value="hourly">Hourly</option></select>
 <div id="taskScheduleOpts" style="margin-top:8px"></div>
-<label>Steps (comma-separated: check_folder,transcribe,video_analyze,llm_process,delete_source,save_output)</label><input type="text" id="taskSteps" value="check_folder,transcribe,delete_source,save_output">
+<label>Steps (comma-separated: check_folder, transcribe, llm_process, save_output, delete_source)</label><input type="text" id="taskSteps" value="check_folder,transcribe,save_output">
 <label>Transcription model</label><select id="taskModel"><option value="turbo">turbo</option><option value="small">small</option><option value="medium">medium</option></select>
 <label>LLM provider (optional)</label><select id="taskLlm"><option value="none">none</option><option value="configured">configured (Settings)</option></select>
 <button class="go" onclick="createTask()" style="margin-top:8px">Create task</button>
@@ -794,6 +805,10 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 </div>
 <p class="hint" id="server-foot">Paths follow the API contract. Checking the local server…</p>
 <button class="dl" id="server-refresh" type="button" onclick="refresh()" style="margin-top:8px">Recheck endpoints</button>
+</div>
+<div class="row" style="margin-bottom:12px">
+<div><label for="lookTheme">Theme</label><select id="lookTheme" onchange="look('lenswright-theme',this.value);applyLook()"><option value="system">Like the system</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+<div><label for="lookAccent">Colour</label><select id="lookAccent" onchange="look('lenswright-accent',this.value);applyLook()"><option value="">Standard</option><option value="sage">Sage</option><option value="midnight">Midnight</option><option value="plum">Plum</option><option value="amber">Amber</option><option value="coral">Coral</option></select></div>
 </div>
 <div id="settingsBox" class="skeleton" style="font-size:12px;background:var(--input);border:1px solid var(--border);border-radius:6px;padding:10px;white-space:pre-wrap">Loading server settings…</div>
 </div>
@@ -837,7 +852,7 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 <button class="secondary" onclick="testLlm();return false">Test LLM</button>
 <span id="llmState" style="font-size:11px;color:var(--muted);align-self:center"></span>
 </div>
-<div style="font-size:11px;color:var(--muted);margin-top:8px">Stored locally in <code>pc/settings.local.json</code> (git-ignored). Secrets are never returned by the API.</div>
+<div style="font-size:11px;color:var(--muted);margin-top:8px">Stored in the data folder on the computer that runs the server. The API never returns them in full.</div>
 </div>
 
 <div id="setKeys" class="settings-section" style="display:none">
@@ -906,21 +921,32 @@ canvas#maskpad { width: 100%; border-radius: var(--radius-sm); border: 1px solid
 </dialog>
 <script>
 let MODELS = [];
-function toggleTheme(){
-  const dark = document.documentElement.classList.toggle('dark');
-  try { localStorage.setItem('lenswright-theme', dark ? 'dark' : 'light'); } catch(e){}
-  const b = document.getElementById('themeLabel');
-  if (b) b.textContent = dark ? 'Light' : 'Dark';
-}
-(function(){
+const SYSTEM_DARK = window.matchMedia('(prefers-color-scheme: dark)');
+function look(key, value){
   try {
-    if (localStorage.getItem('lenswright-theme') === 'dark') {
-      document.documentElement.classList.add('dark');
-      const b = document.getElementById('themeLabel');
-      if (b) b.textContent = 'Light';
-    }
-  } catch(e){}
-})();
+    if (value !== undefined) localStorage.setItem(key, value);
+    return localStorage.getItem(key) || '';
+  } catch(e){ return value || ''; }
+}
+function applyLook(){
+  const theme = look('lenswright-theme') || 'system';
+  const accent = look('lenswright-accent');
+  const dark = theme === 'dark' || (theme === 'system' && SYSTEM_DARK.matches);
+  const root = document.documentElement;
+  root.classList.toggle('dark', dark);
+  if (accent) root.dataset.accent = accent; else delete root.dataset.accent;
+  const label = document.getElementById('themeLabel');
+  if (label) label.textContent = dark ? 'Light' : 'Dark';
+  const themes = document.getElementById('lookTheme'), accents = document.getElementById('lookAccent');
+  if (themes) themes.value = theme;
+  if (accents) accents.value = accent;
+}
+function toggleTheme(){
+  look('lenswright-theme', document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+  applyLook();
+}
+SYSTEM_DARK.addEventListener('change', applyLook);
+applyLook();
 const LOG_EMPTY = 'No activity yet. Actions and their results appear here.';
 const CONSOLE_MAX_LINES = 500;
 function appendConsole(level, action, message){
@@ -1028,10 +1054,9 @@ async function createTask(){
   const steps = stepsStr.split(',').map(s => s.trim()).filter(Boolean).map(s => {
     if (s === 'check_folder') return {type:'check_folder', folder: folder};
     if (s === 'transcribe') return {type:'transcribe', model: model};
-    if (s === 'video_analyze') return {type:'video_analyze', mode:'transcript+ocr', order:'asr_first', asr_model: model, language:'sk'};
     if (s === 'llm_process') return {type:'llm_process', prompt: 'Clean up this transcript.', provider: llm};
     if (s === 'delete_source') return {type:'delete_source'};
-    if (s === 'save_output') return {type:'save_output', folder: 'output/text'};
+    if (s === 'save_output') return {type:'save_output', folder: ''};
     return {type: s};
   });
   const schedule = {type: schedType};
@@ -3445,12 +3470,14 @@ async function checkUpdate(){
   try {
     const j = await (await fetch('/v1/update/check')).json();
     if (j.error) { state.textContent = j.error; return; }
-    if (!j.update_available) { state.textContent = 'up to date ('+(j.current_sha||'?')+')'; return; }
-    state.textContent = j.commits_behind+' commit(s) behind origin/'+j.branch;
-    applyBtn.disabled = false;
-    if (logBox && (j.changelog||[]).length) {
+    if (!j.update_available) { state.textContent = 'You have the newest version ('+(j.current_version||'?')+').'; return; }
+    state.textContent = j.latest_version ? 'Version '+j.latest_version+' is available.' : (j.commits_behind||0)+' new change(s) in the source.';
+    if (j.reason) state.textContent += ' '+j.reason;
+    applyBtn.disabled = !(j.can_install || j.git);
+    const notes = (j.changelog||[]).join('\n') || j.notes || '';
+    if (logBox && notes) {
       logBox.style.display = '';
-      logBox.textContent = j.changelog.join('\n');
+      logBox.textContent = notes;
     }
   } catch(e) { state.textContent = 'check failed: '+e; }
 }
@@ -3463,7 +3490,7 @@ async function applyUpdate(){
   state.textContent = 'updating…';
   try {
     const j = await (await fetch('/v1/update/apply', {method:'POST'})).json();
-    state.textContent = j.message || (j.success ? 'updated' : 'update failed');
+    state.textContent = j.message || j.error || (j.success ? 'updated' : 'update failed');
   } catch(e) { state.textContent = 'update failed: '+e; }
 }
 

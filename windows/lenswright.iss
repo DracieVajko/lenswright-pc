@@ -1,19 +1,19 @@
-; Lenswright for Windows - Inno Setup script (full system installer)
+﻿; Lenswright for Windows - Inno Setup script
 ;
-; Build:  iscc /DAppVersion=0.9.2 windows\lenswright.iss
-;         (or run scripts\release.sh on Windows, which builds first)
-; Payload: rust\target\release\lenswright.exe  (desktop app, standalone)
-;          rust\target\release\lw-native.exe   (headless server / service)
+; Build:  scripts\release.sh (builds the programs first), or by hand:
+;         iscc /DAppVersion=0.9.3 windows\lenswright.iss
+; Payload: lenswright.exe (desktop app) and lw-native.exe (server without a
+;          window, also the optional background service).
 ;
-; This is a SYSTEM-WIDE install: Program Files, all-users Start Menu (so
-; Windows search finds "Lenswright" for every user), an uninstall entry in
-; Settings > Apps, and HKLM App Paths registration. The app's own data
-; (models, outputs, settings) stays per-user under %APPDATA%\Lenswright,
-; managed by the app itself — the install dir is never written to.
+; A first install is for all users: Program Files, the shared Start menu and
+; one entry in Settings > Apps. A copy that was installed for one user only
+; (0.9.2) is upgraded where it is, so there is never a second entry.
+; Models, outputs and settings live in %APPDATA%\Lenswright and are never
+; touched here.
 
 #define AppName "Lenswright"
 #ifndef AppVersion
-  #define AppVersion "0.9.2"
+  #define AppVersion "0.9.3"
 #endif
 #define AppPublisher "DracieVajko"
 #define AppPublisherURL "https://github.com/DracieVajko/lenswright-pc"
@@ -21,8 +21,12 @@
 #define NativeExe "lw-native.exe"
 ; The repo root is one level above this script's folder.
 #define RepoRoot SourcePath + ".."
-#define ReleaseExe RepoRoot + "\rust\target\release\lenswright.exe"
-#define ReleaseNative RepoRoot + "\rust\target\release\lw-native.exe"
+#ifndef ReleaseDir
+  #define ReleaseDir RepoRoot + "\rust\target\release"
+#endif
+#ifndef OutDir
+  #define OutDir RepoRoot + "\dist"
+#endif
 #define IconFile RepoRoot + "\assets\icon\lenswright.ico"
 
 [Setup]
@@ -31,73 +35,130 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppPublisherURL}
-AppSupportURL={#AppPublisherURL}
+AppSupportURL={#AppPublisherURL}/issues
+AppUpdatesURL={#AppPublisherURL}/releases
+VersionInfoVersion={#AppVersion}
+UninstallDisplayName={#AppName}
+UninstallDisplayIcon={app}\{#AppExe}
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-OutputDir={#RepoRoot}\dist
+LicenseFile={#RepoRoot}\LICENSE
+OutputDir={#OutDir}
 OutputBaseFilename=Lenswright-{#AppVersion}-windows-x64-setup
 SetupIconFile={#IconFile}
-UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-; System-wide install by definition: admin rights install into
-; Program Files + the all-users Start Menu and register in Settings > Apps.
+; All users by default. "dialog" is what lets Setup keep the mode of an
+; existing copy instead of installing a second one next to it.
 PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=dialog
+UsePreviousPrivileges=yes
+; The app hides to the tray when asked to close, so an update has to insist.
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "slovak"; MessagesFile: "compiler:Languages\Slovak.isl"
+
+[CustomMessages]
+english.DesktopIcon=Create a desktop shortcut
+slovak.DesktopIcon=Vytvoriť odkaz na ploche
+english.Shortcuts=Shortcuts:
+slovak.Shortcuts=Odkazy:
+english.AutoStart=Start Lenswright when I sign in (hidden in the tray)
+slovak.AutoStart=Spustiť Lenswright po prihlásení (skrytý na paneli úloh)
+english.Startup=Startup:
+slovak.Startup=Spúšťanie:
+english.Service=Also run the server when nobody is signed in (Windows service)
+slovak.Service=Spúšťať server aj bez prihláseného používateľa (služba Windows)
+english.Background=Background server, for advanced use:
+slovak.Background=Server na pozadí, pre pokročilých:
+english.Uninstall=Uninstall Lenswright
+slovak.Uninstall=Odinštalovať Lenswright
+english.Launch=Start Lenswright
+slovak.Launch=Spustiť Lenswright
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
-Name: "startupicon"; Description: "Start Lenswright at login (minimized, tray)"; GroupDescription: "Startup:"; Flags: unchecked
-Name: "serviceicon"; Description: "Install the Lenswright background service (24/7 server, starts at boot; do not combine with the desktop app's built-in server)"; GroupDescription: "Background server:"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Shortcuts}"; Flags: unchecked
+Name: "startupicon"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:Startup}"; Flags: unchecked
+Name: "serviceicon"; Description: "{cm:Service}"; GroupDescription: "{cm:Background}"; Flags: unchecked; Check: IsAdminInstallMode
 
 [Files]
-Source: {#ReleaseExe}; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
-Source: {#ReleaseNative}; DestDir: "{app}"; DestName: "{#NativeExe}"; Flags: ignoreversion
-Source: {#IconFile}; DestDir: "{app}"; DestName: "lenswright.ico"; Flags: ignoreversion
+Source: "{#ReleaseDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ReleaseDir}\{#NativeExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#IconFile}"; DestDir: "{app}"; DestName: "lenswright.ico"; Flags: ignoreversion
+Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-; No Parameters on purpose: picking the entry in Windows search / the Start
-; Menu opens the app window. --minimized is only for the login autostart
-; entry below. The app detects this all-users entry at launch and adopts
-; it instead of creating a duplicate per-user shortcut.
+; No parameters on purpose: the entry opens the window. --minimized is only
+; for the sign-in entry. The app adopts this entry instead of adding another.
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\lenswright.ico"
-Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:Uninstall}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{app}\lenswright.ico"; Tasks: desktopicon
 
+[InstallDelete]
+; Names used by 0.9.2, before the uninstall entry was translated.
+Type: files; Name: "{group}\Uninstall {#AppName}.lnk"
+
 [Registry]
-; Login autostart for the installing user (HKCU) - the app itself manages
-; this too via Settings > Startup, but the installer option is friendlier
-; on first install.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lenswright"; ValueData: """{app}\{#AppExe}"" --minimized"; Flags: uninsdeletevalue; Tasks: startupicon
-; App Paths (system-wide): `lenswright` / `lenswright.exe` resolve by exe
-; name in Windows search and the Run dialog, for every user. The app also
-; refreshes a per-user App Paths entry on launch, so portable and
-; cargo-built copies register too.
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#AppExe}"; ValueType: string; ValueData: "{app}\{#AppExe}"; Flags: uninsdeletekey
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#AppExe}"; ValueType: string; ValueName: "Path"; ValueData: "{app}"; Flags: uninsdeletekey
+; The same per-user entry the app manages in Settings > Startup.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Lenswright"; ValueData: """{app}\{#AppExe}"" --minimized"; Tasks: startupicon
+; Removed on uninstall also when the app itself created it.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Lenswright"; Flags: uninsdeletevalue dontcreatekey
+; "lenswright" in Search and in the Run dialog.
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#AppExe}"; ValueType: string; ValueData: "{app}\{#AppExe}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\App Paths\{#AppExe}"; ValueType: string; ValueName: "Path"; ValueData: "{app}"; Flags: uninsdeletekey
 
 [Run]
-; Optional 24/7 background service (lw-native installs + starts it).
-Filename: "{app}\{#NativeExe}"; Parameters: "--install-service"; Flags: runhidden; Tasks: serviceicon; Description: "Install Lenswright background service"
-; Launch the app after install — as the original (non-elevated) user, so
-; the app does not end up running elevated from the admin installer.
-Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#NativeExe}"; Parameters: "--install-service"; Flags: runhidden; Tasks: serviceicon
+; Started as the signed-in user, never with the installer's admin rights.
+Filename: "{app}\{#AppExe}"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+; An update started from the app is silent; open the new version afterwards.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: StartedByUpdate
 
 [UninstallRun]
-; Stop everything before removing files (best effort). Killing the
-; binaries first also releases the service exe lock; the service's
-; 30-second crash-restart delay leaves ample time to unregister it.
+Filename: "{app}\{#NativeExe}"; Parameters: "--uninstall-service"; Flags: runhidden; RunOnceId: "removeLenswrightService"; Check: IsAdminInstallMode
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#AppExe} /F"; Flags: runhidden; RunOnceId: "stopLenswright"
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM {#NativeExe} /F"; Flags: runhidden; RunOnceId: "stopLenswrightNative"
-Filename: "{sys}\sc.exe"; Parameters: "stop Lenswright"; Flags: runhidden; RunOnceId: "stopLenswrightService"
-Filename: "{app}\{#NativeExe}"; Parameters: "--uninstall-service"; Flags: runhidden; RunOnceId: "removeLenswrightService"
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+; Only when empty: people keep a "models" folder next to the program.
+Type: dirifempty; Name: "{app}"
+
+[Code]
+var
+  ServiceWasRunning: Boolean;
+
+function StartedByUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:LWUPDATE|0}') = '1';
+end;
+
+{ The background service locks lw-native.exe. Stop it for the upgrade. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  if IsAdminInstallMode then
+  begin
+    ServiceWasRunning :=
+      Exec(ExpandConstant('{sys}\net.exe'), 'stop Lenswright', '', SW_HIDE,
+        ewWaitUntilTerminated, Code) and (Code = 0);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if (CurStep = ssPostInstall) and ServiceWasRunning then
+    Exec(ExpandConstant('{sys}\net.exe'), 'start Lenswright', '', SW_HIDE,
+      ewWaitUntilTerminated, Code);
+end;

@@ -25,6 +25,33 @@ fn clean(value: &str) -> String {
     value.replace('\0', "").trim().to_string()
 }
 
+/// Write a file only its owner can read. It is created with those rights and
+/// then moved into place, so the content is never readable by others and a
+/// crash cannot leave half a file.
+fn write_private(path: &std::path::Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let temp = path.with_extension(format!("tmp{}", std::process::id()));
+    let _ = std::fs::remove_file(&temp);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let result = options
+        .open(&temp)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result.map_err(|e| format!("cannot save {}: {e}", path.display()))
+}
+
 /// Secrets on disk (`<data>/secrets.json`), never returned in clear text.
 #[derive(Clone, Debug)]
 pub struct SecretsStore {
@@ -121,6 +148,34 @@ impl SecretsStore {
             .filter(|token| !token.is_empty())
     }
 
+    /// The Hugging Face token for downloads of gated models.
+    pub(crate) fn hf_token(&self) -> Option<String> {
+        self.load()
+            .get("hf_token")
+            .and_then(Value::as_str)
+            .map(clean)
+            .filter(|token| !token.is_empty())
+    }
+
+    /// Text model provider: id, address, model and key ("" when unset).
+    pub(crate) fn llm(&self) -> (String, String, String, String) {
+        let stored = self.load();
+        let text = |key: &str| {
+            stored
+                .get("llm")
+                .and_then(|llm| llm.get(key))
+                .and_then(Value::as_str)
+                .map(clean)
+                .unwrap_or_default()
+        };
+        (
+            text("provider"),
+            text("base_url"),
+            text("model"),
+            text("api_key"),
+        )
+    }
+
     /// Merge `payload` into the stored secrets and return the masked view.
     /// A `****…` placeholder is ignored so the UI can round-trip the form
     /// without wiping secrets; an empty string clears the field.
@@ -162,12 +217,7 @@ impl SecretsStore {
         }
         let text =
             serde_json::to_string_pretty(&Value::Object(stored)).map_err(|e| e.to_string())?;
-        std::fs::write(&self.path, text).map_err(|e| e.to_string())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
-        }
+        write_private(&self.path, &text)?;
         Ok(self.public_view())
     }
 }

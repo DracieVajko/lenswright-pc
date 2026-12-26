@@ -85,7 +85,10 @@ impl AuthConfig {
     /// A LAN server whose token disappeared (cleared or file removed while
     /// running) stays closed: a missing token must never open the API.
     pub fn required_for(&self, path: &str) -> bool {
-        if !self.enforce || (self.effective_token().is_none() && insecure_lan_allowed()) {
+        if !self.enforce {
+            return false;
+        }
+        if self.effective_token().is_none() && insecure_lan_allowed() && !changes_this_pc(path) {
             return false;
         }
         // Health and WebUI are always open
@@ -95,6 +98,21 @@ impl AuthConfig {
         // All /v1/* routes require auth
         path.starts_with("/v1/")
     }
+}
+
+/// Actions that install programs or change how this PC starts them. A server
+/// opened to the network without a token still refuses these.
+fn changes_this_pc(path: &str) -> bool {
+    [
+        "/v1/update/apply",
+        "/v1/autostart",
+        "/v1/settings/secrets",
+        "/v1/runtime-catalog",
+        "/v1/runtime-packages",
+        "/v1/tasks",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix))
 }
 
 /// Compare two byte strings without early exit, so response timing does not

@@ -34,10 +34,10 @@ impl Tray {
         let icon_bytes = include_bytes!("../../../../assets/icon/lenswright.256.rgba");
         let icon = Icon::from_rgba(icon_bytes.to_vec(), 256, 256).ok()?;
 
-        let show = MenuItem::new("Show Lenswright", true, None);
-        let hide = MenuItem::new("Hide to tray", true, None);
+        let show = MenuItem::new(crate::i18n::tr("Show Lenswright"), true, None);
+        let hide = MenuItem::new(crate::i18n::tr("Hide to tray"), true, None);
         let sep = PredefinedMenuItem::separator();
-        let quit = MenuItem::new("Quit Lenswright", true, None);
+        let quit = MenuItem::new(crate::i18n::tr("Quit Lenswright"), true, None);
         let menu = Menu::new();
         menu.append(&show).ok()?;
         menu.append(&hide).ok()?;
@@ -47,7 +47,7 @@ impl Tray {
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_icon(icon)
-            .with_tooltip("Lenswright - local AI server")
+            .with_tooltip("Lenswright")
             .build()
             .ok()?;
 

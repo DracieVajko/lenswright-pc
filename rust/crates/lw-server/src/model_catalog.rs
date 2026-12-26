@@ -54,10 +54,11 @@ fn catalog_kind(file: &ModelFile) -> &'static str {
 
 fn engine_for(kind: &str) -> &'static str {
     match kind {
-        "image" => "stable-diffusion.cpp",
+        "image" | "upscale" => "stable-diffusion.cpp",
         "audio" => "whisper.cpp",
         "vlm" => "llama.cpp-omni",
-        "upscale" | "ocr" | "restoration" => "onnxruntime",
+        // Kept on the disk, but no built-in engine runs these files.
+        "ocr" | "restoration" => "none",
         _ => "custom",
     }
 }

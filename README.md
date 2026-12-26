@@ -2,7 +2,7 @@
 
 Local-first AI workbench for the PC (Windows, macOS, Linux). One
 OpenAI-compatible server, one model catalogue, one WebUI - everything runs on
-your own hardware. Version **0.9.2**.
+your own hardware. Version **0.9.3**.
 
 **Repository:** `DracieVajko/lenswright-pc` · **Android app:**
 [DracieVajko/lenswright-android](https://github.com/DracieVajko/lenswright-android).
@@ -12,38 +12,47 @@ your own hardware. Version **0.9.2**.
 - **Audio transcription & translation** (whisper.cpp)
 - **Vision, OCR, upscaling, restoration, FFmpeg media tools** and a live
   transcription WebSocket
-- **One unified model catalogue** shared with the Android app over the LAN API
-- Runs as a normal app, a 24/7 Windows service, a systemd unit or a launchd
-  agent - with lazy model loading to keep RAM low
+- **A short catalogue of models that work as they are**, plus an overview list
+  shared with the Android app
+- Runs as a normal app, a Windows service, a systemd unit or a launchd agent.
+  A model is in memory only while it works
 
 ## Installation
 
-### Prebuilt (recommended)
+### Ready to use
 
-Download the latest release from
+Download a file from
 [GitHub Releases](https://github.com/DracieVajko/lenswright-pc/releases):
 
-| Platform | File | Notes |
+| System | File | How |
 |---|---|---|
-| Windows | `Lenswright-0.9.2-windows-x64-setup.exe` | System installer: Program Files, all-users Start Menu (Windows search finds it), uninstall entry in Settings > Apps, optional login autostart + 24/7 background service; or `-portable.zip` without installing (first launch registers itself in search) |
-| macOS | `Lenswright-0.9.2-macos-<arch>.dmg` (or `.zip`) | Open the `.dmg` and drag `Lenswright.app` onto Applications (or unzip and move it there); typing “Lenswright” in Spotlight then opens it |
-| Linux | `Lenswright-0.9.2-linux-x64.tar.gz` | Extract, run `./install-desktop.sh` once (add `--system` with sudo for all users; registers it in the app launcher search), then launch `Lenswright/lenswright`; `./uninstall-desktop.sh` removes the registration |
+| Windows 10/11 | `Lenswright-0.9.3-windows-x64-setup.exe` | Run it. It installs for all users (asks for an administrator), adds Lenswright to the Start menu and to Settings > Apps, and can start it at sign-in or as a background service |
+| Windows, without installing | `Lenswright-0.9.3-windows-x64-portable.zip` | Unpack it anywhere and start `lenswright.exe` |
+| macOS (Apple silicon) | `Lenswright-0.9.3-macos-arm64.dmg` or `.zip` | Drag Lenswright to Applications |
+| macOS (Intel) | `Lenswright-0.9.3-macos-x64.dmg` or `.zip` | The same; see the engines below |
+| Linux x64 / arm64 | `Lenswright-0.9.3-linux-x64.tar.gz` / `-linux-arm64.tar.gz` | Unpack, run `./install-desktop.sh` once so that it appears among your applications, then start `lenswright`. `./uninstall-desktop.sh` takes it out again |
 
-All three: after the first launch the app registers itself in the OS
-search/launcher (and keeps that entry pointing at the current exe), so
-typing **Lenswright** opens the app window directly. Login autostart
-(Settings → Startup) is the separate, minimized entry — see
-`docs/DEPLOY.md`.
+Every file has a `.sha256` file next to it. The files are not signed with a
+paid certificate, so Windows SmartScreen and macOS warn at the first start: on
+Windows choose *More info > Run anyway*, on macOS allow it in *System
+Settings > Privacy & Security*.
 
-The Windows installer asks for admin rights because it installs for all users;
-the portable zip needs none. The base app
-ships **no inference engines or model weights**; nothing from the build
-machine's local `.tools`, `models/`, or runtime packages is packaged. On
-demand, the engine catalog detects the CPU/GPU/NPU and downloads only the
-matching pinned engine package (`llama-cpp`, `whisper-cpp`, `sd-cpp`,
-`ffmpeg`) from upstream releases with SHA-256 verification; model weights are
-downloaded separately when selected. See `docs/RUNTIME-PACKAGES.md` and
-`GET /v1/runtime-catalog`.
+**Updates:** Settings > Updates looks for a new version, checks its SHA-256 and
+installs it (Windows, Linux) or opens the download page (macOS).
+
+**Engines and models are not included.** Lenswright offers them when a page
+needs them: *Models > Engines* and *Models > Catalogue*. Everything is checked
+against a pinned SHA-256. Not every engine exists for every system:
+
+| Engine | Windows x64 | Linux x64 | Linux arm64 | macOS Apple silicon | macOS Intel |
+|---|---|---|---|---|---|
+| llama.cpp (chat, descriptions, reading text) | yes | yes | yes | yes | no |
+| stable-diffusion.cpp (pictures) | yes | yes | no | yes | no |
+| whisper.cpp (speech to text) | yes | yes | yes | no | no |
+| FFmpeg (sound and video) | yes | yes | yes | no | no |
+
+Where an engine is missing, a program you installed yourself can be used, for
+example `lw-native --whisper-cli /path/to/whisper-cli`.
 
 ### From source
 
@@ -55,7 +64,7 @@ cd lenswright-pc
 .\build_lw_native.ps1          # builds lw-native.exe and the native app lenswright.exe
 # optional: the full system installer (Program Files + all-users Start
 # Menu + Settings > Apps entry), needs Inno Setup 6:
-iscc /DAppVersion=0.9.2 windows\lenswright.iss   # -> dist\Lenswright-0.9.2-windows-x64-setup.exe
+iscc /DAppVersion=0.9.3 windows\lenswright.iss   # or everything at once: scripts/release.sh
 ```
 
 ### Linux / macOS
@@ -77,21 +86,14 @@ Or run the server headless (WebUI at http://127.0.0.1:8101/webui, for the
 Android app, other clients, or a browser):
 
 ```bash
-lw-native --headless --models ./models --port 8101
+lw-native --models ./models --port 8101
 ```
 
-The native app (`lw-gui` → `lenswright.exe` / `lenswright`) embeds the same
-`lw-server` and provides the UI with egui in the same order as the WebUI and
-the Android app: Overview, Generate, Transcribe, Upscale, Caption,
-Edit & Inpaint, Tools, Voice, Outputs, Models, Settings, Tasks. It builds on
-Windows, macOS and Linux (CI builds all three).
-
-The desktop app also keeps a Start Menu shortcut, starts minimized when asked
-(Settings -> Startup or `--minimized`), and closing the window minimizes it -
-the server keeps running in the background.
-
-> The native app requires no WebView (the old `lw-desktop` WebView shell was
-> removed).
+The desktop app has the pages Overview, Generate, Edit, Upscale, Describe,
+Transcribe, Voice, Chat, Outputs, Models, Tasks and Settings, in English and
+Slovak, light and dark, with five accent colours. Closing its window leaves the
+server running in the tray unless you switch that off in Settings. Details:
+[`docs/DESKTOP.md`](docs/DESKTOP.md).
 
 > The `pc/` folder is the legacy Python/FastAPI server kept for reference and
 > Python-only tooling; its installers live under `pc/scripts/install-legacy.*`.
@@ -118,7 +120,7 @@ routes to the PC server or answers an honest 503.
 |---|---|
 | `rust/` | Rust workspace: the server and the native app |
 | `rust/crates/lw-server` | Axum HTTP server: OpenAI-shaped API + WebUI |
-| `rust/crates/lw-native` | The headless server binary: config, settings, lazy loading, service install |
+| `rust/crates/lw-native` | The headless server: command line, sign-in start, Windows service |
 | `rust/crates/lw-gui` | The native desktop app (`lenswright`): egui UI for Windows, macOS and Linux, embeds `lw-server` |
 | `rust/crates/lw-engine` | Model discovery, process runners for sd-cli / llama-mtmd-cli / whisper.cpp, FFmpeg builders |
 | `rust/crates/lw-gguf`, `lw-mmap`, `lw-moe` | GGUF reader, memory-mapped loading, MoE expert cache |
@@ -149,10 +151,10 @@ belongs to.
 
 ## Models
 
-The catalogue is one merged list (`data/catalogue/` → `/v1/catalogue/models`)
-covering PC and Android: 72 models with ids, sizes, RAM/VRAM targets, licences,
-download links, per-platform fit and a live compatibility verdict for *this*
-machine.
+`data/catalogue/ready.json` lists the models the built-in engines run as they
+are, with exact files and checksums; the desktop app offers these. The larger
+overview (`/v1/catalogue/models`) also describes models for Android and for
+other programs. An entry there does not mean Lenswright can run it.
 
 ```bash
 # see the whole catalogue with your device's fit
@@ -171,25 +173,20 @@ A model is not "supported" just because it downloaded: the server reports
 runtime execution separately and answers `503` with a reason when an engine or
 runtime is missing.
 
-### Running on almost anything
+### Memory
 
-Every entry is rated against the current machine (RAM, free disk, runtime) and
-reports `READY`, `INSUFFICIENT_MEMORY`, `INSUFFICIENT_DISK` or
-`RUNTIME_MISSING`. The server works with CPU-only inference, and the model
-loader unloads idle models after 15 minutes by default, so small machines can
-run big models one at a time.
+Every engine is a separate process that loads its model, does one job and ends,
+so an idle Lenswright uses little memory. One engine works at a time by default
+(`--max-engines`). Overview entries are rated against this computer (`READY`,
+`INSUFFICIENT_MEMORY`, `INSUFFICIENT_DISK`, `RUNTIME_MISSING`).
 
-## 24/7 operation
+## Running all the time
 
-```cmd
-lw-native --install-service      :: Windows service, auto-start, restart on crash
-sc start Lenswright
-```
-
-Login autostart (starting minimized) is in the app under **Settings → Startup** and in the WebUI Settings; it uses the Windows Run key, a macOS LaunchAgent or an XDG autostart entry. Linux (systemd) and macOS (launchd) service units are in [`docs/DEPLOY.md`](docs/DEPLOY.md).
-
-Low-RAM defaults: one engine at a time (`--max-engines 1`), lazy loading
-(`--lazy-load-timeout 900`, configurable in `settings.json`).
+- **At sign-in:** Settings > Start when I sign in, or `lw-native --enable-autostart`.
+- **Windows service:** `lw-native --install-service` as an administrator. It
+  starts with Windows, runs under the limited account *LocalService* and is
+  started again after a failure.
+- **Linux (systemd) and macOS (launchd):** see [`docs/DEPLOY.md`](docs/DEPLOY.md).
 
 ## Android
 
@@ -197,8 +194,8 @@ The Android app talks to this server over the same OpenAI-compatible API:
 
 - USB: `adb reverse tcp:8101 tcp:8101` then use `http://127.0.0.1:8101`
   (helper: `tools/adb-connect.ps1`)
-- LAN: run with `--bind 0.0.0.0` and use `http://<pc-ip>:8101`
-- Optional API token: `server.api_token` in settings, sent as
+- LAN: Settings > Allow devices on my network (or `--bind 0.0.0.0`) and use
+  `http://<pc-ip>:8101`. A password (API token) is required, sent as
   `Authorization: Bearer ...`
 
 Details: [`docs/DEPLOY.md`](docs/DEPLOY.md#android-app--pc).
@@ -232,8 +229,8 @@ Rust:
 
 ```bash
 cd rust
-cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native -p lw-cli -p lw-gui
-cargo clippy -p lw-server -p lw-gui -p lw-cli -p lw-native
+cargo test --workspace
+cargo clippy --workspace --all-targets
 cargo fmt --all -- --check
 ```
 
@@ -254,6 +251,9 @@ Optional stacks (not in the base requirements):
 pip install -r pc/requirements-cad.txt   # 3D/CAD: cad + build123d (OCP)
 ```
 
+`.github/workflows/release.yml` builds, starts and publishes the files for all
+systems when a tag `pc-v<version>` is pushed; see `scripts/release.sh`.
+
 CI runs formatting, clippy, tests and a release build on **Windows, macOS and
 Linux**, plus `cargo audit` (`.github/workflows/rust.yml`); the Python suite and
 the WebUI browser tests run in `.github/workflows/python.yml` and
@@ -265,20 +265,21 @@ Architecture notes: [`rust/README.md`](rust/README.md),
 
 ## Security
 
-- Binds `127.0.0.1` by default; LAN access is a setting (`listen_lan` in
-  `native.json` or `--bind 0.0.0.0`).
+- Binds `127.0.0.1` by default; LAN access is a setting (or `--bind 0.0.0.0`).
 - When listening on the LAN, `/v1/*` requires `Authorization: Bearer <token>`
   (set `LENSWRIGHT_API_TOKEN`, or save an API token in Settings and restart).
   Without a token the desktop app stays on this PC and says so in Settings; the
   headless server refuses to start. `/health` and `/webui` stay open.
 - Every response carries CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options:
-  nosniff` and a Referrer-Policy; cross-origin writes are rejected.
-- Model download URLs are validated (no loopback/private/link-local targets)
+  nosniff` and a Referrer-Policy; requests from other web sites and with a
+  foreign `Host` name are rejected.
+- Model download URLs are validated (no loopback/private/link-local targets,
+  also after redirects)
   and the raw ffmpeg endpoint rejects file-reading flags.
 - Never expose port 8101 directly to the internet; use a LAN firewall or a
   private overlay network.
 - Scanned with gitleaks, semgrep, trivy, cargo-audit and OSV-Scanner; the last
-  audit is in [`docs/security/2026-12-17-security-audit.md`](docs/security/2026-12-17-security-audit.md).
+  review is in [`docs/security/2026-12-26-security-review.md`](docs/security/2026-12-26-security-review.md).
 
 ## Licence
 

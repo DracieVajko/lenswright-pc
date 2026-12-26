@@ -4,6 +4,22 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use tokio::process::Command;
 
+/// A command that never flashes a console window.
+///
+/// The desktop app has no console, so on Windows every console program it
+/// starts (curl, tar, reg, the engines) would open its own for a moment.
+pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// Resolve a bare program name through PATH (and PATHEXT on Windows), or
 /// accept an explicit path as-is. `Command::new("ffmpeg")` would work on its
 /// own, but we check existence first to return a clear error.
@@ -82,7 +98,7 @@ pub async fn run(
 ) -> Result<CommandOutput> {
     let program = resolve_program(bin)
         .ok_or_else(|| anyhow::anyhow!("engine binary not found: {}", bin.display()))?;
-    let mut command = Command::new(&program);
+    let mut command = Command::from(quiet(&program));
     command.args(args).kill_on_drop(true);
     for (key, value) in env {
         command.env(key, value);
@@ -115,7 +131,7 @@ pub async fn run_with_stdin(
     use tokio::io::AsyncWriteExt;
     let program = resolve_program(bin)
         .ok_or_else(|| anyhow::anyhow!("engine binary not found: {}", bin.display()))?;
-    let mut command = Command::new(&program);
+    let mut command = Command::from(quiet(&program));
     command
         .args(args)
         .stdin(std::process::Stdio::piped())

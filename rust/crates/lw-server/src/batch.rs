@@ -90,6 +90,7 @@ fn image_request(job: &Value) -> ImageRequest {
 
 fn op_request(job: &Value) -> ImageOpRequest {
     ImageOpRequest {
+        scale: job.get("scale").and_then(|v| v.as_u64()).map(|v| v as u32),
         image: field(job, "image").to_string(),
         mask: field(job, "mask").to_string(),
         prompt: field(job, "prompt").to_string(),

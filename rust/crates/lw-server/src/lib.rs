@@ -3,6 +3,7 @@
 //! sidecar; the Python app can keep its WebUI and agents while pointing local
 //! inference here.
 
+pub mod active;
 pub mod audio;
 pub mod auth;
 pub mod autostart;
@@ -13,15 +14,17 @@ pub mod documents;
 pub mod hardware;
 pub mod image_ops;
 pub mod jobs;
-pub mod lazy_loader;
 pub mod live;
+pub mod llm;
 pub mod management;
 pub mod media;
 pub mod model_catalog;
 pub mod models;
+pub mod net;
 pub mod origin;
 pub mod outputs;
 pub mod parity;
+pub mod paths;
 pub mod realtime;
 pub mod registry;
 pub mod runtime_catalog;
@@ -52,7 +55,6 @@ use serde_json::{json, Value};
 use crate::auth::AuthConfig;
 use axum::http::Request;
 use jobs::JobRegistry;
-use lazy_loader::LazyModelManager;
 use outputs::OutputStore;
 use settings::SecretsStore;
 
@@ -67,11 +69,16 @@ async fn security_headers(req: Request<axum::body::Body>, next: Next) -> Respons
     headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
+        HeaderValue::from_static("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"),
     );
     headers.insert(
         header::REFERRER_POLICY,
-        HeaderValue::from_static("strict-origin-when-cross-origin"),
+        HeaderValue::from_static("no-referrer"),
+    );
+    // Other sites may not embed pictures or data from this server.
+    headers.insert(
+        "cross-origin-resource-policy",
+        HeaderValue::from_static("same-origin"),
     );
     res
 }
@@ -96,8 +103,11 @@ pub struct AppState {
     pub task_registry: tasks::TaskRegistry,
     pub secrets: SecretsStore,
     pub timeout: Duration,
-    /// Lazy model manager for minimal RAM usage.
-    pub lazy_models: Option<std::sync::Arc<LazyModelManager>>,
+    /// Engines working right now, each with its model in memory.
+    pub active: active::ActiveEngines,
+    /// Runs as a background service: no desktop to show a window on and no
+    /// right to replace its own program files.
+    pub is_service: bool,
     /// Arguments registered with the login-autostart entry (host-specific:
     /// `--minimized` for the desktop app, `--headless` for lw-native).
     pub autostart_args: Vec<String>,
@@ -105,10 +115,17 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(models_dir: impl Into<PathBuf>) -> Self {
-        let models_root: PathBuf = models_dir.into();
         let data_dir = std::env::var_os("LW_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("data"));
+        Self::with_data_dir(models_dir, data_dir)
+    }
+
+    /// Everything the server writes (outputs, jobs, tasks, settings) goes
+    /// under `data_dir`.
+    pub fn with_data_dir(models_dir: impl Into<PathBuf>, data_dir: impl Into<PathBuf>) -> Self {
+        let models_root: PathBuf = models_dir.into();
+        let data_dir: PathBuf = data_dir.into();
         Self {
             models_dir: models_root.clone(),
             sd_cli: std::env::var_os("LW_SD_CLI").map(PathBuf::from),
@@ -138,12 +155,13 @@ impl AppState {
             task_registry: tasks::TaskRegistry::new(
                 std::env::var_os("LW_TASKS_FILE")
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("tasks.json")),
+                    .unwrap_or_else(|| tasks::default_file(&data_dir)),
             ),
             secrets: SecretsStore::new(data_dir.join("secrets.json")),
             data_dir,
             timeout: Duration::from_secs(lw_engine::DEFAULT_TIMEOUT_SECS),
-            lazy_models: None,
+            active: active::ActiveEngines::default(),
+            is_service: false,
             autostart_args: vec!["--minimized".to_string()],
         }
     }
@@ -177,7 +195,7 @@ impl AppState {
     }
 
     pub fn ffmpeg_path(&self) -> PathBuf {
-        if self.ffmpeg != PathBuf::from("ffmpeg") {
+        if self.ffmpeg != *"ffmpeg" {
             self.ffmpeg.clone()
         } else {
             self.managed_binary(&["ffmpeg"])
@@ -186,7 +204,7 @@ impl AppState {
     }
 
     pub fn ffprobe_path(&self) -> PathBuf {
-        if self.ffprobe != PathBuf::from("ffprobe") {
+        if self.ffprobe != *"ffprobe" {
             self.ffprobe.clone()
         } else {
             self.managed_binary(&["ffprobe"])
@@ -237,8 +255,7 @@ where
     post(handler).layer(axum::extract::DefaultBodyLimit::max(limit))
 }
 
-pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
-    tracing::info!("device role: {device_role}");
+pub fn router(state: AppState, listen_lan: bool) -> Router {
     let auth = AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), listen_lan);
     Router::new()
         .route("/", get(webui))
@@ -350,6 +367,8 @@ pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
         .route("/v1/jobs/{rid}/cancel", post(cancel_job))
         .route("/v1/settings", get(get_settings))
         .route("/v1/settings/secrets", get(get_secrets).put(put_secrets))
+        .route("/v1/settings/secrets/test/llm", post(test_llm))
+        .route("/v1/settings/secrets/test/hf", post(test_hf))
         .route("/v1/autostart", get(autostart_info).post(set_autostart))
         .route("/v1/ffmpeg/presets", get(media::presets))
         .route("/v1/ffmpeg/convert-video", upload(media::convert_video))
@@ -378,6 +397,7 @@ pub fn router(state: AppState, listen_lan: bool, device_role: &str) -> Router {
         .layer(axum::middleware::from_fn(
             origin::reject_cross_origin_writes,
         ))
+        .layer(axum::middleware::from_fn(origin::reject_foreign_hosts))
         .layer(axum::middleware::from_fn_with_state(
             auth.clone(),
             auth::auth_middleware,
@@ -457,6 +477,7 @@ async fn delete_output(
 /// Open the outputs folder in the OS file manager (no request body).
 async fn open_output_folder(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let root = state.outputs.root().to_path_buf();
+    let _ = std::fs::create_dir_all(&root);
     open_target(&root, true).map_err(ApiError::Unavailable)?;
     Ok(Json(json!({
         "opened": true,
@@ -486,76 +507,23 @@ async fn open_output_file(
     Ok(Json(json!({"opened": true, "path": rel})))
 }
 
-/// Open a file with its default application (Notepad, Photos, media player...)
-/// or a folder in the file manager. Never reveals the parent folder for a file.
+/// Open a file with its usual program, or a folder in the file manager.
+///
+/// Only pictures, sound, video, text and documents: opening a program would
+/// start it.
 fn open_target(path: &Path, folder: bool) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        if folder {
-            return std::process::Command::new("explorer.exe")
-                .arg(path)
-                .spawn()
-                .map(|_| ())
-                .map_err(|e| format!("no file opener: {e}"));
-        }
-        // ShellExecuteW instead of `cmd /C start`: no shell re-parsing, so a
-        // file name containing &, | or quotes cannot inject a command.
-        #[link(name = "shell32")]
-        extern "system" {
-            fn ShellExecuteW(
-                hwnd: *mut core::ffi::c_void,
-                operation: *const u16,
-                file: *const u16,
-                parameters: *const u16,
-                directory: *const u16,
-                show: i32,
-            ) -> isize;
-        }
-        fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
-            use std::os::windows::ffi::OsStrExt;
-            s.encode_wide().chain(std::iter::once(0)).collect()
-        }
-        let file = wide(path.as_os_str());
-        let code = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                file.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                1, // SW_SHOWNORMAL
-            )
-        };
-        // ShellExecuteW returns a fake HINSTANCE; > 32 means success.
-        if code > 32 {
-            Ok(())
-        } else {
-            Err(format!("ShellExecuteW failed with code {code}"))
-        }
+    if !folder && content_type(path) == "application/octet-stream" {
+        return Err(
+            "This type of file cannot be opened from here. Open the folder instead.".into(),
+        );
     }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open")
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("no file opener: {e}"))
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(path)
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("no file opener: {e}"))
-    }
+    lw_engine::open::path(path)
 }
 
 pub async fn serve(
     state: AppState,
     addr: std::net::SocketAddr,
     listen_lan: bool,
-    device_role: String,
 ) -> anyhow::Result<()> {
     require_lan_auth(&state, listen_lan)?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -564,7 +532,7 @@ pub async fn serve(
         state.models_dir.display()
     );
     spawn_scheduler(state.clone());
-    axum::serve(listener, router(state, listen_lan, &device_role))
+    axum::serve(listener, router(state, listen_lan))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
@@ -578,11 +546,10 @@ pub async fn serve_listener(
     state: AppState,
     listener: tokio::net::TcpListener,
     listen_lan: bool,
-    device_role: String,
 ) -> anyhow::Result<()> {
     require_lan_auth(&state, listen_lan)?;
     spawn_scheduler(state.clone());
-    axum::serve(listener, router(state, listen_lan, &device_role)).await?;
+    axum::serve(listener, router(state, listen_lan)).await?;
     Ok(())
 }
 
@@ -658,17 +625,12 @@ async fn image_progress(AxumPath(id): AxumPath<String>) -> Json<Value> {
     Json(json!({"id": id, "status": "unknown", "step": 0, "total": 0, "percent": 0}))
 }
 
-async fn update_check() -> Json<Value> {
-    let result = tokio::task::spawn_blocking(update::check)
-        .await
-        .unwrap_or_else(|e| json!({"update_available": false, "error": e.to_string()}));
-    Json(result)
+async fn update_check(State(state): State<AppState>) -> Json<Value> {
+    Json(update::check(state.is_service).await)
 }
 
-async fn update_apply() -> (StatusCode, Json<Value>) {
-    let (ok, value) = tokio::task::spawn_blocking(update::apply)
-        .await
-        .unwrap_or_else(|e| (false, json!({"success": false, "message": e.to_string()})));
+async fn update_apply(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
+    let (ok, value) = update::apply(&state.data_dir, state.is_service).await;
     let status = if ok {
         StatusCode::OK
     } else {
@@ -756,15 +718,11 @@ async fn preflight_model(
         body.model.clone()
     };
     let path = catalogue::find_path(&state.models_dir, &requested).or_else(|| {
-        let dir = state.models_dir.join(&requested);
-        if dir.is_dir() {
-            discover(&dir)
-                .into_iter()
-                .max_by_key(|m| m.size_bytes)
-                .map(|m| m.path)
-        } else {
-            None
-        }
+        let dir = catalogue::find_inside(&state.models_dir, &requested)?;
+        discover(&dir)
+            .into_iter()
+            .max_by_key(|m| m.size_bytes)
+            .map(|m| m.path)
     });
     let Some(path) = path else {
         let custom = state
@@ -991,48 +949,27 @@ async fn cleanup_temp(Json(body): Json<CleanupBody>) -> Json<Value> {
 }
 
 async fn resident_models(State(state): State<AppState>) -> Json<Value> {
-    let mut resident: Vec<Value> = Vec::new();
-    if let Some(lazy) = &state.lazy_models {
-        for e in lazy.loaded_entries() {
-            resident.push(json!({
-                "id": e.id,
-                "model": e.model,
-                "memory_mb": e.memory_mb,
-                "loaded_secs": e.loaded_secs,
-                "idle_secs": e.idle_secs,
-            }));
-        }
-    }
+    let resident = state.active.list();
     let loaded = !resident.is_empty();
     let note = if loaded {
-        "A model is resident and ready; it unloads after the idle timeout."
-    } else if state.lazy_models.is_some() {
-        "No model is loaded. The next job loads one on demand."
+        "This model is in memory while its job runs. The memory is free again right after."
     } else {
-        "No model is loaded. Engines run as child processes and exit after each job."
+        "No model is in memory. The next job loads the model it needs and frees it at the end."
     };
     Json(json!({"loaded": loaded, "resident": resident, "note": note}))
 }
 
-async fn curl_json(args: &[&str]) -> Result<Value, String> {
-    let output = tokio::process::Command::new("curl")
-        .args(["-sL", "--fail", "--max-time", "30"])
-        .args(args)
-        .output()
-        .await
-        .map_err(|e| format!("cannot start curl: {e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!(
-                "HuggingFace request failed (curl exit {:?}); the repo may be missing or gated",
-                output.status.code()
-            )
-        } else {
-            stderr
-        });
+/// Percent-encode one query value.
+fn encode_query(text: &str) -> String {
+    models::encode_repo_path(text).replace('/', "%2F")
+}
+
+fn hf_options(token: &Option<String>) -> net::Options<'_> {
+    net::Options {
+        https_only: true,
+        hf_token: token.as_deref(),
+        max_bytes: Some(32 * 1024 * 1024),
     }
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("bad JSON from HuggingFace: {e}"))
 }
 
 async fn find_models(
@@ -1055,14 +992,14 @@ async fn find_models(
             json!({"models": items, "count": items.len(), "source": "local"}),
         ));
     }
-    let value = curl_json(&[
-        "--get",
-        "https://huggingface.co/api/models",
-        "--data-urlencode",
-        &format!("search={needle}"),
-        "--data-urlencode",
-        &format!("limit={limit}"),
-    ])
+    let token = state.secrets.hf_token();
+    let value = net::get_json(
+        &format!(
+            "https://huggingface.co/api/models?search={}&limit={limit}",
+            encode_query(&needle)
+        ),
+        &hf_options(&token),
+    )
     .await
     .map_err(ApiError::Unavailable)?;
     let rows = value.as_array().ok_or_else(|| {
@@ -1154,6 +1091,37 @@ struct TextProcessBody {
     operation: Option<String>,
 }
 
+/// Change a text with the configured text model, or with the local one.
+pub(crate) async fn edit_text(
+    state: &AppState,
+    instruction: &str,
+    text: &str,
+) -> Result<String, ApiError> {
+    let system = "You edit text. Return only the resulting text, no explanation.";
+    let prompt = format!("Task: {instruction}\n\nText:\n{text}");
+    if let Some(provider) = llm::Provider::configured(&state.secrets) {
+        return provider
+            .ask(system, &prompt)
+            .await
+            .map_err(ApiError::Unavailable);
+    }
+    let outcome = run_les(
+        state,
+        "",
+        &prompt,
+        Some(system.into()),
+        2048,
+        8192,
+        4,
+        0.3,
+        None,
+        1,
+        None,
+    )
+    .await?;
+    Ok(outcome.text)
+}
+
 async fn text_process(
     State(state): State<AppState>,
     Json(body): Json<TextProcessBody>,
@@ -1166,29 +1134,18 @@ async fn text_process(
         .or(body.instruction)
         .unwrap_or_else(|| "cleanup".into());
     let lang = body.target_lang.unwrap_or_else(|| "sk".into());
-    let prompt = format!(
-        "Task: {operation}. Target language: {lang}.\n\nText:\n{}",
-        body.text
-    );
-    let outcome = run_les(
+    let started = Instant::now();
+    let text = edit_text(
         &state,
-        "",
-        &prompt,
-        Some("You edit text. Return only the resulting text, no explanation.".into()),
-        512,
-        4096,
-        4,
-        0.3,
-        None,
-        1,
-        None,
+        &format!("{operation}. Target language: {lang}."),
+        &body.text,
     )
     .await?;
     Ok(Json(json!({
-        "text": outcome.text,
+        "text": text,
         "operation": operation,
         "target_lang": lang,
-        "elapsed": outcome.elapsed,
+        "elapsed": started.elapsed().as_secs_f64(),
     })))
 }
 
@@ -1221,24 +1178,11 @@ async fn uninstall_model(
     Ok(Json(json!({"id": body.id, "removed": removed})))
 }
 
-async fn release_model(State(state): State<AppState>, Json(body): Json<WarmBody>) -> Json<Value> {
-    let mut released = false;
-    if let Some(lazy) = &state.lazy_models {
-        let id = body.model.trim();
-        if !id.is_empty() {
-            released = lazy.unload_model(id).await;
-        }
-    }
+async fn release_model(Json(body): Json<WarmBody>) -> Json<Value> {
     Json(json!({
         "model": body.model,
-        "released": released,
-        "reason": if released {
-            "unloaded from the resident set"
-        } else if state.lazy_models.is_some() {
-            "no resident model with that id"
-        } else {
-            "engines are process-backed; no resident model is tracked"
-        },
+        "released": false,
+        "reason": "Nothing to free: every engine gives its memory back when its job ends.",
     }))
 }
 
@@ -1254,6 +1198,9 @@ struct AddModelBody {
     label: String,
     #[serde(default)]
     repo_id: String,
+    /// A model of the built-in list (`ready` in /v1/catalogue/models).
+    #[serde(default)]
+    ready_id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1282,6 +1229,20 @@ async fn add_custom_model(
     State(state): State<AppState>,
     Json(body): Json<AddModelBody>,
 ) -> Result<Json<Value>, ApiError> {
+    if !body.ready_id.is_empty() {
+        let manager = &state.model_manager;
+        let entry = manager
+            .add_ready(&body.ready_id)
+            .map_err(ApiError::BadRequest)?;
+        let started = manager
+            .start_download(&body.ready_id, state.secrets.hf_token())
+            .map_err(ApiError::BadRequest)?;
+        return Ok(Json(json!({
+            "id": body.ready_id,
+            "name": entry["label"],
+            "state": started["state"],
+        })));
+    }
     if !body.url.trim().is_empty() {
         return state
             .model_manager
@@ -1296,10 +1257,14 @@ async fn add_custom_model(
     if !valid_repo_id(repo) {
         return Err(ApiError::BadRequest(format!("invalid repo_id: {repo}")));
     }
-    let info = curl_json(&[&format!(
-        "https://huggingface.co/api/models/{}",
-        models::encode_repo_path(repo)
-    )])
+    let token = state.secrets.hf_token();
+    let info = net::get_json(
+        &format!(
+            "https://huggingface.co/api/models/{}",
+            models::encode_repo_path(repo)
+        ),
+        &hf_options(&token),
+    )
     .await
     .map_err(ApiError::Unavailable)?;
     let files: Vec<String> = info["siblings"]
@@ -1343,7 +1308,7 @@ async fn add_custom_model(
     let id = entry["id"].as_str().unwrap_or("").to_string();
     let state_value = state
         .model_manager
-        .start_download(&id)
+        .start_download(&id, token)
         .map_err(ApiError::BadRequest)?;
     Ok(Json(json!({
         "id": id,
@@ -1372,7 +1337,7 @@ async fn install_custom_model(
 ) -> Result<Json<Value>, ApiError> {
     state
         .model_manager
-        .start_download(&body.id)
+        .start_download(&body.id, state.secrets.hf_token())
         .map(Json)
         .map_err(ApiError::BadRequest)
 }
@@ -1495,15 +1460,29 @@ async fn runtime_packages_list(State(state): State<AppState>) -> Json<Value> {
     Json(json!({"packages": items, "count": items.len()}))
 }
 
+/// Install an engine from an explicit artifact. The file is later executed, so
+/// only downloads of the pinned catalogue are accepted.
 async fn runtime_package_install(
     State(state): State<AppState>,
     AxumPath(runtime_id): AxumPath<String>,
     Json(artifact): Json<runtime_packages::Artifact>,
 ) -> Result<Json<Value>, ApiError> {
-    runtime_packages::install(&packages_dir(&state), &runtime_id, &artifact)
-        .await
-        .map(Json)
-        .map_err(ApiError::BadRequest)
+    let variant = runtime_catalog::variant_with(&runtime_id, &artifact.url, &artifact.sha256)
+        .ok_or_else(|| {
+            ApiError::BadRequest(
+                "Only engines from the built-in list can be installed (see /v1/runtime-catalog)."
+                    .into(),
+            )
+        })?;
+    runtime_catalog::install(
+        &state.runtime_packages_dir(),
+        &runtime_id,
+        Some(&variant),
+        true,
+    )
+    .await
+    .map(Json)
+    .map_err(ApiError::BadRequest)
 }
 
 async fn runtime_package_delete(
@@ -1685,16 +1664,78 @@ pub enum ApiError {
     Conflict(String),
     Unavailable(String),
     Internal(String),
+    /// Something the user can download in the app. `kind` is "engine" or
+    /// "model" and `id` says which one, so the window can offer it.
+    Missing {
+        kind: &'static str,
+        id: &'static str,
+        detail: String,
+    },
+}
+
+/// A program that does the work is not installed yet.
+pub(crate) fn engine_missing(id: &'static str) -> ApiError {
+    let (name, purpose) = match id {
+        "sd-cpp" => ("stable-diffusion.cpp", "Working with pictures"),
+        "llama-cpp" => ("llama.cpp", "Text, captions and reading text in pictures"),
+        "whisper-cpp" => ("whisper.cpp", "Transcription"),
+        _ => ("FFmpeg", "Working with audio and video"),
+    };
+    ApiError::Missing {
+        kind: "engine",
+        id,
+        detail: format!("{purpose} needs the engine {name}. Download it in Models > Engines."),
+    }
+}
+
+/// The engine is there but has no model to work with.
+pub(crate) fn model_missing(id: &'static str) -> ApiError {
+    let what = match id {
+        "image" => "There is no image model yet.",
+        "audio" => "There is no Whisper model yet.",
+        _ => "There is no language model yet (it needs a GGUF file and its mmproj file).",
+    };
+    ApiError::Missing {
+        kind: "model",
+        id,
+        detail: format!("{what} Download one in Models > Catalogue."),
+    }
+}
+
+impl ApiError {
+    /// The text for the user.
+    pub fn message(&self) -> String {
+        match self {
+            ApiError::BadRequest(d)
+            | ApiError::NotFound(d)
+            | ApiError::Conflict(d)
+            | ApiError::Unavailable(d)
+            | ApiError::Internal(d)
+            | ApiError::Missing { detail: d, .. } => d.clone(),
+        }
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        if let ApiError::Missing { kind, id, detail } = self {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({
+                    "error": detail,
+                    "detail": detail,
+                    "missing": {"kind": kind, "id": id},
+                })),
+            )
+                .into_response();
+        }
         let (status, error) = match self {
             ApiError::BadRequest(d) => (StatusCode::BAD_REQUEST, d),
             ApiError::NotFound(d) => (StatusCode::NOT_FOUND, d),
             ApiError::Conflict(d) => (StatusCode::CONFLICT, d),
             ApiError::Unavailable(d) => (StatusCode::SERVICE_UNAVAILABLE, d),
             ApiError::Internal(d) => (StatusCode::INTERNAL_SERVER_ERROR, d),
+            ApiError::Missing { detail, .. } => (StatusCode::SERVICE_UNAVAILABLE, detail),
         };
         (
             status,
@@ -1724,13 +1765,10 @@ fn parse_size(size: &str) -> Result<(u32, u32), ApiError> {
 
 fn resolve_sd_model(state: &AppState, requested: &str) -> Option<PathBuf> {
     if !requested.is_empty() {
-        let direct = state.models_dir.join(requested);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        let dir = state.models_dir.join(requested);
-        if dir.is_dir() {
-            return find_sd_weights(&dir).into_iter().next();
+        match catalogue::find_inside(&state.models_dir, requested) {
+            Some(path) if path.is_file() => return Some(path),
+            Some(dir) => return find_sd_weights(&dir).into_iter().next(),
+            None => {}
         }
         return find_sd_weights(&state.models_dir)
             .into_iter()
@@ -1758,14 +1796,11 @@ pub(crate) async fn generate_image_value(
     if req.prompt.trim().is_empty() {
         return Err(ApiError::BadRequest("prompt is required".into()));
     }
-    let cli = state.sd_cli_path().ok_or_else(|| {
-        ApiError::Unavailable(
-            "sd-cli is not installed (install the sd-cpp runtime package: POST /v1/runtime-catalog/sd-cpp/install)".into(),
-        )
-    })?;
-    let model = resolve_sd_model_lazy(state, &req.model).ok_or_else(|| {
-        ApiError::Unavailable("no diffusion checkpoint under the models root".into())
-    })?;
+    let cli = state
+        .sd_cli_path()
+        .ok_or_else(|| engine_missing("sd-cpp"))?;
+    let model = resolve_sd_model(state, &req.model).ok_or_else(|| model_missing("image"))?;
+    let _running = state.active.start("stable-diffusion.cpp", &model);
     let (width, height) = parse_size(&req.size)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1888,30 +1923,25 @@ fn default_les_depth() -> u32 {
 }
 
 fn resolve_les_pair(state: &AppState, requested: &str) -> Option<(PathBuf, PathBuf)> {
-    let dir = if requested.is_empty() {
-        None
-    } else {
-        Some(state.models_dir.join(requested))
-    };
-    if let Some(dir) = dir {
+    if let Some(dir) = catalogue::find_inside(&state.models_dir, requested) {
         if dir.is_dir() {
             if let Some(pair) = find_les_pair(&dir) {
                 return Some(pair);
             }
         }
     }
-    if let Some(pair) = find_les_pair(&state.models_dir) {
-        return Some(pair);
-    }
-    let entries = std::fs::read_dir(&state.models_dir).ok()?;
-    for entry in entries.flatten() {
-        if entry.path().is_dir() {
-            if let Some(pair) = find_les_pair(&entry.path()) {
-                return Some(pair);
-            }
-        }
-    }
-    None
+    // A folder at a time first: a model must not get the projector of another.
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(&state.models_dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect();
+    folders.sort();
+    folders
+        .iter()
+        .find_map(|folder| find_les_pair(folder))
+        .or_else(|| find_les_pair(&state.models_dir))
 }
 
 struct LesOutcome {
@@ -1940,14 +1970,11 @@ async fn run_les(
         .acquire()
         .await
         .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
-    let cli = state.les_cli_path().ok_or_else(|| {
-        ApiError::Unavailable(
-            "llama.cpp is not installed (install the llama-cpp runtime package: POST /v1/runtime-catalog/llama-cpp/install)".into(),
-        )
-    })?;
-    let (model, mmproj) = resolve_les_pair_lazy(state, model_id).ok_or_else(|| {
-        ApiError::Unavailable("no GGUF + mmproj pair under the models root".into())
-    })?;
+    let cli = state
+        .les_cli_path()
+        .ok_or_else(|| engine_missing("llama-cpp"))?;
+    let (model, mmproj) = resolve_les_pair(state, model_id).ok_or_else(|| model_missing("text"))?;
+    let _running = state.active.start("llama.cpp", &model);
     let log = std::env::temp_dir().join(format!(
         "lw-les-{}.log",
         std::time::SystemTime::now()
@@ -2126,10 +2153,10 @@ async fn vision_ocr(
     .await
 }
 
-fn finish_job<T>(state: &AppState, job: &str, result: &Result<T, ApiError>) {
+pub(crate) fn finish_job<T>(state: &AppState, job: &str, result: &Result<T, ApiError>) {
     match result {
         Ok(_) => state.jobs.finish(job, "done", ""),
-        Err(e) => state.jobs.finish(job, "error", &format!("{e:?}")),
+        Err(e) => state.jobs.finish(job, "error", &e.message()),
     }
 }
 
@@ -2176,7 +2203,7 @@ async fn chat_completions(
     State(state): State<AppState>,
     Json(req): Json<chat::ChatRequest>,
 ) -> Result<Response, ApiError> {
-    let prompt = chat::last_user_prompt(&req.messages);
+    let prompt = chat::conversation_prompt(&req.messages);
     if prompt.trim().is_empty() {
         return Err(ApiError::BadRequest(
             "messages must contain text content".into(),
@@ -2363,8 +2390,8 @@ async fn put_secrets(
 ) -> Result<Json<Value>, ApiError> {
     if auth.would_remove_required_token(&payload) {
         return Err(ApiError::BadRequest(
-            "the API token protects this server on the local network: switch to \
-             \"This PC only\" and restart before removing it"
+            "The API token protects this server on the local network. Switch off \
+             \"Allow devices on my network\" and restart before you remove it."
                 .to_string(),
         ));
     }
@@ -2373,6 +2400,33 @@ async fn put_secrets(
         .save(&payload)
         .map(Json)
         .map_err(ApiError::BadRequest)
+}
+
+/// Ask the configured text model for one word.
+async fn test_llm(State(state): State<AppState>) -> Json<Value> {
+    let Some(provider) = llm::Provider::configured(&state.secrets) else {
+        return Json(
+            json!({"ok": false, "error": "No text model is set. Choose a provider and save first."}),
+        );
+    };
+    let result = provider.ask("Answer with one word.", "Say OK.").await;
+    Json(match result {
+        Ok(text) => json!({"ok": true, "model": provider.model, "reply": text}),
+        Err(error) => json!({"ok": false, "error": error}),
+    })
+}
+
+/// Ask Hugging Face who the saved token belongs to.
+async fn test_hf(State(state): State<AppState>) -> Json<Value> {
+    let token = state.secrets.hf_token();
+    if token.is_none() {
+        return Json(json!({"ok": false, "error": "No Hugging Face token is saved."}));
+    }
+    let result = net::get_json("https://huggingface.co/api/whoami-v2", &hf_options(&token)).await;
+    Json(match result {
+        Ok(value) => json!({"ok": true, "user": value["name"]}),
+        Err(_) => json!({"ok": false, "error": "Hugging Face did not accept the token."}),
+    })
 }
 
 /// Small helper for the CLI: print the models root as JSON.
@@ -2388,59 +2442,6 @@ pub fn models_json(root: &Path) -> Value {
         })
         .collect();
     json!({"root": root.display().to_string(), "models": data})
-}
-
-/// Resolve an SD checkpoint and register it with the lazy model manager.
-///
-/// The manager keeps at most one model loaded and unloads it after the idle
-/// timeout, so peak RAM stays at one checkpoint.
-fn resolve_sd_model_lazy(state: &AppState, requested: &str) -> Option<PathBuf> {
-    let model_path = resolve_sd_model(state, requested)?;
-    if let Some(lazy_models) = &state.lazy_models {
-        let lazy = lazy_models.clone();
-        let model_id = if requested.trim().is_empty() {
-            model_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("model")
-                .to_string()
-        } else {
-            requested.to_string()
-        };
-        let path = model_path.clone();
-        tokio::spawn(async move {
-            if let Err(e) = lazy.get_model(&model_id, path).await {
-                tracing::warn!("lazy loader: {e}");
-            }
-            lazy.record_access(&model_id);
-        });
-    }
-    Some(model_path)
-}
-
-/// Resolve a LES checkpoint pair and register it with the lazy model manager.
-fn resolve_les_pair_lazy(state: &AppState, requested: &str) -> Option<(PathBuf, PathBuf)> {
-    let pair = resolve_les_pair(state, requested)?;
-    if let Some(lazy_models) = &state.lazy_models {
-        let lazy = lazy_models.clone();
-        let model_id = if requested.trim().is_empty() {
-            pair.0
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("model")
-                .to_string()
-        } else {
-            requested.to_string()
-        };
-        let path = pair.0.clone();
-        tokio::spawn(async move {
-            if let Err(e) = lazy.get_model(&model_id, path).await {
-                tracing::warn!("lazy loader: {e}");
-            }
-            lazy.record_access(&model_id);
-        });
-    }
-    Some(pair)
 }
 
 #[cfg(test)]
@@ -2507,7 +2508,7 @@ mod tests {
     #[tokio::test]
     async fn cross_origin_writes_are_rejected() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let request = |origin: &str| {
             Request::put("/v1/settings/secrets")
                 .header("host", "127.0.0.1:8102")
@@ -2530,7 +2531,7 @@ mod tests {
     #[tokio::test]
     async fn svg_route_sanitizes_and_stores() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let payload = json!({
             "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script><path d=\"M0 0 L5 5\" onclick=\"x()\"/></svg>",
             "request_id": "svg-test"
@@ -2572,7 +2573,7 @@ mod tests {
     #[tokio::test]
     async fn large_multipart_upload_is_accepted_and_spooled() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let big = vec![7u8; 3 * 1024 * 1024];
         let (boundary, body) = multipart_body(
             &[("name", "big"), ("kind", "custom"), ("engine", "custom")],
@@ -2607,7 +2608,7 @@ mod tests {
     #[tokio::test]
     async fn healthz_and_models() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
@@ -2626,7 +2627,7 @@ mod tests {
     #[tokio::test]
     async fn image_without_engine_is_503() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let body = json!({"prompt": "a cube"}).to_string();
         let res = app
             .oneshot(
@@ -2646,7 +2647,7 @@ mod tests {
         let dir = temp_models();
         let mut state = test_state(&dir);
         state.sd_cli = Some(dir.join("sd-cli"));
-        let app = router(state, false, "");
+        let app = router(state, false);
         let body = json!({"prompt": "a cube", "size": "big"}).to_string();
         let res = app
             .oneshot(
@@ -2664,7 +2665,7 @@ mod tests {
     #[tokio::test]
     async fn les_without_engine_is_503() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let body = json!({"prompt": "hello"}).to_string();
         let res = app
             .oneshot(
@@ -2707,7 +2708,7 @@ mod tests {
         );
         let mut state = test_state(&dir);
         state.les_cli = Some(fake);
-        let app = router(state, false, "");
+        let app = router(state, false);
         let body = json!({"prompt": "hi"}).to_string();
         let res = app
             .oneshot(
@@ -2768,7 +2769,7 @@ mod tests {
             b"weights",
         )
         .unwrap();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(
@@ -2801,7 +2802,7 @@ mod tests {
     #[tokio::test]
     async fn batch_routes_validate_and_report_unknown() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(
@@ -2834,7 +2835,7 @@ mod tests {
     #[tokio::test]
     async fn ffmpeg_presets_route_lists_every_group() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let res = app
             .oneshot(
                 Request::get("/v1/ffmpeg/presets")
@@ -2861,7 +2862,7 @@ mod tests {
         let rel = meta["path"].as_str().unwrap().to_string();
         let mut state = test_state(&dir);
         state.outputs = store;
-        let app = router(state, false, "");
+        let app = router(state, false);
         let res = app
             .clone()
             .oneshot(Request::get("/v1/outputs").body(Body::empty()).unwrap())
@@ -2911,7 +2912,7 @@ mod tests {
         state.ffmpeg = fake_ffmpeg;
         state.ffprobe = fake_ffprobe;
         state.outputs = OutputStore::new(dir.join("outputs"));
-        let app = router(state, false, "");
+        let app = router(state, false);
         let (boundary, body) =
             multipart_body(&[("preset", "mp3-128")], "tone.wav", b"RIFFfake-wav");
         let res = app
@@ -2937,7 +2938,7 @@ mod tests {
     #[tokio::test]
     async fn settings_and_secrets_routes() {
         let dir = temp_models();
-        let app = router(test_state(&dir), false, "");
+        let app = router(test_state(&dir), false);
         let res = app
             .clone()
             .oneshot(Request::get("/v1/settings").body(Body::empty()).unwrap())
@@ -2981,7 +2982,7 @@ mod tests {
         let dir = temp_models();
         let state = test_state(&dir);
         let id = state.jobs.start("test");
-        let app = router(state, false, "");
+        let app = router(state, false);
         let res = app
             .clone()
             .oneshot(Request::get("/v1/jobs").body(Body::empty()).unwrap())
@@ -3024,7 +3025,7 @@ mod tests {
         );
         let mut state = test_state(&dir);
         state.les_cli = Some(fake);
-        let app = router(state, false, "");
+        let app = router(state, false);
         let body = json!({
             "messages": [
                 {"role": "system", "content": "Be brief."},
@@ -3075,7 +3076,7 @@ mod tests {
         );
         let mut state = test_state(&dir);
         state.sd_cli = Some(fake);
-        let app = router(state, false, "");
+        let app = router(state, false);
         let body = json!({"prompt": "a cube"}).to_string();
         let res = app
             .oneshot(

@@ -1,369 +1,308 @@
-//! eframe shell mirroring the WebUI layout: top bar, sidebar, main panel with
-//! the tab content, the dark console panel and the recent-outputs panel.
+//! The window around the pages: side bar, page title, messages, questions,
+//! and what happens when the window is closed or hidden.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use egui::{RichText, Ui};
+use egui::{Align, Align2, Layout, Margin, RichText, Ui};
 
 use crate::app::{App, Tab};
-use crate::screens::fmt_elapsed;
-use crate::theme::{self, BtnKind};
+use crate::i18n::tr;
+use crate::theme::{self, Icon};
+
+/// Below this width the side bar shows only icons.
+const WIDE_FROM: f32 = 860.0;
+const FADE_SECONDS: f32 = 0.16;
 
 impl App {
-    fn console_ui(&mut self, ui: &mut Ui, ctx: &egui::Context) {
-        let pal = self.pal;
-        let on_accent = pal.on_brand;
-        let eyebrow_color = theme::mix(pal.brand_panel, pal.on_brand, 0.55);
-        let box_fill = theme::mix(pal.brand_panel, pal.on_brand, 0.06);
-        let box_border = theme::mix(pal.brand_panel, pal.on_brand, 0.12);
-        egui::Frame::none()
-            .fill(pal.brand_panel)
-            .rounding(egui::Rounding::same(theme::R_MD))
-            .inner_margin(egui::Margin::same(20.0))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    theme::eyebrow_color(ui, eyebrow_color, "Console · every action");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if theme::btn(ui, &pal, "clear", BtnKind::Small).clicked() {
-                            self.log_lines.clear();
+    /// Everything that is painted. Uses only the context, so tests can run it
+    /// without a window.
+    pub fn frame(&mut self, ctx: &egui::Context) {
+        self.handle_events(ctx);
+        self.follow_system_theme(ctx);
+        self.side_bar(ctx);
+        let room = ctx.screen_rect().width();
+        let edge = if room < 600.0 { 14.0 } else { 26.0 };
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::bg())
+                    .inner_margin(Margin::symmetric(edge, 0.0)),
+            )
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(self.tab.name())
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let shown = self.tab_since.elapsed().as_secs_f32() / FADE_SECONDS;
+                        if shown < 1.0 && !theme::calm() {
+                            ui.set_opacity(egui::emath::easing::quadratic_out(shown));
+                            ctx.request_repaint();
                         }
-                        if theme::btn(ui, &pal, "copy", BtnKind::Small).clicked() {
-                            ctx.copy_text(self.log_lines.join("\n"));
-                            self.toast("Console copied");
-                        }
+                        // Long lines are hard to read on a large screen.
+                        ui.set_max_width(ui.available_width().min(1180.0));
+                        ui.add_space(20.0);
+                        self.page_head(ui);
+                        ui.add_space(10.0);
+                        ui.add_enabled_ui(self.ask.is_none(), |ui| self.page(ui));
+                        ui.add_space(24.0);
+                    });
+            });
+        self.question(ctx);
+        self.message(ctx);
+    }
+
+    fn page_head(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let width = ui.available_width() - 50.0;
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, 46.0),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(theme::title(tr(self.tab.name()), 25.0));
+                    theme::hint(ui, self.tab.note());
+                },
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::icon_button(ui, Icon::Refresh, "Load again").clicked() {
+                    self.refresh();
+                    self.refresh_tasks();
+                    self.say(tr("Loaded again"));
+                }
+            });
+        });
+        if !self.online {
+            ui.add_space(6.0);
+            theme::note(
+                ui,
+                tr("The built-in server does not answer. Close Lenswright and open it again."),
+                theme::err(),
+            );
+        }
+        let new_version = self
+            .update
+            .result
+            .as_ref()
+            .is_some_and(|info| info["update_available"] == true);
+        if new_version && matches!(self.tab, Tab::Overview) {
+            ui.add_space(6.0);
+            theme::card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    theme::badge(ui, "A new version is available", theme::accent());
+                    if theme::secondary(ui, "Show").clicked() {
+                        self.open(Tab::Settings);
+                    }
+                });
+            });
+        }
+    }
+
+    fn side_bar(&mut self, ctx: &egui::Context) {
+        let wide = ctx.screen_rect().width() >= WIDE_FROM;
+        egui::SidePanel::left("side bar")
+            .exact_width(if wide { 214.0 } else { 60.0 })
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::none()
+                    .fill(theme::sidebar_bg())
+                    .inner_margin(Margin::symmetric(10.0, 16.0)),
+            )
+            .show(ctx, |ui| {
+                if wide {
+                    ui.horizontal(|ui| {
+                        ui.add_space(10.0);
+                        ui.label(theme::title("Lenswright", 20.0));
+                    });
+                    ui.add_space(8.0);
+                }
+                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+                    self.server_state(ui, wide);
+                    ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| self.nav_list(ui, wide));
                     });
                 });
-                ui.add_space(4.0);
-                egui::Frame::none()
-                    .fill(box_fill)
-                    .stroke(egui::Stroke::new(1.0_f32, box_border))
-                    .rounding(egui::Rounding::same(theme::R_SM))
-                    .inner_margin(egui::Margin::same(10.0))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        egui::ScrollArea::vertical()
-                            .id_salt("console_scroll")
-                            .max_height(160.0)
-                            .stick_to_bottom(true)
-                            .show(ui, |ui| {
-                                if self.log_lines.is_empty() {
-                                    ui.label(
-                                        RichText::new("No activity yet. Actions and their results appear here.")
-                                            .size(11.0)
-                                            .family(egui::FontFamily::Monospace)
-                                            .color(theme::mix(pal.brand_panel, on_accent, 0.55)),
-                                    );
-                                }
-                                for line in &self.log_lines {
-                                    ui.label(
-                                        RichText::new(line)
-                                            .size(11.0)
-                                            .family(egui::FontFamily::Monospace)
-                                            .color(on_accent),
-                                    );
-                                }
-                            });
-                    });
             });
     }
 
-    fn recent_outputs_ui(&mut self, ui: &mut Ui) {
-        let pal = self.pal;
-        let count = self.outputs.len();
-        theme::panel(ui, &pal, |ui| {
-            ui.horizontal(|ui| {
-                theme::eyebrow(ui, &pal, "Recent outputs");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if theme::btn(ui, &pal, "View all", BtnKind::Small).clicked() {
-                        self.switch_tab(Tab::Outputs);
-                    }
-                    theme::hint(ui, &pal, &format!("{count} file(s)"));
-                });
-            });
-            ui.add_space(6.0);
-            if self.outputs.is_empty() {
-                theme::hint(
-                    ui,
-                    &pal,
-                    "No outputs yet. Generate an image or run a job to see results here.",
-                );
-            } else {
-                for o in self.outputs.iter().take(4) {
-                    let name = o["name"].as_str().unwrap_or("").to_string();
-                    let kind = o["kind"].as_str().unwrap_or("").to_string();
-                    let path = o["path"].as_str().unwrap_or("");
-                    let elapsed = fmt_elapsed(o["elapsed"].as_f64().unwrap_or(0.0));
-                    let tex = self.thumbs.get(path);
+    fn nav_list(&mut self, ui: &mut Ui, wide: bool) {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for (group, tab) in Tab::ALL {
+            if !group.is_empty() {
+                ui.add_space(10.0);
+                if wide {
                     ui.horizontal(|ui| {
-                        theme::output_tile(ui, &pal, tex, &kind, 28.0);
-                        ui.label(
-                            RichText::new(kind.to_uppercase())
-                                .size(10.0)
-                                .family(egui::FontFamily::Monospace)
-                                .color(pal.muted),
-                        );
-                        ui.label(RichText::new(name).size(13.0).color(pal.text));
-                        if !elapsed.is_empty() {
-                            theme::hint(ui, &pal, &elapsed);
-                        }
+                        ui.spacing_mut().interact_size.y = 20.0;
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(tr(group)).size(13.0).color(theme::muted()));
                     });
+                } else {
+                    theme::separator(ui);
                 }
             }
+            if theme::nav(ui, tab.icon(), tab.name(), tab == self.tab, wide).clicked() {
+                self.open(tab);
+            }
+        }
+    }
+
+    fn server_state(&self, ui: &mut Ui, wide: bool) {
+        let (text, color) = if self.online {
+            ("Running on this computer", theme::ok())
+        } else {
+            ("The server is not running", theme::err())
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 20.0;
+            ui.add_space(if wide { 10.0 } else { 14.0 });
+            let (rect, dot) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
+            ui.painter().circle_filled(rect.center(), 4.0, color);
+            if wide {
+                ui.label(RichText::new(tr(text)).size(13.0).color(theme::muted()));
+            } else {
+                dot.on_hover_text(tr(text));
+            }
         });
+    }
+
+    fn question(&mut self, ctx: &egui::Context) {
+        let Some(question) = &self.ask else { return };
+        let (mut yes, mut no) = (false, ctx.input(|i| i.key_pressed(egui::Key::Escape)));
+        let id = egui::Id::new("question");
+        egui::Area::new(id.with("shade"))
+            .order(egui::Order::Middle)
+            .fixed_pos(egui::Pos2::ZERO)
+            .show(ctx, |ui| {
+                let all = ctx.screen_rect();
+                ui.painter()
+                    .rect_filled(all, 0.0, egui::Color32::from_black_alpha(140));
+                no |= ui.allocate_rect(all, egui::Sense::click()).clicked();
+            });
+        egui::Area::new(id)
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                egui::Frame::none()
+                    .fill(theme::surface())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::border_strong()))
+                    .rounding(theme::RADIUS_CARD)
+                    .inner_margin(Margin::same(22.0))
+                    .show(ui, |ui| {
+                        ui.set_width((ctx.screen_rect().width() - 80.0).min(400.0));
+                        ui.label(theme::title(&question.title, 18.0));
+                        theme::note(ui, &question.text, theme::ink_soft());
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            yes = theme::danger(ui, question.yes).clicked();
+                            let cancel = theme::secondary(ui, "Cancel");
+                            // The safe answer is ready for the keyboard.
+                            if ui.memory(|m| m.focused().is_none()) {
+                                cancel.request_focus();
+                            }
+                            no |= cancel.clicked();
+                        });
+                    });
+            });
+        if yes {
+            if let Some(question) = self.ask.take() {
+                (question.action)(self);
+            }
+        } else if no {
+            self.ask = None;
+        }
+    }
+
+    fn message(&mut self, ctx: &egui::Context) {
+        let Some((text, since)) = &self.toast else {
+            return;
+        };
+        // Longer texts need longer to read.
+        let limit = Duration::from_millis(2500 + 45 * text.chars().count() as u64);
+        let age = since.elapsed();
+        if age > limit {
+            self.toast = None;
+            return;
+        }
+        let fade = if theme::calm() {
+            1.0
+        } else {
+            (age.as_secs_f32() / FADE_SECONDS).min(1.0)
+        };
+        egui::Area::new(egui::Id::new("message"))
+            .order(egui::Order::Tooltip)
+            .anchor(Align2::RIGHT_BOTTOM, [-20.0, -20.0 + (1.0 - fade) * 10.0])
+            .show(ctx, |ui| {
+                ui.set_opacity(fade);
+                egui::Frame::none()
+                    .fill(theme::surface())
+                    .stroke(egui::Stroke::new(1.0_f32, theme::accent()))
+                    .rounding(10.0)
+                    .inner_margin(Margin::symmetric(16.0, 11.0))
+                    .show(ui, |ui| {
+                        ui.set_max_width(340.0);
+                        ui.add(egui::Label::new(RichText::new(text).color(theme::ink())).wrap());
+                    });
+            });
+        ctx.request_repaint_after(if fade < 1.0 {
+            Duration::ZERO
+        } else {
+            limit - age
+        });
+    }
+
+    /// Hide or minimize the window; the server keeps running.
+    fn hide(&self, ctx: &egui::Context) {
+        if self.tray.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        } else {
+            crate::desktop::minimize_own_window(ctx);
+        }
     }
 }
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let has_tray = self.tray.is_some();
         if let Some(at) = self.minimize_at {
             // The window is shown after its first painted frame; minimizing
             // before that is undone by winit's show. Wait briefly instead.
-            if Instant::now() >= at {
+            let now = Instant::now();
+            if now >= at {
                 self.minimize_at = None;
-                if has_tray {
-                    // Silent start: only the tray icon stays, no taskbar entry.
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                } else {
-                    crate::desktop::minimize_own_window(ctx);
-                }
+                self.hide(ctx);
             } else {
-                ctx.request_repaint_after(at - Instant::now());
+                ctx.request_repaint_after(at - now);
             }
-        }
-        while let Ok(msg) = self.rx.try_recv() {
-            self.handle_msg(ctx, msg);
         }
 
         // Tray menu / icon clicks. Windows handles them in `Tray::create`.
         #[cfg(not(windows))]
         if let Some(tray) = &self.tray {
-            if let Some(event) = tray.poll() {
-                match event {
-                    crate::tray::TrayEvent::Show => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                    }
-                    crate::tray::TrayEvent::Hide => {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                    }
-                    crate::tray::TrayEvent::Quit => {
-                        crate::desktop::begin_quit();
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
+            match tray.poll() {
+                Some(crate::tray::TrayEvent::Show) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+                Some(crate::tray::TrayEvent::Hide) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
+                Some(crate::tray::TrayEvent::Quit) => self.quit(ctx),
+                None => {}
             }
             // The tray is polled, so keep the loop awake to notice its clicks.
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            ctx.request_repaint_after(Duration::from_millis(250));
         }
 
-        // Closing the window keeps the server alive: hide to the tray when we
-        // have one, otherwise minimize. Cancel the close so eframe keeps the
-        // window (and the process) alive. On Windows `native_window` normally
-        // handles this first, because a minimized window gets no update.
-        if ctx.input(|i| i.viewport().close_requested()) && !crate::desktop::is_quitting() {
+        // Closing keeps the server alive unless the user chose otherwise. On
+        // Windows `native_window` normally handles this first, because a
+        // minimized window gets no update.
+        if ctx.input(|i| i.viewport().close_requested()) && !crate::desktop::close_ends() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if has_tray {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            } else {
-                crate::desktop::minimize_own_window(ctx);
-            }
+            self.hide(ctx);
         }
-        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .filter_map(|f| f.path.clone())
-                .collect()
-        });
-        if let Some(path) = dropped.first() {
-            self.handle_dropped(path.clone());
+        let dropped = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()));
+        if let Some(path) = dropped {
+            self.handle_dropped(path);
         }
-
-        let pal = self.pal;
-        let on_accent = pal.on_brand;
-
-        // ---------- Top bar (eyebrow + brand left, actions right) ----------
-        egui::TopBottomPanel::top("topbar")
-            .frame(
-                egui::Frame::none()
-                    .fill(pal.panel)
-                    .inner_margin(egui::Margin {
-                        left: 24.0,
-                        right: 24.0,
-                        top: 12.0,
-                        bottom: 12.0,
-                    }),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("LENSWRIGHT  LOCAL AI")
-                            .size(10.0)
-                            .family(egui::FontFamily::Monospace)
-                            .color(pal.muted),
-                    );
-                    ui.add_space(4.0);
-                    ui.label(RichText::new("lenswright").size(22.0).color(pal.text));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let theme_label = if self.dark { "☀ Light" } else { "🌙 Dark" };
-                        if theme::btn(ui, &pal, theme_label, BtnKind::Dl).clicked() {
-                            let dark = !self.dark;
-                            self.set_theme(dark, ctx);
-                        }
-                        if theme::btn(ui, &pal, "⟳ Refresh", BtnKind::Dl).clicked() {
-                            self.refresh();
-                            self.log("BTN", "topbar", "refresh");
-                            self.toast("Refreshed");
-                        }
-                    });
-                });
-                // Bottom hairline of the topbar.
-                let r = ui.max_rect();
-                ui.painter().hline(
-                    r.x_range().expand(24.0),
-                    r.bottom() + 12.0,
-                    egui::Stroke::new(1.0_f32, pal.border),
-                );
-            });
-
-        // ---------- Sidebar ----------
-        egui::SidePanel::left("sidebar")
-            .exact_width(232.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::none()
-                    .fill(pal.panel)
-                    .inner_margin(egui::Margin {
-                        left: 12.0,
-                        right: 12.0,
-                        top: 20.0,
-                        bottom: 14.0,
-                    }),
-            )
-            .show(ctx, |ui| {
-                ui.add_space(4.0);
-                ui.label(RichText::new("lenswright").size(22.0).color(pal.text));
-                theme::eyebrow(ui, &pal, "Local AI workbench");
-                ui.add_space(14.0);
-
-                for tab in Tab::ALL {
-                    let label = format!("{}  {}", tab.icon(), tab.label());
-                    if theme::nav(ui, &pal, &label, tab == self.tab).clicked() {
-                        self.switch_tab(tab);
-                    }
-                    ui.add_space(2.0);
-                }
-
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                    ui.add_space(2.0);
-                    theme::eyebrow(ui, &pal, "10 tools · one local API");
-                    ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("•").size(16.0).color(if self.server_ok {
-                            pal.ok
-                        } else {
-                            pal.red
-                        }));
-                        theme::hint(
-                            ui,
-                            &pal,
-                            if self.server_ok {
-                                "Server connected"
-                            } else {
-                                "Server offline"
-                            },
-                        );
-                    });
-                });
-
-                // Right hairline of the sidebar.
-                let r = ui.max_rect();
-                let clip = ui.clip_rect();
-                ui.painter().vline(
-                    r.right() + 12.0,
-                    clip.y_range(),
-                    egui::Stroke::new(1.0_f32, pal.border),
-                );
-            });
-
-        // ---------- Main column ----------
-        egui::CentralPanel::default()
-            .frame(egui::Frame::none().fill(pal.bg).inner_margin(egui::Margin {
-                left: 24.0,
-                right: 24.0,
-                top: 18.0,
-                bottom: 18.0,
-            }))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let t = (self.tab_started.elapsed().as_secs_f32() / 0.16).clamp(0.0, 1.0);
-                        if t < 1.0 {
-                            ctx.request_repaint();
-                        }
-                        let ease = 1.0 - (1.0 - t).powi(3);
-
-                        ui.scope(|ui| {
-                            ui.set_opacity(ease);
-                            // Main panel with the active tab's content.
-                            theme::panel(ui, &pal, |ui| match self.tab {
-                                Tab::Overview => self.overview_ui(ui),
-                                Tab::Generate => self.generate_ui(ui, ctx),
-                                Tab::Transcribe => self.transcribe_ui(ui, ctx),
-                                Tab::Upscale => self.upscale_ui(ui, ctx),
-                                Tab::Caption => self.caption_ui(ui, ctx),
-                                Tab::Edit => self.edit_ui(ui, ctx),
-                                Tab::Tools => self.tools_ui(ui, ctx),
-                                Tab::Voice => self.voice_ui(ui, ctx),
-                                Tab::Outputs => self.outputs_ui(ui, ctx),
-                                Tab::Models => self.models_ui(ui, ctx),
-                                Tab::Settings => self.settings_ui(ui, ctx),
-                                Tab::Tasks => self.tasks_ui(ui, ctx),
-                            });
-                            ui.add_space(16.0);
-                            self.console_ui(ui, ctx);
-                            ui.add_space(16.0);
-                            self.recent_outputs_ui(ui);
-                        });
-                    });
-            });
-
-        // ---------- Toast ----------
-        let expired = self
-            .toast
-            .as_ref()
-            .map(|(_, at)| at.elapsed().as_secs_f32() > 3.0)
-            .unwrap_or(false);
-        if expired {
-            self.toast = None;
-        }
-        if let Some((msg, _)) = &self.toast {
-            let msg = msg.clone();
-            egui::Area::new(egui::Id::new("toast"))
-                .anchor(egui::Align2::RIGHT_BOTTOM, [-18.0, -18.0])
-                .order(egui::Order::Foreground)
-                .show(ctx, |ui| {
-                    egui::Frame::none()
-                        .fill(pal.panel)
-                        .stroke(egui::Stroke::new(1.0_f32, pal.border))
-                        .rounding(egui::Rounding::same(theme::R_SM))
-                        .inner_margin(egui::Margin::symmetric(14.0, 9.0))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(msg).size(13.0).color(pal.text));
-                        });
-                });
-            ctx.request_repaint_after(std::time::Duration::from_millis(200));
-        }
-        let _ = on_accent;
-    }
-
-    fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        storage.set_string(
-            "theme_v2",
-            if self.dark { "dark" } else { "light" }.to_string(),
-        );
+        self.frame(ctx);
     }
 }

@@ -14,7 +14,7 @@ default/random voices are planned separately in
 
 **Tech Stack:** HTML/CSS/vanilla JS; Kotlin/XML layouts/Material Components; JSON string catalogues; existing Ktor/FastAPI clients; Playwright screenshots; Android lint/unit tests.
 
-**Spec:** `docs/superpowers/specs/2026-12-04-lenswright-transcription-catalogue-design.md` plus the addendum in `docs/lenswright-ui-audit.md`.
+**Spec:** `docs/superpowers/specs/2026-12-04-lenswright-transcription-catalogue-design.md` plus the addendum in `docs/archive/lenswright-ui-audit.md`.
 
 ## Global Constraints
 
@@ -385,7 +385,7 @@ Do not commit.
 **Files:**
 - Modify: `docs/UI-DESIGN-SYSTEM.md`
 - Modify: `docs/LOCALIZATION.md`
-- Modify: `docs/lenswright-ui-audit.md`
+- Modify: `docs/archive/lenswright-ui-audit.md`
 - Modify: `README.md`, `pc/README.md`, `android/README.md`
 - Modify: `docs/CHECKLIST.md`
 

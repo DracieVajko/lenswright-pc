@@ -6,7 +6,6 @@
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,7 +20,7 @@ fn valid_id(id: &str) -> bool {
     chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c))
 }
 
-fn sha256_file(path: &Path) -> std::io::Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
@@ -116,9 +115,20 @@ fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The tar of the system. A tar from another toolset in PATH (Git for
+/// Windows) reads `C:\\...` as a remote computer.
+fn tar_program() -> PathBuf {
+    if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        PathBuf::from(root).join("System32").join("tar.exe")
+    } else {
+        PathBuf::from("tar")
+    }
+}
+
 fn extract_tar(archive: &Path, dest: &Path) -> Result<(), String> {
     // Validate entry names before handing the archive to the system tar.
-    let list = Command::new("tar")
+    let list = lw_engine::quiet(tar_program())
         .arg("-tf")
         .arg(archive)
         .output()
@@ -139,7 +149,7 @@ fn extract_tar(archive: &Path, dest: &Path) -> Result<(), String> {
             return Err(format!("unsafe archive path: {name}"));
         }
     }
-    let status = Command::new("tar")
+    let status = lw_engine::quiet(tar_program())
         .args(["-xf"])
         .arg(archive)
         .arg("-C")
@@ -149,10 +159,36 @@ fn extract_tar(archive: &Path, dest: &Path) -> Result<(), String> {
     if !status.success() {
         return Err(format!("tar extraction failed with {status}"));
     }
-    Ok(())
+    links_stay_inside(dest)
 }
 
-fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
+/// Refuse an unpacked folder with a link that leads out of it (or nowhere).
+fn links_stay_inside(dest: &Path) -> Result<(), String> {
+    fn walk(dir: &Path, base: &Path) -> Result<(), String> {
+        for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+            let kind = entry.file_type().map_err(|e| e.to_string())?;
+            let path = entry.path();
+            if kind.is_symlink() {
+                let inside = std::fs::canonicalize(&path).is_ok_and(|p| p.starts_with(base));
+                if !inside {
+                    return Err(format!(
+                        "unsafe link in archive: {}",
+                        entry.file_name().to_string_lossy()
+                    ));
+                }
+            } else if kind.is_dir() {
+                walk(&path, base)?;
+            }
+        }
+        Ok(())
+    }
+    walk(
+        dest,
+        &std::fs::canonicalize(dest).map_err(|e| e.to_string())?,
+    )
+}
+
+pub(crate) fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String> {
     let name = archive
         .file_name()
         .and_then(|n| n.to_str())
@@ -208,16 +244,13 @@ pub async fn install_bundle(
         let sha = valid_artifact(artifact)?;
         let name = format!("{idx}-{}", file_name_of(&artifact.url));
         let temp = downloads_dir.join(&name);
-        let status = tokio::process::Command::new("curl")
-            .args(["-L", "--fail", "--retry", "3", "-o"])
-            .arg(&temp)
-            .arg(&artifact.url)
-            .status()
-            .await
-            .map_err(|e| format!("cannot start curl: {e}"))?;
-        if !status.success() {
+        let options = crate::net::Options {
+            https_only: true,
+            ..Default::default()
+        };
+        if let Err(error) = crate::net::download(&artifact.url, &temp, &options, None).await {
             let _ = std::fs::remove_dir_all(&staging);
-            return Err(format!("download failed with {status}"));
+            return Err(error);
         }
         let actual = sha256_file(&temp).map_err(|e| e.to_string())?;
         let size = std::fs::metadata(&temp).map(|m| m.len()).unwrap_or(0);
@@ -332,72 +365,6 @@ pub fn installed(root: &Path) -> Vec<Value> {
         .collect()
 }
 
-pub async fn install(root: &Path, id: &str, artifact: &Artifact) -> Result<Value, String> {
-    if !valid_id(id) {
-        return Err(format!("invalid runtime id: {id}"));
-    }
-    if !artifact.url.starts_with("https://") {
-        return Err("runtime artifacts must use HTTPS".into());
-    }
-    let sha = artifact.sha256.trim().to_ascii_lowercase();
-    if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("artifact has no pinned SHA-256".into());
-    }
-    let staging = root.join(".staging").join(id);
-    let target = root.join(id);
-    if staging.exists() {
-        std::fs::remove_dir_all(&staging).map_err(|e| e.to_string())?;
-    }
-    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-    let name = file_name_of(&artifact.url);
-    let temp = staging.join(&name);
-    let status = tokio::process::Command::new("curl")
-        .args(["-L", "--fail", "--retry", "3", "-o"])
-        .arg(&temp)
-        .arg(&artifact.url)
-        .status()
-        .await
-        .map_err(|e| format!("cannot start curl: {e}"))?;
-    if !status.success() {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!("download failed with {status}"));
-    }
-    let actual = sha256_file(&temp).map_err(|e| e.to_string())?;
-    let size = std::fs::metadata(&temp).map(|m| m.len()).unwrap_or(0);
-    if actual != sha {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!("sha256 mismatch: expected {sha}, got {actual}"));
-    }
-    if artifact.size_bytes > 0 && size != artifact.size_bytes {
-        let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!(
-            "size mismatch: expected {}, got {size}",
-            artifact.size_bytes
-        ));
-    }
-    if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
-    }
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::rename(&staging, &target).map_err(|e| e.to_string())?;
-    let record = json!({
-        "runtime_id": id,
-        "label": artifact.label,
-        "artifact": {"url": artifact.url, "sha256": actual, "size_bytes": size},
-        "installed_at": std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs()).unwrap_or(0),
-    });
-    std::fs::write(
-        target.join("record.json"),
-        serde_json::to_string_pretty(&record).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(record)
-}
-
 pub fn delete(root: &Path, id: &str) -> bool {
     if !valid_id(id) {
         return false;
@@ -435,20 +402,38 @@ mod tests {
     #[tokio::test]
     async fn rejects_non_https_and_missing_hash() {
         let dir = root();
-        let bad_url = Artifact {
-            url: "http://example.invalid/a.zip".into(),
-            sha256: "a".repeat(64),
+        let artifact = |url: &str, sha256: String| Artifact {
+            url: url.into(),
+            sha256,
             size_bytes: 0,
             label: String::new(),
         };
-        assert!(install(&dir, "rt", &bad_url).await.is_err());
-        let no_hash = Artifact {
-            url: "https://example.invalid/a.zip".into(),
-            sha256: String::new(),
-            size_bytes: 0,
-            label: String::new(),
-        };
-        assert!(install(&dir, "rt", &no_hash).await.is_err());
+        for bad in [
+            artifact("http://example.invalid/a.zip", "a".repeat(64)),
+            artifact("https://example.invalid/a.zip", String::new()),
+        ] {
+            assert!(install_bundle(&dir, "rt", "v", &[bad], "1", "x")
+                .await
+                .is_err());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Engine archives for Linux contain links between library versions;
+    /// those stay, a link that leaves the package is refused.
+    #[cfg(unix)]
+    #[test]
+    fn links_may_not_leave_the_package() {
+        use std::os::unix::fs::symlink;
+        let dir = root();
+        std::fs::write(dir.join("lib.so.1"), "x").unwrap();
+        symlink("lib.so.1", dir.join("lib.so")).unwrap();
+        assert!(links_stay_inside(&dir).is_ok());
+        symlink("/etc/passwd", dir.join("bad")).unwrap();
+        assert!(links_stay_inside(&dir).is_err());
+        std::fs::remove_file(dir.join("bad")).unwrap();
+        symlink("missing", dir.join("dangling")).unwrap();
+        assert!(links_stay_inside(&dir).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -3,39 +3,20 @@ name = "lw-native"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Lenswright PC native Rust application with embedded server for 24/7 operation"
+description = "Lenswright server without a window, also as a Windows service"
 
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
 dirs-next = "2"
+lw-engine = { path = "../lw-engine" }
 lw-server = { path = "../lw-server" }
-serde.workspace = true
-serde_json.workspace = true
 tokio.workspace = true
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-chrono = { version = "0.4", features = ["serde"] }
-directories = "5"
 
-[dev-dependencies]
-tempfile = "3"
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
 
-# MSVC-optimized release profile for minimum RAM
-[profile.release]
-opt-level = "z"           # Optimize for size (smaller binary = less RAM)
-lto = "fat"               # Full LTO for maximum optimization
-codegen-units = 1         # Single codegen unit for better optimization
-strip = true              # Strip symbols
-panic = "abort"           # Smaller panic handling
-debug = false             # No debug info
-debug-assertions = false  # Disable debug assertions
-overflow-checks = false   # Disable overflow checks (faster)
-rpath = false             # No rpath
-incremental = false       # Disable incremental compilation
-
-# Minimal binary size features
-[features]
-default = []
-# No default features - pure headless server
-minimal = []
+[build-dependencies]
+lw-buildinfo = { path = "../lw-buildinfo" }

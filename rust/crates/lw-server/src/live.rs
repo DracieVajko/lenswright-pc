@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(closed["closed"], true);
         assert!(store.append(&id, "mic", "after", "", 0).is_err());
         let text = std::fs::read_to_string(
-            &dir.join("text")
+            dir.join("text")
                 .join(closed["descriptors"]["mic"]["name"].as_str().unwrap()),
         )
         .unwrap();

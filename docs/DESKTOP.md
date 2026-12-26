@@ -1,39 +1,38 @@
-# Lenswright native desktop app (`lw-gui` / `lenswright`)
+# Lenswright desktop app (`lw-gui`, program `lenswright`)
 
-The desktop app is a normal native window built with egui/glow — no WebView,
-no browser and no Electron. It embeds the same `lw-server` on loopback and
-mirrors the WebUI's design and behaviour.
+A native window (egui, OpenGL) with the server inside the same process. No
+WebView and no browser.
 
-- **Screens** (sidebar): Overview, Generate, Transcribe, Upscale, Caption,
-  Edit & Inpaint, Tools (local chat), Outputs, Models (installed +
-  catalogue downloads + Hugging Face search), Settings, Tasks.
-- **Theme**: light default with a dark toggle (persisted); hero panel, stat
-  cards, console panel and recent outputs use the same palette and geometry as
-  `pc/webui_unified.html`.
-- **Outputs**: thumbnails for images, kind icons for audio/video/text, file
-  size + generation time, Open in the default app, Delete.
-- **Settings**: theme, login autostart (`--minimized`), engine/runtime info,
-  data folder, WebUI link.
-- **Server**: starts `lw-server` on `127.0.0.1:8101` (next free port if busy)
-  with the lazy model manager + 15-minute idle unload.
-- **CLI flags**: `--models <dir>`, `--data-dir <dir>`, `--port <n>`,
-  `--headless` (server only, no window), `--minimized` (used by login
-  autostart: starts minimised to the taskbar).
+- **Pages:** Overview, Generate, Edit, Upscale, Describe, Transcribe, Voice,
+  Chat, Outputs, Models (on this computer, catalogue, engines, another model),
+  Tasks, Settings.
+- **Look:** system, light or dark theme, five accent colours, text size, less
+  motion, English and Slovak. A test keeps the contrast of all colours at 4.5:1
+  or better and fails when a text has no Slovak translation.
+- **Settings** are in `native.json` in the data folder; keys and tokens are in a
+  separate file that only the user can read.
+- **Closing the window** hides it in the tray (without a tray it is minimized).
+  Settings can change that; *Quit* in the tray always ends the app.
+- **Updates:** Settings > Updates. The setup version downloads and starts the new
+  installer, portable and Linux copies replace their own files, macOS opens the
+  download page, a source checkout pulls from Git.
 
-## Build and run
+Data folder: `%APPDATA%\Lenswright` (Windows), `~/Library/Application
+Support/Lenswright` (macOS), `~/.local/share/Lenswright` (Linux).
+
+Flags: `--models`, `--data-dir`, `--port`, `--minimized`, `--headless`.
+
+## Build
 
 ```bash
 cd rust
 cargo build --release -p lw-gui
-./target/release/lenswright --models ../models       # lenswright.exe on Windows
 ```
 
-On Windows `build_lw_native.ps1` builds both `lw-native.exe` and
-`lenswright.exe`. Linux needs the X11/Wayland/GL development headers
-(`libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
-libgl1-mesa-dev libegl1-mesa-dev libwayland-dev`); macOS needs the Xcode
-command line tools.
+Linux needs `libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libgtk-3-dev
+libayatana-appindicator3-dev libxdo-dev`; macOS needs the Xcode command line
+tools.
 
-The old `lw-desktop` WebView shell crate has been removed: it duplicated the
-UI stack and depended on WebView2/WebKitGTK, which the native app does not
-need.
+To look at every page without opening a window:
+`LW_PICTURES=folder cargo test -p lw-gui pictures -- --ignored`.

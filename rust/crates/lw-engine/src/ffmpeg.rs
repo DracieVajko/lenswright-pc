@@ -590,6 +590,17 @@ pub fn extract_audio_args(input: &Path, output: &Path, format: &str) -> Vec<Stri
 
 /// Portable, non-AI video scale (Lanczos). The AI frame upscalers remain a
 /// separate engine; this keeps the endpoint useful without one.
+/// File types FFmpeg may write for a custom command.
+pub fn is_media_extension(ext: &str) -> bool {
+    [
+        "mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "mpg", "mpeg", "flv", "ogv", "gif", "png",
+        "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "avif", "jxl", "wav", "mp3", "m4a", "aac",
+        "opus", "ogg", "oga", "flac", "wma", "aiff", "ac3", "mka", "srt", "vtt", "ass", "txt",
+        "json", "yuv", "raw", "pcm", "bin",
+    ]
+    .contains(&ext)
+}
+
 pub fn video_scale_args(input: &Path, output: &Path, scale: u32) -> Vec<String> {
     let scale = scale.clamp(1, 4);
     let mut args = base();

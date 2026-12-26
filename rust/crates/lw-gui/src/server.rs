@@ -10,27 +10,15 @@ pub fn default_data_dir() -> PathBuf {
         .join("Lenswright")
 }
 
-/// Login-autostart arguments for the desktop app. Absolute paths are
-/// required: at sign-in the process starts with the system working
-/// directory, where a relative `models` would point into e.g. System32.
-/// Shared by the embedded server (Settings toggle) and the startup heal in
-/// `main`, so both always agree on the registered command.
-pub fn autostart_args(models_dir: &std::path::Path, data_dir: &std::path::Path) -> Vec<String> {
-    fn absolute(p: &std::path::Path) -> PathBuf {
-        if p.is_absolute() {
-            p.to_path_buf()
-        } else {
-            std::env::current_dir()
-                .map(|d| d.join(p))
-                .unwrap_or_else(|_| p.to_path_buf())
-        }
-    }
+/// Arguments of the start entry. At sign-in the current folder is a system
+/// folder, so the path is absolute. Everything else comes from the settings
+/// in the data folder; a models path here would win over a later change.
+/// Shared by the Settings switch and the repair at start, so both agree.
+pub fn autostart_args(data_dir: &std::path::Path) -> Vec<String> {
     vec![
         "--minimized".to_string(),
-        "--models".to_string(),
-        absolute(models_dir).display().to_string(),
         "--data-dir".to_string(),
-        absolute(data_dir).display().to_string(),
+        lw_server::paths::absolute(data_dir).display().to_string(),
     ]
 }
 
@@ -61,32 +49,15 @@ pub fn start(
     data_dir: PathBuf,
     port: u16,
     listen_lan: bool,
-    device_role: String,
+    job_minutes: u32,
 ) -> anyhow::Result<(ServerInfo, tokio::runtime::Runtime)> {
-    // AppState::new() reads LW_DATA_DIR to place outputs/jobs/tasks, so set it
-    // before constructing the state.
-    std::env::set_var("LW_DATA_DIR", &data_dir);
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     let (addr, open_to_lan, auth) = rt.block_on(async move {
-        let mut state = lw_server::AppState::new(&models_dir);
-        state.data_dir = data_dir.clone();
-        // Login autostart runs with the system cwd, so pass absolute paths.
-        state.autostart_args = autostart_args(&models_dir, &data_dir);
-        // Track which model is loaded (one at a time, off after the idle
-        // timeout) so the Overview "Loaded now" card and /v1/models/resident
-        // are live, matching the headless lw-native service.
-        let lazy_cfg = lw_server::lazy_loader::LazyModelConfig::default();
-        let lazy = std::sync::Arc::new(lw_server::lazy_loader::LazyModelManager::new(
-            lazy_cfg.clone(),
-        ));
-        state.lazy_models = Some(lazy.clone());
-        if lazy_cfg.enabled {
-            tokio::spawn(async move {
-                lazy.idle_monitor().await;
-            });
-        }
+        let mut state = lw_server::AppState::with_data_dir(&models_dir, &data_dir);
+        state.autostart_args = autostart_args(&data_dir);
+        state.timeout = Duration::from_secs(u64::from(job_minutes.max(1)) * 60);
         // The server refuses the LAN without a token. Stay reachable on this
         // PC instead of leaving the window without any server.
         let open_to_lan = listen_lan && lw_server::lan_ready(&state);
@@ -108,9 +79,7 @@ pub fn start(
         };
         let addr = listener.local_addr()?;
         tokio::spawn(async move {
-            if let Err(e) =
-                lw_server::serve_listener(state, listener, open_to_lan, device_role).await
-            {
+            if let Err(e) = lw_server::serve_listener(state, listener, open_to_lan).await {
                 tracing::error!("embedded server stopped: {e}");
             }
         });
@@ -154,16 +123,16 @@ mod tests {
         }
         let data = std::env::temp_dir().join(format!("lw-gui-lan-{}", std::process::id()));
         std::fs::create_dir_all(&data).unwrap();
-        let launch = || start(data.join("models"), data.clone(), 0, true, "server".into()).unwrap();
+        let launch = || start(data.join("models"), data.clone(), 0, true, 30).unwrap();
 
         let (info, rt) = launch();
         assert!(!info.open_to_lan);
         assert!(info.address.starts_with("127.0.0.1:"));
         let api = crate::api::Api::new(info.base.clone(), info.auth.clone());
         rt.block_on(async {
-            assert!(api.get_json("/v1/models").await.is_ok());
+            assert!(api.get("/v1/models").await.is_ok());
             let token = serde_json::json!({"api_token": "test-token-7777"}); // gitleaks:allow
-            api.put_json("/v1/settings/secrets", &token).await.unwrap();
+            api.put("/v1/settings/secrets", &token).await.unwrap();
         });
         drop(rt);
 
@@ -176,13 +145,13 @@ mod tests {
             lw_server::auth::AuthConfig::new(std::sync::Arc::new(store), false),
         );
         rt.block_on(async {
-            assert!(api.get_json("/v1/models").await.is_ok());
-            let refused = stranger.get_json("/v1/models").await.unwrap_err();
-            assert!(refused.starts_with("401"), "{refused}");
+            assert!(api.get("/v1/models").await.is_ok());
+            let refused = stranger.get("/v1/models").await.unwrap_err();
+            assert_eq!(refused.status, 401, "{refused:?}");
             let clear = serde_json::json!({"api_token": ""});
-            let refused = api.put_json("/v1/settings/secrets", &clear).await;
-            assert!(refused.unwrap_err().contains("This PC only"));
-            assert!(api.get_json("/v1/models").await.is_ok());
+            let refused = api.put("/v1/settings/secrets", &clear).await;
+            assert!(refused.unwrap_err().text.contains("Allow devices"));
+            assert!(api.get("/v1/models").await.is_ok());
         });
         drop(rt);
         let _ = std::fs::remove_dir_all(data);

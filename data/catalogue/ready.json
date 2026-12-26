@@ -1,0 +1,194 @@
+{
+  "about": "Models that the built-in engines run as they are. Sizes and SHA-256 were read from the publisher on the date below and are checked after every download.",
+  "checked": "2026-12-26",
+  "models": [
+    {
+      "id": "whisper-large-v3-turbo",
+      "name": "Whisper large v3 turbo",
+      "kind": "audio",
+      "license": "MIT",
+      "ram_gb": 2,
+      "recommended": true,
+      "note": "Best for Slovak and other languages. Slower on an older computer.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+          "file": "ggml-large-v3-turbo-q5_0.bin",
+          "size_bytes": 574041195,
+          "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+        }
+      ]
+    },
+    {
+      "id": "whisper-small",
+      "name": "Whisper small",
+      "kind": "audio",
+      "license": "MIT",
+      "ram_gb": 1,
+      "recommended": false,
+      "note": "A good balance of speed and accuracy.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+          "file": "ggml-small-q5_1.bin",
+          "size_bytes": 190085487,
+          "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+        }
+      ]
+    },
+    {
+      "id": "whisper-base",
+      "name": "Whisper base",
+      "kind": "audio",
+      "license": "MIT",
+      "ram_gb": 1,
+      "recommended": false,
+      "note": "Small and quick, best for clear English.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+          "file": "ggml-base-q5_1.bin",
+          "size_bytes": 59707625,
+          "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+        }
+      ]
+    },
+    {
+      "id": "stable-diffusion-1.5",
+      "name": "Stable Diffusion 1.5",
+      "kind": "image",
+      "license": "CreativeML Open RAIL-M",
+      "ram_gb": 4,
+      "recommended": true,
+      "note": "Works on most computers. Best at 512 × 512.",
+      "files": [
+        {
+          "url": "https://huggingface.co/second-state/stable-diffusion-v1-5-GGUF/resolve/main/stable-diffusion-v1-5-pruned-emaonly-Q8_0.gguf",
+          "file": "stable-diffusion-v1-5-pruned-emaonly-Q8_0.gguf",
+          "size_bytes": 1763578176,
+          "sha256": "d0555243938c62faeefb4ac93f6c7a053ad373a4290c5256bce229aeb193bf94"
+        }
+      ]
+    },
+    {
+      "id": "stable-diffusion-xl",
+      "name": "Stable Diffusion XL",
+      "kind": "image",
+      "license": "CreativeML Open RAIL++-M",
+      "ram_gb": 12,
+      "recommended": false,
+      "note": "More detail at 1024 × 1024. Needs a strong graphics card.",
+      "files": [
+        {
+          "url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors",
+          "file": "sd_xl_base_1.0.safetensors",
+          "size_bytes": 6938078334,
+          "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"
+        }
+      ]
+    },
+    {
+      "id": "qwen3-vl-2b",
+      "name": "Qwen3-VL 2B",
+      "kind": "vlm",
+      "license": "Apache-2.0",
+      "ram_gb": 4,
+      "recommended": true,
+      "note": "Chat, descriptions and text in pictures. Small enough for most computers.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/main/Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+          "file": "Qwen3VL-2B-Instruct-Q4_K_M.gguf",
+          "size_bytes": 1107409952,
+          "sha256": "089d75c52f4b7ffc56ba998ffc50aae89fcafc755f9e7208aacca281dca6c2ae"
+        },
+        {
+          "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+          "file": "mmproj-Qwen3VL-2B-Instruct-Q8_0.gguf",
+          "size_bytes": 445053216,
+          "sha256": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
+        }
+      ]
+    },
+    {
+      "id": "qwen3-vl-4b",
+      "name": "Qwen3-VL 4B",
+      "kind": "vlm",
+      "license": "Apache-2.0",
+      "ram_gb": 6,
+      "recommended": false,
+      "note": "Better answers than 2B, needs more memory.",
+      "files": [
+        {
+          "url": "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+          "file": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+          "size_bytes": 2497281664,
+          "sha256": "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a"
+        },
+        {
+          "url": "https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct-GGUF/resolve/main/mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
+          "file": "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
+          "size_bytes": 453974304,
+          "sha256": "30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d"
+        }
+      ]
+    },
+    {
+      "id": "granite-docling",
+      "name": "Granite Docling 258M",
+      "kind": "ocr",
+      "license": "Apache-2.0",
+      "ram_gb": 1,
+      "recommended": false,
+      "note": "Tiny model that reads text and tables in scanned pages.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/granite-docling-258M-GGUF/resolve/main/granite-docling-258M-Q8_0.gguf",
+          "file": "granite-docling-258M-Q8_0.gguf",
+          "size_bytes": 177918144,
+          "sha256": "b687245c212b59da938e411e2d4485596cbaeed1ae52706582ac38ed6a970f76"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/granite-docling-258M-GGUF/resolve/main/mmproj-granite-docling-258M-Q8_0.gguf",
+          "file": "mmproj-granite-docling-258M-Q8_0.gguf",
+          "size_bytes": 103769792,
+          "sha256": "3d440e65a91e640dc0a53897ad7897700c39324802aaff2072232b6f21d0cadb"
+        }
+      ]
+    },
+    {
+      "id": "realesrgan-x4plus",
+      "name": "Real-ESRGAN x4plus",
+      "kind": "upscale",
+      "license": "BSD-3-Clause",
+      "ram_gb": 2,
+      "recommended": true,
+      "note": "Adds detail when a photo is enlarged.",
+      "files": [
+        {
+          "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
+          "file": "RealESRGAN_x4plus.pth",
+          "size_bytes": 67040989,
+          "sha256": "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1"
+        }
+      ]
+    },
+    {
+      "id": "realesrgan-anime",
+      "name": "Real-ESRGAN anime",
+      "kind": "upscale",
+      "license": "BSD-3-Clause",
+      "ram_gb": 1,
+      "recommended": false,
+      "note": "For drawings and cartoons.",
+      "files": [
+        {
+          "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.2.4/RealESRGAN_x4plus_anime_6B.pth",
+          "file": "RealESRGAN_x4plus_anime_6B.pth",
+          "size_bytes": 17938799,
+          "sha256": "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da"
+        }
+      ]
+    }
+  ]
+}

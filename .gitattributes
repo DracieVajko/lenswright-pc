@@ -1,0 +1,6 @@
+# Scripts and files read by bash or by other systems keep LF everywhere.
+*.sh text eol=lf
+*.desktop text eol=lf
+*.plist text eol=lf
+README-portable.txt text eol=lf
+.githooks/* text eol=lf

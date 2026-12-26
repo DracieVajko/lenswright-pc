@@ -1,28 +1,41 @@
 //! Desktop app preferences that must be known before the window exists.
 //!
-//! eframe storage is only available after the window is created, but the
-//! embedded server (bind address, port) and the startup behavior have to be
-//! decided in `main`. This small JSON file in the data directory is that
-//! earlier layer; the Settings screen edits it directly.
+//! The server address, the language and the look are decided before the first
+//! frame, so they live in a small JSON file in the data folder. The Settings
+//! page edits it. Unknown keys of older versions are ignored.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NativeSettings {
     /// Listen on the local network (`0.0.0.0`) instead of this PC only.
     pub listen_lan: bool,
     /// Preferred HTTP port; falls back to a free port when it is taken.
     pub port: u16,
-    /// Open the window minimized (login autostart and manual launches).
+    /// Start hidden in the tray (or minimized where there is no tray).
     pub start_minimized: bool,
-    /// Models root last used, so autostart does not depend on the cwd.
+    /// Closing the window keeps the server running in the tray.
+    pub keep_running: bool,
+    /// Models folder last used, so autostart does not depend on the cwd.
     pub models_dir: Option<PathBuf>,
-    /// Device role: "server" (hosts API), "client" (connects to remote),
-    /// "slave" (follows another device), "acceptor" (accepts connections).
-    pub device_role: String,
+    /// Longest time for one job in minutes.
+    pub job_minutes: u32,
+    /// Ask GitHub once a day whether there is a newer version.
+    pub check_updates: bool,
+    /// Day of the last automatic check (days since 1970).
+    pub last_update_check: u64,
+    /// `system`, `light` or `dark`.
+    pub theme: String,
+    /// One of `theme::ACCENTS`.
+    pub accent: String,
+    /// `system`, `en` or `sk`.
+    pub language: String,
+    /// Text size in percent.
+    pub text_size: u32,
+    pub reduce_motion: bool,
 }
 
 impl Default for NativeSettings {
@@ -31,8 +44,16 @@ impl Default for NativeSettings {
             listen_lan: false,
             port: 8101,
             start_minimized: false,
+            keep_running: true,
             models_dir: None,
-            device_role: "server".to_string(),
+            job_minutes: (lw_engine::DEFAULT_TIMEOUT_SECS / 60) as u32,
+            check_updates: true,
+            last_update_check: 0,
+            theme: "system".into(),
+            accent: "sage".into(),
+            language: "system".into(),
+            text_size: 100,
+            reduce_motion: false,
         }
     }
 }
@@ -42,31 +63,29 @@ impl NativeSettings {
         data_dir.join("native.json")
     }
 
+    /// Missing or damaged files give the defaults; a damaged one is kept
+    /// aside, so saving does not destroy what the user had.
     pub fn load(data_dir: &Path) -> Self {
-        std::fs::read_to_string(Self::path(data_dir))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let path = Self::path(data_dir);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Self::default();
+        };
+        serde_json::from_str(&text).unwrap_or_else(|error| {
+            tracing::warn!("{} is damaged ({error}); using defaults", path.display());
+            let _ = std::fs::rename(&path, path.with_extension("damaged.json"));
+            Self::default()
+        })
     }
 
     pub fn save(&self, data_dir: &Path) -> Result<(), String> {
         let path = Self::path(data_dir);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        }
+        std::fs::create_dir_all(data_dir).map_err(|e| format!("{}: {e}", data_dir.display()))?;
         let body = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
-        std::fs::write(&path, body).map_err(|e| format!("{}: {e}", path.display()))
-    }
-
-    /// Whether the server binds to the LAN or loopback. Used by tests and
-    /// callers that need the effective bind address.
-    #[allow(dead_code)]
-    pub fn bind_ip(&self) -> &'static str {
-        if self.listen_lan {
-            "0.0.0.0"
-        } else {
-            "127.0.0.1"
-        }
+        // Replace in one step: a crash must not leave half a file.
+        let temporary = path.with_extension("tmp");
+        std::fs::write(&temporary, body)
+            .and_then(|()| std::fs::rename(&temporary, &path))
+            .map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 
@@ -74,34 +93,47 @@ impl NativeSettings {
 mod tests {
     use super::*;
 
-    #[test]
-    fn round_trips_through_the_data_dir() {
-        let dir = std::env::temp_dir().join(format!("lw-native-settings-{}", std::process::id()));
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lw-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let s = NativeSettings {
-            listen_lan: true,
-            port: 9000,
-            start_minimized: true,
-            models_dir: Some(PathBuf::from("D:/models")),
-            device_role: "client".to_string(),
-        };
-        s.save(&dir).unwrap();
-        let back = NativeSettings::load(&dir);
-        assert!(back.listen_lan);
-        assert_eq!(back.port, 9000);
-        assert!(back.start_minimized);
-        assert_eq!(back.models_dir.as_deref(), Some(Path::new("D:/models")));
-        assert_eq!(back.device_role, "client");
-        assert_eq!(back.bind_ip(), "0.0.0.0");
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 
     #[test]
-    fn missing_file_is_default() {
-        let s = NativeSettings::load(Path::new("does-not-exist-lw"));
-        assert!(!s.listen_lan);
-        assert_eq!(s.port, 8101);
-        assert_eq!(s.bind_ip(), "127.0.0.1");
-        assert_eq!(s.device_role, "server");
+    fn every_setting_is_saved_and_loaded() {
+        let dir = folder("round");
+        assert_eq!(NativeSettings::load(&dir), NativeSettings::default());
+        let changed = NativeSettings {
+            listen_lan: true,
+            port: 9000,
+            start_minimized: true,
+            keep_running: false,
+            models_dir: Some(PathBuf::from("D:/models")),
+            job_minutes: 5,
+            check_updates: false,
+            last_update_check: 7,
+            theme: "light".into(),
+            accent: "blue".into(),
+            language: "sk".into(),
+            text_size: 130,
+            reduce_motion: true,
+        };
+        changed.save(&dir).unwrap();
+        assert_eq!(NativeSettings::load(&dir), changed);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn older_and_damaged_files_do_not_stop_the_app() {
+        let dir = folder("old");
+        let file = NativeSettings::path(&dir);
+        std::fs::write(&file, r#"{"port": 9100, "device_role": "slave"}"#).unwrap();
+        let old = NativeSettings::load(&dir);
+        assert_eq!((old.port, old.theme.as_str()), (9100, "system"));
+        std::fs::write(&file, "{ broken").unwrap();
+        assert_eq!(NativeSettings::load(&dir).port, 8101);
+        assert!(dir.join("native.damaged.json").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

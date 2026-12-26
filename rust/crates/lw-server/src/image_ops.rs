@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use axum::extract::State;
@@ -36,6 +36,9 @@ pub struct ImageOpRequest {
     pub model: String,
     #[serde(default)]
     pub request_id: String,
+    /// Upscaling only: how many times larger, 2 to 4.
+    #[serde(default)]
+    pub scale: Option<u32>,
 }
 
 fn default_size() -> String {
@@ -54,7 +57,7 @@ pub enum Op {
     Harmonize,
     /// Restore: fixed restoration prompt.
     Restore,
-    /// Upscale via sd-cli hi-res (CUDA/CPU path; NCNN stays separate).
+    /// Larger picture, see `upscale_image`.
     Upscale,
     /// Colorize: prompt-guided recoloring of a grayscale photo.
     Colorize,
@@ -78,7 +81,6 @@ impl Op {
             Op::Harmonize => "place the subject naturally in the scene, consistent lighting, photorealistic",
             Op::Restore => "restore this old damaged photo, remove scratches, stains and fading, preserve identity",
             Op::Colorize => "realistic natural colors, detailed photo",
-            Op::Upscale => "high quality, sharp details, preserve content",
             _ => "",
         }
     }
@@ -89,6 +91,11 @@ impl Op {
 }
 
 fn parse_size(size: &str) -> Result<(u32, u32), ApiError> {
+    let (w, h) = size_pair(size)?;
+    Ok((w.clamp(256, 1024), h.clamp(256, 1024)))
+}
+
+fn size_pair(size: &str) -> Result<(u32, u32), ApiError> {
     let (w, h) = size
         .split_once('x')
         .ok_or_else(|| ApiError::BadRequest(format!("bad size '{size}', expected WxH")))?;
@@ -100,7 +107,7 @@ fn parse_size(size: &str) -> Result<(u32, u32), ApiError> {
         .trim()
         .parse()
         .map_err(|_| ApiError::BadRequest(format!("bad height in '{size}'")))?;
-    Ok((w.clamp(256, 1024), h.clamp(256, 1024)))
+    Ok((w, h))
 }
 
 fn decode_b64(raw: &str, label: &str) -> Result<Vec<u8>, ApiError> {
@@ -116,49 +123,188 @@ fn decode_b64(raw: &str, label: &str) -> Result<Vec<u8>, ApiError> {
 
 fn rid_of(req: &ImageOpRequest) -> String {
     if req.request_id.trim().is_empty() {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        format!("req-{:08x}", stamp as u64 % 0xffff_ffff)
+        format!("req-{:08x}", stamp() as u64 % 0xffff_ffff)
     } else {
         req.request_id.clone()
     }
 }
 
-/// Pad an image for outpainting and build a matching mask (white = pad area).
-/// Pure byte-level PNG work would need an image crate; the CLI accepts raw
-/// files, so the padding is done by FFmpeg with a black border and the mask
-/// by a tiny generated PNG placeholder. Full outpaint refinement stays on the
-/// Python path until an image crate is added.
-async fn stage_inputs(
-    state: &AppState,
-    req: &ImageOpRequest,
-    op: Op,
-    stamp: u128,
-) -> Result<Option<PathBuf>, ApiError> {
-    if !op.needs_mask() && req.mask.trim().is_empty() {
-        return Ok(None);
+/// Files of one operation, deleted when it ends, however it ends.
+struct Temp(Vec<PathBuf>);
+
+impl Temp {
+    fn file(&mut self, name: String) -> PathBuf {
+        let path = std::env::temp_dir().join(name);
+        self.0.push(path.clone());
+        path
     }
-    let mask_file = std::env::temp_dir().join(format!("lw-mask-{stamp}.png"));
-    let bytes = if op == Op::Outpaint {
-        // A white PNG means "repaint everything outside the original". The
-        // caller supplies the padded image; we only provide a full mask.
-        static FULL_WHITE_PNG: &[u8] = &[
-            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
-            8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 13, 73, 68, 65, 84, 8, 215, 99, 248, 207,
-            192, 240, 31, 0, 5, 1, 2, 0, 244, 217, 165, 243, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66,
-            96, 130,
-        ];
-        FULL_WHITE_PNG.to_vec()
-    } else {
-        decode_b64(&req.mask, "mask")?
-    };
-    tokio::fs::write(&mask_file, bytes)
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Run FFmpeg with one picture in and one picture out.
+async fn picture_filter(
+    state: &AppState,
+    input: &Path,
+    filter: &str,
+    output: &Path,
+) -> Result<(), ApiError> {
+    let args: Vec<String> = [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        &input.display().to_string(),
+        "-vf",
+        filter,
+        "-frames:v",
+        "1",
+        &output.display().to_string(),
+    ]
+    .iter()
+    .map(|a| a.to_string())
+    .collect();
+    let limit = std::time::Duration::from_secs(120);
+    match run(&state.ffmpeg_path(), &args, &[], limit).await {
+        Ok(out) if out.success() => Ok(()),
+        Ok(out) => Err(ApiError::BadRequest(format!(
+            "This picture cannot be read. {}",
+            out.error_detail()
+        ))),
+        Err(_) => Err(crate::engine_missing("ffmpeg")),
+    }
+}
+
+/// FFmpeg filters that put the picture in the middle of a larger canvas, and
+/// the matching mask: white is painted new, black keeps the original.
+fn outpaint_filters(width: u32, height: u32) -> (String, String) {
+    let (w, h) = (width * 3 / 4, height * 3 / 4);
+    let fit = format!("scale={w}:{h}:force_original_aspect_ratio=decrease");
+    let pad = format!("pad={width}:{height}:(ow-iw)/2:(oh-ih)/2");
+    (
+        format!("{fit},{pad}:color=gray,format=rgb24"),
+        format!("{fit},drawbox=color=black:t=fill,{pad}:color=white,format=rgb24"),
+    )
+}
+
+/// A super-resolution model (ESRGAN family) under the models folder.
+pub(crate) fn find_upscaler(root: &Path) -> Option<PathBuf> {
+    fn walk(dir: &Path, depth: usize) -> Option<PathBuf> {
+        let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        entries.sort();
+        let is_model = |path: &PathBuf| {
+            let lower = |part: Option<&std::ffi::OsStr>| {
+                part.map(|p| p.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default()
+            };
+            path.is_file()
+                && lower(path.file_name()).contains("esrgan")
+                && ["pth", "gguf", "safetensors"].contains(&lower(path.extension()).as_str())
+        };
+        entries.iter().find(|p| is_model(p)).cloned().or_else(|| {
+            entries
+                .iter()
+                .filter(|p| depth > 0 && p.is_dir())
+                .find_map(|p| walk(p, depth - 1))
+        })
+    }
+    walk(root, 4)
+}
+
+/// Make a picture larger: with an ESRGAN model when there is one, otherwise
+/// with plain Lanczos scaling, and say which one it was.
+async fn upscale_image(state: &AppState, req: &ImageOpRequest) -> Result<Value, ApiError> {
+    const MAX_SIDE: u32 = 8192;
+    let image = decode_b64(&req.image, "image")?;
+    let mut temp = Temp(Vec::new());
+    let stamp = stamp();
+    let input = temp.file(format!("lw-img-{stamp}.png"));
+    let output = temp.file(format!("lw-img-out-{stamp}.png"));
+    tokio::fs::write(&input, &image)
         .await
-        .map_err(|e| ApiError::Internal(format!("cannot stage mask: {e}")))?;
-    let _ = state;
-    Ok(Some(mask_file))
+        .map_err(|e| ApiError::Internal(format!("cannot stage image: {e}")))?;
+    let started = Instant::now();
+    let _permit = state
+        .engine_gate
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
+
+    // `times` is how much larger the engine already made it.
+    let (source, times, engine) = match (state.sd_cli_path(), find_upscaler(&state.models_dir)) {
+        (Some(cli), Some(model)) => {
+            let large = temp.file(format!("lw-img-x4-{stamp}.png"));
+            let args = lw_engine::sd::upscale_args(&model, &input, &large);
+            let _running = state.active.start("stable-diffusion.cpp", &model);
+            let result = run(&cli, &args, &[], state.timeout)
+                .await
+                .map_err(|e| ApiError::Internal(e.to_string()))?;
+            if !result.success() || !large.is_file() {
+                return Err(ApiError::Unavailable(result.error_detail()));
+            }
+            let name = model.to_string_lossy().to_ascii_lowercase();
+            (
+                large,
+                if name.contains("x2") { 2 } else { 4 },
+                "real-esrgan",
+            )
+        }
+        _ => (input.clone(), 1, "ffmpeg-lanczos"),
+    };
+    let side = |axis: &str, scale: u32| format!("min({MAX_SIDE}\\,i{axis}*{scale}/{times})");
+    let target = match req.scale {
+        Some(scale) => {
+            let scale = scale.clamp(2, 4);
+            format!("{}:{}", side("w", scale), side("h", scale))
+        }
+        None if req.size == default_size() => format!("{}:{}", side("w", 2), side("h", 2)),
+        None => {
+            let (w, h) = size_pair(&req.size)?;
+            format!("{}:{}", w.clamp(16, MAX_SIDE), h.clamp(16, MAX_SIDE))
+        }
+    };
+    let filter = format!("scale={target}:flags=lanczos");
+    picture_filter(state, &source, &filter, &output).await?;
+    let bytes = tokio::fs::read(&output)
+        .await
+        .map_err(|e| ApiError::Internal(format!("no picture was written: {e}")))?;
+    let elapsed = started.elapsed().as_secs_f64();
+    let rid = rid_of(req);
+    let extra = json!({"elapsed": elapsed, "engine": engine, "operation": "upscale"});
+    let meta = state
+        .outputs
+        .store_with_meta("image", ".png", &bytes, &rid, &extra)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(json!({
+        "created": crate::now_secs(),
+        "image": encoded,
+        "data": [{"b64_json": encoded}],
+        "outputs": [meta],
+        "request_id": rid,
+        "engine": engine,
+        "ai": engine == "real-esrgan",
+        "operation": "upscale",
+        "elapsed": elapsed,
+    }))
+}
+
+fn stamp() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
 }
 
 pub(crate) async fn run_image_op(
@@ -166,6 +312,17 @@ pub(crate) async fn run_image_op(
     op: Op,
     req: ImageOpRequest,
 ) -> Result<Value, ApiError> {
+    let job = state.jobs.start(op.name());
+    let result = if op == Op::Upscale {
+        upscale_image(state, &req).await
+    } else {
+        diffusion_op(state, op, req).await
+    };
+    crate::finish_job(state, &job, &result);
+    result
+}
+
+async fn diffusion_op(state: &AppState, op: Op, req: ImageOpRequest) -> Result<Value, ApiError> {
     let _permit = state
         .engine_gate
         .acquire()
@@ -175,35 +332,44 @@ pub(crate) async fn run_image_op(
     if op.needs_mask() && req.mask.trim().is_empty() && op != Op::Outpaint {
         return Err(ApiError::BadRequest("mask is required (base64)".into()));
     }
-    let cli = state.sd_cli_path().ok_or_else(|| {
-        ApiError::Unavailable(
-            "sd-cli is not installed (install the sd-cpp runtime package: POST /v1/runtime-catalog/sd-cpp/install)".into(),
-        )
-    })?;
+    let prompt_missing = req.prompt.trim().is_empty() && op.default_prompt().is_empty();
+    if prompt_missing {
+        return Err(ApiError::BadRequest("Describe what should change.".into()));
+    }
+    let cli = state
+        .sd_cli_path()
+        .ok_or_else(|| crate::engine_missing("sd-cpp"))?;
+    let model =
+        crate::resolve_sd_model(state, &req.model).ok_or_else(|| crate::model_missing("image"))?;
     let (width, height) = parse_size(&req.size)?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let input = std::env::temp_dir().join(format!("lw-img-{stamp}.png"));
-    let output = std::env::temp_dir().join(format!("lw-img-out-{stamp}.png"));
+    let stamp = stamp();
+    let mut temp = Temp(Vec::new());
+    let mut input = temp.file(format!("lw-img-{stamp}.png"));
+    let output = temp.file(format!("lw-img-out-{stamp}.png"));
     tokio::fs::write(&input, &image)
         .await
         .map_err(|e| ApiError::Internal(format!("cannot stage image: {e}")))?;
-    let mask = stage_inputs(state, &req, op, stamp).await?;
-    let model = crate::resolve_sd_model(state, &req.model)
-        .ok_or_else(|| ApiError::Unavailable("no diffusion checkpoint available".into()))?;
+    let mut mask = None;
+    if op == Op::Outpaint {
+        let padded = temp.file(format!("lw-img-pad-{stamp}.png"));
+        let mask_file = temp.file(format!("lw-mask-{stamp}.png"));
+        let (picture, white) = outpaint_filters(width, height);
+        picture_filter(state, &input, &picture, &padded).await?;
+        picture_filter(state, &input, &white, &mask_file).await?;
+        input = padded;
+        mask = Some(mask_file);
+    } else if !req.mask.trim().is_empty() {
+        let mask_file = temp.file(format!("lw-mask-{stamp}.png"));
+        tokio::fs::write(&mask_file, decode_b64(&req.mask, "mask")?)
+            .await
+            .map_err(|e| ApiError::Internal(format!("cannot stage mask: {e}")))?;
+        mask = Some(mask_file);
+    }
     let prompt = if req.prompt.trim().is_empty() {
         op.default_prompt().to_string()
     } else {
         req.prompt.clone()
     };
-    if prompt.trim().is_empty() {
-        let _ = tokio::fs::remove_file(&input).await;
-        return Err(ApiError::BadRequest(
-            "prompt is required for this operation".into(),
-        ));
-    }
     let sd = SdRequest {
         model,
         prompt,
@@ -218,32 +384,18 @@ pub(crate) async fn run_image_op(
         mask,
         strength: req.strength.unwrap_or(0.75).clamp(0.05, 1.0) as f32,
     };
-    let job = state.jobs.start("image");
     let started = Instant::now();
-    let result = run(&cli, &sd.args(), &[], state.timeout).await;
-    let _ = tokio::fs::remove_file(&input).await;
-    // `SdRequest::args` only borrows the paths, so cleanup is still ours.
-    if let Some(mask) = &sd.mask {
-        let _ = tokio::fs::remove_file(mask).await;
-    }
-    match result {
-        Ok(r) if r.success() => {}
-        Ok(r) => {
-            let _ = tokio::fs::remove_file(&output).await;
-            state.jobs.finish(&job, "error", &r.error_detail());
-            return Err(ApiError::Unavailable(r.error_detail()));
-        }
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&output).await;
-            state.jobs.finish(&job, "error", &e.to_string());
-            return Err(ApiError::Internal(e.to_string()));
-        }
+    let running = state.active.start("stable-diffusion.cpp", &sd.model);
+    let result = run(&cli, &sd.args(), &[], state.timeout)
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    drop(running);
+    if !result.success() {
+        return Err(ApiError::Unavailable(result.error_detail()));
     }
     let bytes = tokio::fs::read(&output)
         .await
-        .map_err(|e| ApiError::Internal(format!("sd-cli wrote no image: {e}")))?;
-    let _ = tokio::fs::remove_file(&output).await;
-    state.jobs.finish(&job, "done", "");
+        .map_err(|e| ApiError::Internal(format!("the engine wrote no picture: {e}")))?;
     let elapsed = started.elapsed().as_secs_f64();
     let model_name = sd
         .model
@@ -336,6 +488,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn outpainting_keeps_the_original_and_paints_the_border() {
+        let (picture, mask) = outpaint_filters(512, 400);
+        assert!(
+            picture.starts_with("scale=384:300:force_original_aspect_ratio=decrease,pad=512:400")
+        );
+        assert!(mask.contains("drawbox=color=black:t=fill,pad=512:400"));
+        assert!(mask.contains("color=white"));
+    }
+
+    #[test]
+    fn an_upscaler_is_found_by_name_in_subfolders() {
+        let root = std::env::temp_dir().join(format!("lw-esrgan-{}", stamp()));
+        std::fs::create_dir_all(root.join("up")).unwrap();
+        std::fs::write(root.join("sd15.gguf"), "x").unwrap();
+        std::fs::write(root.join("up/RealESRGAN_x4plus.txt"), "x").unwrap();
+        assert!(find_upscaler(&root).is_none());
+        std::fs::write(root.join("up/RealESRGAN_x4plus.pth"), "x").unwrap();
+        assert!(find_upscaler(&root)
+            .unwrap()
+            .ends_with("RealESRGAN_x4plus.pth"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn size_is_clamped() {
         assert_eq!(parse_size("512x384").unwrap(), (512, 384));
         assert_eq!(parse_size("64x99999").unwrap(), (256, 1024));
@@ -344,8 +520,8 @@ mod tests {
 
     #[test]
     fn defaults_depend_on_the_operation() {
-        assert_eq!(Op::Restore.default_prompt().len() > 20, true);
-        assert_eq!(Op::Colorize.default_prompt().len() > 10, true);
+        assert!(Op::Restore.default_prompt().len() > 20);
+        assert!(Op::Colorize.default_prompt().len() > 10);
         assert!(Op::Edits.default_prompt().is_empty());
         assert!(Op::Inpaint.needs_mask());
         assert!(!Op::Edits.needs_mask());
@@ -365,6 +541,7 @@ mod tests {
             seed: None,
             model: String::new(),
             request_id: String::new(),
+            scale: None,
         };
         assert!(decode_b64(&req.mask, "mask").is_err());
         assert!(decode_b64(&req.image, "image").is_ok());

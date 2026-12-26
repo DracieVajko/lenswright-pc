@@ -12,8 +12,8 @@ repository counts as confirmed support.
 
 Step-by-step installation lives in [`../README.md`](../README.md),
 [`../pc/docs/INSTALL.md`](../pc/docs/INSTALL.md),
-[`../android/README.md`](../android/README.md) and
-[`../android/docs/ANDROID.md`](../android/docs/ANDROID.md).
+[`../android/README.md`](https://github.com/DracieVajko/lenswright-android) and
+[`../android/docs/ANDROID.md`](https://github.com/DracieVajko/lenswright-android).
 
 ## PC
 

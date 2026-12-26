@@ -267,6 +267,23 @@ pub async fn install(
     }))
 }
 
+/// The variant that contains exactly this pinned download.
+pub fn variant_with(package: &str, url: &str, sha256: &str) -> Option<String> {
+    let catalog: Catalog = serde_json::from_str(CATALOG_JSON).ok()?;
+    catalog
+        .packages
+        .into_iter()
+        .find(|p| p.id == package)?
+        .variants
+        .into_iter()
+        .find(|v| {
+            v.downloads
+                .iter()
+                .any(|d| d.url == url && d.sha256.eq_ignore_ascii_case(sha256.trim()))
+        })
+        .map(|v| v.id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

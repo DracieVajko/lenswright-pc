@@ -218,6 +218,42 @@ pub fn begin_quit() {
     QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// Whether closing the window leaves the server running (a setting).
+static KEEP_RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn keep_running(on: bool) {
+    KEEP_RUNNING.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether a close request ends the app instead of hiding the window.
+pub fn close_ends() -> bool {
+    is_quitting() || !KEEP_RUNNING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Open the app again after it has closed, see [`restart_if_asked`].
+pub fn request_restart() {
+    RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Start `exe` again when a restart was asked for. Called last, when the
+/// server is stopped and its port is free. `exe` is the path from before an
+/// update replaced the file.
+pub fn restart_if_asked(exe: &Path, data_dir: &Path) {
+    if !RESTART.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let started = std::process::Command::new(exe)
+        .arg("--data-dir")
+        .arg(data_dir)
+        .arg("--restarted")
+        .spawn();
+    if let Err(e) = started {
+        tracing::error!("could not start again: {e}");
+    }
+}
+
 /// Native window control. Windows does not repaint a minimized or hidden
 /// window, so the egui update loop never sees a close request or a tray click
 /// made in that state. These calls work without a repaint.
@@ -265,7 +301,7 @@ pub mod native_window {
         _id: usize,
         data: usize,
     ) -> isize {
-        if msg == WM_CLOSE && !super::is_quitting() {
+        if msg == WM_CLOSE && !super::close_ends() {
             ShowWindow(
                 hwnd,
                 if data == 1 {
@@ -429,7 +465,6 @@ pub(crate) fn shortcut_needs_update(lnk: &Path, stamp_file: &Path, want: &str) -
 
 #[cfg(target_os = "windows")]
 fn register_app_paths(exe: &Path) {
-    use std::process::Command;
     let Some(file_name) = exe.file_name().map(|n| n.to_string_lossy().into_owned()) else {
         return;
     };
@@ -445,7 +480,7 @@ fn register_app_paths(exe: &Path) {
             "add", &key, "/v", "Path", "/t", "REG_SZ", "/d", &dir_str, "/f",
         ],
     ] {
-        match Command::new("reg").args(&args).output() {
+        match lw_engine::quiet("reg").args(&args).output() {
             Ok(out) if out.status.success() => {}
             Ok(out) => tracing::warn!(
                 "App Paths registration failed: {}",
@@ -474,7 +509,7 @@ fn read_lnk_target(lnk: &Path) -> Option<String> {
     let script = format!(
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk_str}'); $s.TargetPath"
     );
-    let out = std::process::Command::new("powershell")
+    let out = lw_engine::quiet("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .output()
         .ok()?;
@@ -588,7 +623,7 @@ pub fn ensure_start_menu_shortcut(
          $s.IconLocation='{icon_str}';\
          $s.Save()"
     );
-    let status = std::process::Command::new("powershell")
+    let status = lw_engine::quiet("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .status()
         .map_err(|e| anyhow::anyhow!("cannot run powershell: {e}"))?;
@@ -715,13 +750,13 @@ pub fn ensure_desktop_entry_at(data_home: &Path, exe: &Path) -> anyhow::Result<P
     }
     // Refresh the launcher/icon caches so the entry appears without a
     // re-login. Best effort: missing tools are fine.
-    let _ = std::process::Command::new("gtk-update-icon-cache")
+    let _ = lw_engine::quiet("gtk-update-icon-cache")
         .args(["-f", "-t"])
         .arg(data_home.join("icons").join("hicolor"))
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
-    let _ = std::process::Command::new("update-desktop-database")
+    let _ = lw_engine::quiet("update-desktop-database")
         .arg(&applications)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -848,7 +883,7 @@ pub fn ensure_app_bundle_at(applications: &Path, exe: &Path) -> anyhow::Result<P
     // Nudge LaunchServices so Spotlight picks the bundle up immediately.
     let lsregister = "/System/Library/Frameworks/CoreServices.framework/\
                       Frameworks/LaunchServices.framework/Support/lsregister";
-    let _ = std::process::Command::new(lsregister)
+    let _ = lw_engine::quiet(lsregister)
         .args(["-f"])
         .arg(&bundle)
         .stdout(std::process::Stdio::null())

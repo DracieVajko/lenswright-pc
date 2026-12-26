@@ -318,7 +318,6 @@ pub(crate) fn parse_desktop_exec(text: &str) -> Vec<String> {
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::process::Command;
 
     const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -402,7 +401,9 @@ mod imp {
         const RRF_RT_REG_SZ: u32 = 0x2;
         let bytes = read_registry_value(root, subkey, name, RRF_RT_REG_SZ)?;
         let units: Vec<u16> = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .take_while(|unit| *unit != 0)
             .collect();
@@ -435,7 +436,7 @@ mod imp {
             return Ok(());
         }
         let key = format!(r"HKCU\{APPROVED_SUBKEY}");
-        let out = Command::new("reg")
+        let out = lw_engine::quiet("reg")
             .args(["delete", &key, "/v", VALUE_NAME, "/f"])
             .output()
             .map_err(|e| format!("cannot start reg.exe: {e}"))?;
@@ -450,7 +451,7 @@ mod imp {
 
     pub fn enable_with(exe: &Path, args: &[&str]) -> Result<(), String> {
         let cmd = command_line(exe, args);
-        let out = Command::new("reg")
+        let out = lw_engine::quiet("reg")
             .args([
                 "add", RUN_KEY, "/v", VALUE_NAME, "/t", "REG_SZ", "/d", &cmd, "/f",
             ])
@@ -469,7 +470,7 @@ mod imp {
         if !is_enabled() {
             return Ok(());
         }
-        let out = Command::new("reg")
+        let out = lw_engine::quiet("reg")
             .args(["delete", RUN_KEY, "/v", VALUE_NAME, "/f"])
             .output()
             .map_err(|e| format!("cannot start reg.exe: {e}"))?;
@@ -483,7 +484,7 @@ mod imp {
     }
 
     pub fn is_enabled() -> bool {
-        Command::new("reg")
+        lw_engine::quiet("reg")
             .args(["query", RUN_KEY, "/v", VALUE_NAME])
             .output()
             .map(|o| o.status.success())
@@ -530,7 +531,6 @@ mod imp {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
-    use std::process::Command;
 
     const LABEL: &str = "eu.lenswright.app";
 
@@ -603,7 +603,7 @@ mod imp {
     }
 
     fn uid() -> String {
-        Command::new("id")
+        lw_engine::quiet("id")
             .arg("-u")
             .output()
             .ok()
@@ -626,11 +626,11 @@ mod imp {
         // first, otherwise `bootstrap` fails on an already-loaded agent and
         // the new plist (e.g. a moved executable) never takes effect.
         let target = format!("gui/{}", uid());
-        let _ = Command::new("launchctl")
+        let _ = lw_engine::quiet("launchctl")
             .args(["bootout", &format!("{target}/{LABEL}")])
             .output();
         let plist = path.display().to_string();
-        let _ = Command::new("launchctl")
+        let _ = lw_engine::quiet("launchctl")
             .args(["bootstrap", target.as_str(), plist.as_str()])
             .output();
         Ok(())
@@ -639,7 +639,7 @@ mod imp {
     pub fn disable() -> Result<(), String> {
         let path = plist_path();
         let target = format!("gui/{}/{}", uid(), LABEL);
-        let _ = Command::new("launchctl")
+        let _ = lw_engine::quiet("launchctl")
             .args(["bootout", target.as_str()])
             .output();
         match fs::remove_file(&path) {

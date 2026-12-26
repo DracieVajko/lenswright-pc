@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -23,7 +24,14 @@ BAD_DIR_PREFIXES = (
     ".venv/", "pc/.venv/", ".tools/", "pc/.tools/", "node_modules/",
 )
 BAD_DIR_INNER = ("/runtime_packages/", "/runtime-packages/", "/jniLibs/", "/node_modules/")
-ALLOWED_ARCHIVE_SUFFIXES = (".exe", ".ico", ".png", ".svg", ".txt", ".md", ".json")
+ALLOWED_ARCHIVE_SUFFIXES = (
+    ".exe", ".ico", ".icns", ".png", ".svg", ".txt", ".md", ".json",
+    ".sh", ".desktop", ".plist",
+)
+# Our own programs and files without an extension (Linux and macOS programs,
+# the licence, the macOS code signature).
+OUR_PROGRAMS = ("lenswright", "lw-native")
+ALLOWED_PLAIN_NAMES = (*OUR_PROGRAMS, "license", "coderesources")
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -47,21 +55,32 @@ def check_tracked(root: Path) -> list[str]:
     return problems
 
 
-def check_archive(path: Path) -> list[str]:
-    problems: list[str] = []
+def archive_names(path: Path) -> list[str]:
+    """File entries (no folders) of a .zip or .tar.gz."""
     if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as zf:
-            names = zf.namelist()
-        for name in names:
-            low = name.lower()
-            if low.endswith("/"):
-                continue
-            if any(low.endswith(s) for s in BAD_SUFFIXES):
-                problems.append(f"archive contains engine/model binary: {name}")
-            elif low.endswith(".exe") and not low.endswith("lenswright.exe"):
-                problems.append(f"archive contains unexpected executable: {name}")
-            elif not low.endswith(ALLOWED_ARCHIVE_SUFFIXES):
-                problems.append(f"archive contains unexpected file: {name}")
+            return [n for n in zf.namelist() if not n.endswith("/")]
+    with tarfile.open(path) as tf:
+        return [m.name for m in tf.getmembers() if not m.isdir()]
+
+
+def check_archive(path: Path) -> list[str]:
+    problems: list[str] = []
+    names = archive_names(path)
+    if not names:
+        problems.append(f"archive is empty: {path.name}")
+    for name in names:
+        low = name.lower()
+        base = low.rsplit("/", 1)[-1]
+        stem, dot, suffix = base.rpartition(".")
+        if any(low.endswith(s) for s in BAD_SUFFIXES):
+            problems.append(f"archive contains engine/model binary: {name}")
+        elif suffix == "exe" and stem not in OUR_PROGRAMS:
+            problems.append(f"archive contains unexpected executable: {name}")
+        elif not dot and base not in ALLOWED_PLAIN_NAMES:
+            problems.append(f"archive contains unexpected file: {name}")
+        elif dot and not low.endswith(ALLOWED_ARCHIVE_SUFFIXES):
+            problems.append(f"archive contains unexpected file: {name}")
     return problems
 
 
@@ -69,6 +88,8 @@ def main() -> int:
     root = Path(__file__).resolve().parent.parent
     problems = check_tracked(root)
     for arg in sys.argv[1:]:
+        if "*" in arg:  # a shell glob that matched nothing on this system
+            continue
         p = Path(arg)
         if not p.is_file():
             problems.append(f"missing release artifact: {p}")

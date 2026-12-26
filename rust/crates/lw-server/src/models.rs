@@ -13,7 +13,6 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tokio::process::Command;
 
 pub const READY_FILE: &str = ".READY";
 
@@ -90,57 +89,10 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 /// Reject model download URLs that point at this machine or the local
-/// network: the server fetches the URL itself, so loopback / private /
-/// link-local targets would turn `/v1/models/add` into an SSRF (internal
-/// services, cloud metadata at 169.254.169.254, the server's own API).
-///
-/// Hostnames are checked as literals; a public name that resolves to a
-/// private address (DNS rebinding) is out of scope here and noted in the
-/// security report.
+/// network, see [`crate::net`]. The name is resolved and checked again for
+/// every request, including redirects.
 pub fn validate_download_url(url: &str) -> Result<(), String> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or("url must be http(s)")?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    // Drop userinfo (user@host) so "localhost@evil" cannot slip through.
-    let host_port = authority.rsplit('@').next().unwrap_or(authority);
-    let host = if let Some(stripped) = host_port.strip_prefix('[') {
-        // IPv6 literal: [::1]:8101
-        stripped.split(']').next().unwrap_or("")
-    } else {
-        host_port.split(':').next().unwrap_or("")
-    };
-    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() {
-        return Err("url has no host".into());
-    }
-    if host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-    {
-        return Err(format!("refusing to download from a local host: {host}"));
-    }
-    let blocked_ip: Option<std::net::IpAddr> = host.parse().ok().filter(|ip| match ip {
-        std::net::IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-        }
-        std::net::IpAddr::V6(v6) => {
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_unique_local()
-                || v6.is_unicast_link_local()
-        }
-    });
-    if blocked_ip.is_some() {
-        return Err(format!("refusing to download from a local address: {host}"));
-    }
-    Ok(())
+    crate::net::parse_url(url).map(|_| ())
 }
 
 impl ModelManager {
@@ -232,7 +184,11 @@ impl ModelManager {
         }
         validate_download_url(url)?;
         let mut items = self.load();
-        if items.iter().any(|i| i["id"].as_str() == Some(&id)) {
+        if let Some(known) = items.iter().find(|i| i["id"].as_str() == Some(&id)) {
+            // Trying again after a failed or stopped download.
+            if known["url"].as_str() == Some(url) {
+                return Ok(known.clone());
+            }
             return Err(format!("model '{id}' already exists"));
         }
         let entry = json!({
@@ -244,6 +200,33 @@ impl ModelManager {
             "file": file_name_of(url),
             "added": unix_now(),
         });
+        items.push(entry.clone());
+        self.save(&items)?;
+        Ok(entry)
+    }
+
+    /// Register a model of the built-in list, see [`ready_models`].
+    pub fn add_ready(&self, id: &str) -> Result<Value, String> {
+        let entry = ready_models()
+            .iter()
+            .find(|m| m["id"].as_str() == Some(id))
+            .ok_or_else(|| format!("unknown model: {id}"))?;
+        let entry = json!({
+            "id": id,
+            "kind": entry["kind"],
+            "engine": match entry["kind"].as_str() {
+                Some("audio") => "whisper.cpp",
+                Some("image" | "upscale") => "stable-diffusion.cpp",
+                _ => "llama.cpp",
+            },
+            "label": entry["name"],
+            "url": entry["files"][0]["url"],
+            "file": entry["files"][0]["file"],
+            "files": entry["files"],
+            "added": unix_now(),
+        });
+        let mut items = self.load();
+        items.retain(|i| i["id"].as_str() != Some(id));
         items.push(entry.clone());
         self.save(&items)?;
         Ok(entry)
@@ -560,7 +543,11 @@ impl ModelManager {
     }
 
     /// Start a background download. Returns immediately; poll `progress`.
-    pub fn start_download(self: &Arc<Self>, id: &str) -> Result<Value, String> {
+    pub fn start_download(
+        self: &Arc<Self>,
+        id: &str,
+        hf_token: Option<String>,
+    ) -> Result<Value, String> {
         let safe = sanitize_id(id);
         let item = self
             .load()
@@ -592,7 +579,21 @@ impl ModelManager {
         let manager = self.clone();
         let id = safe.clone();
         tokio::spawn(async move {
-            if let Err(error) = manager.download(&id, &item, flag).await {
+            let result = manager
+                .download(&id, &item, flag.clone(), hf_token.as_deref())
+                .await;
+            manager.cancel.lock().unwrap().remove(&id);
+            if let Err(error) = result {
+                if flag.load(Ordering::Relaxed) {
+                    manager.set_state(
+                        &id,
+                        InstallState {
+                            state: "cancelled".into(),
+                            ..InstallState::default()
+                        },
+                    );
+                    return;
+                }
                 manager.set_state(
                     &id,
                     InstallState {
@@ -611,79 +612,87 @@ impl ModelManager {
         id: &str,
         item: &Value,
         cancel: Arc<AtomicBool>,
+        hf_token: Option<&str>,
     ) -> Result<(), String> {
-        let url = item["url"].as_str().ok_or("missing url")?;
-        let file_name = item["file"].as_str().unwrap_or("model.bin");
+        // A model of the built-in list may need more than one file.
+        let single = [item.clone()];
+        let files = item["files"].as_array().map_or(&single[..], Vec::as_slice);
         let dir = self.root.join(id);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let target = dir.join(file_name);
-        let part = dir.join(format!("{file_name}.part"));
-
-        let total = content_length(url).await.unwrap_or(0);
-        let mut child = Command::new("curl")
-            .args([
-                "-L",
-                "--fail",
-                "--retry",
-                "5",
-                "--retry-all-errors",
-                "-C",
-                "-",
-                "-o",
-            ])
-            .arg(&part)
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("cannot start curl: {e}"))?;
-
-        loop {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            if cancel.load(Ordering::Relaxed) {
-                let _ = child.kill().await;
+        let options = crate::net::Options {
+            hf_token,
+            ..Default::default()
+        };
+        let mut total = 0;
+        for file in files {
+            total += match file["size_bytes"].as_u64() {
+                Some(size) => size,
+                None => {
+                    let url = file["url"].as_str().ok_or("missing url")?;
+                    crate::net::locate(url, &options).await?.1.unwrap_or(0)
+                }
+            };
+        }
+        let mut before = 0;
+        let mut finished = Vec::new();
+        for file in files {
+            let url = file["url"].as_str().ok_or("missing url")?;
+            let name = sanitize_id(file["file"].as_str().unwrap_or("model.bin"));
+            let part = dir.join(format!("{name}.part"));
+            let transfer = crate::net::download(url, &part, &options, Some(&cancel));
+            tokio::pin!(transfer);
+            loop {
+                tokio::select! {
+                    done = &mut transfer => {
+                        done?;
+                        break;
+                    }
+                    _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+                }
+                let done = before + std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
                 self.set_state(
                     id,
                     InstallState {
-                        state: "cancelled".into(),
-                        ..InstallState::default()
+                        state: "downloading".into(),
+                        bytes_done: done,
+                        bytes_total: total,
+                        percent: done.saturating_mul(100).checked_div(total).unwrap_or(0) as u32,
+                        error: String::new(),
                     },
                 );
-                return Ok(());
             }
-            let done = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-            self.set_state(
-                id,
-                InstallState {
-                    state: "downloading".into(),
-                    bytes_done: done,
-                    bytes_total: total,
-                    percent: done.saturating_mul(100).checked_div(total).unwrap_or(0) as u32,
-                    error: String::new(),
-                },
-            );
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if !status.success() {
-                        return Err(format!("curl exited with {status}"));
-                    }
-                    break;
-                }
-                Ok(None) => continue,
-                Err(e) => return Err(e.to_string()),
+            let size = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+            if size == 0 {
+                return Err("downloaded file is empty".into());
             }
+            let sha = {
+                let part = part.clone();
+                tokio::task::spawn_blocking(move || sha256_file(&part))
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?
+            };
+            if file["sha256"].as_str().is_some_and(|want| want != sha) {
+                let _ = std::fs::remove_file(&part);
+                return Err("The downloaded file is damaged or was changed. Try again.".into());
+            }
+            before += size;
+            finished.push((part.clone(), name, size, sha));
         }
-
-        let size = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-        if size == 0 {
-            return Err("downloaded file is empty".into());
+        // Only a complete model gets its final names, so half of one is never
+        // offered for use.
+        let mut manifest_files = Vec::new();
+        for (part, name, size, sha) in finished {
+            std::fs::rename(&part, dir.join(&name)).map_err(|e| e.to_string())?;
+            manifest_files.push(json!({"path": name, "size": size, "sha256": sha}));
         }
-        std::fs::rename(&part, &target).map_err(|e| e.to_string())?;
-        let sha = sha256_file(&target).map_err(|e| e.to_string())?;
+        let size = before;
         let manifest = json!({
             "id": id,
             "kind": item["kind"],
             "engine": item["engine"],
             "installed_at": unix_now(),
-            "files": [{"path": file_name, "size": size, "sha256": sha}],
+            "files": manifest_files,
         });
         std::fs::write(
             self.manifest_path(id),
@@ -700,28 +709,8 @@ impl ModelManager {
                 error: String::new(),
             },
         );
-        self.cancel.lock().unwrap().remove(id);
         Ok(())
     }
-}
-
-async fn content_length(url: &str) -> Option<u64> {
-    let out = Command::new("curl")
-        .args(["-sIL", "--max-time", "20", url])
-        .output()
-        .await
-        .ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    text.lines()
-        .filter_map(|line| {
-            let (key, value) = line.split_once(':')?;
-            if key.trim().eq_ignore_ascii_case("content-length") {
-                value.trim().parse::<u64>().ok()
-            } else {
-                None
-            }
-        })
-        .next_back()
 }
 
 fn unix_now() -> u64 {
@@ -729,6 +718,19 @@ fn unix_now() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// Models the built-in engines can run as they are, with exact files, sizes
+/// and checksums (`data/catalogue/ready.json`).
+pub fn ready_models() -> &'static [Value] {
+    static LIST: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        let text = include_str!("../../../../data/catalogue/ready.json");
+        serde_json::from_str::<Value>(text)
+            .ok()
+            .and_then(|value| value["models"].as_array().cloned())
+            .unwrap_or_default()
+    })
 }
 
 /// Module-level aliases for the repo helpers, which live on `ModelManager`
@@ -759,6 +761,41 @@ mod tests {
     }
 
     #[test]
+    fn ready_models_are_complete_and_safe() {
+        assert!(ready_models().len() >= 8);
+        for model in ready_models() {
+            let id = model["id"].as_str().unwrap();
+            assert_eq!(sanitize_id(id), id);
+            let files = model["files"].as_array().unwrap();
+            for file in files {
+                validate_download_url(file["url"].as_str().unwrap()).unwrap();
+                assert_eq!(file["sha256"].as_str().unwrap().len(), 64);
+                assert!(file["size_bytes"].as_u64().unwrap() > 1_000_000);
+                let name = file["file"].as_str().unwrap();
+                assert_eq!(sanitize_id(name), name);
+            }
+            // Pictures and chat need the model and its projector.
+            let pair = matches!(model["kind"].as_str(), Some("vlm" | "ocr"));
+            assert_eq!(files.len(), if pair { 2 } else { 1 }, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_download_can_be_tried_again() {
+        let (manager, root) = manager();
+        let url = "https://example.com/m.gguf";
+        manager.add("m", "image", url, "").unwrap();
+        assert!(manager.add("m", "image", url, "").is_ok());
+        assert!(manager
+            .add("m", "image", "https://example.com/other.gguf", "")
+            .is_err());
+        let ready = manager.add_ready("qwen3-vl-2b").unwrap();
+        assert_eq!(ready["files"].as_array().unwrap().len(), 2);
+        assert!(manager.add_ready("../x").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn sanitize_rejects_traversal_and_leading_dots() {
         assert_eq!(sanitize_id("sd 15/v2"), "sd_15_v2");
         assert_eq!(sanitize_id("../evil"), "evil");
@@ -779,7 +816,7 @@ mod tests {
         assert_eq!(m.list_custom().len(), 1);
         assert_eq!(m.list_custom()[0]["file"], "a.gguf");
         assert!(m
-            .add("my-model", "image", "https://example.invalid/a.gguf", "")
+            .add("my-model", "image", "https://example.invalid/b.gguf", "")
             .is_err());
         assert!(m.add("other", "image", "ftp://nope", "").is_err());
         assert!(m.remove("my-model"));

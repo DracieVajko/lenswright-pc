@@ -23,8 +23,7 @@ fn stamp() -> u128 {
 /// `ggml-*.bin` under the models root.
 pub fn find_whisper_model(root: &Path, requested: &str) -> Option<PathBuf> {
     if !requested.trim().is_empty() {
-        let direct = root.join(requested.trim());
-        if direct.is_file() {
+        if let Some(direct) = crate::catalogue::find_path(root, requested) {
             return Some(direct);
         }
         let found = walk(root, 0)?.into_iter().find(|p| {
@@ -112,53 +111,95 @@ pub fn wav_normalize_args(input: &Path, output: &Path) -> Vec<String> {
     ]
 }
 
+/// Voices installed in the system: name and language.
+fn parse_voices(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim_end();
+            if let Some((name, language)) = line.split_once('\t') {
+                return Some((name.trim().to_string(), language.trim().to_string()));
+            }
+            // macOS `say -v ?`: "Laura               sk_SK    # Ahoj! ..."
+            let (left, _) = line.split_once('#')?;
+            let (name, language) = left.trim_end().rsplit_once(char::is_whitespace)?;
+            Some((name.trim().to_string(), language.replace('_', "-")))
+        })
+        .filter(|(name, _)| !name.is_empty())
+        .collect()
+}
+
+/// Voices of espeak-ng, a table with the language in the second column.
+fn parse_espeak(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .map(|language| (language.to_string(), language.to_string()))
+        .collect()
+}
+
+async fn system_voices() -> Vec<(String, String)> {
+    let limit = std::time::Duration::from_secs(20);
+    let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    let (program, args) = if cfg!(windows) {
+        let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Speech; \
+            (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | \
+            Where-Object Enabled | ForEach-Object { \"$($_.VoiceInfo.Name)`t$($_.VoiceInfo.Culture)\" }";
+        ("powershell", args(&["-NoProfile", "-Command", script]))
+    } else if cfg!(target_os = "macos") {
+        ("say", args(&["-v", "?"]))
+    } else {
+        ("espeak-ng", args(&["--voices"]))
+    };
+    match run(Path::new(program), &args, &[], limit).await {
+        Ok(out) if out.success() && program == "espeak-ng" => parse_espeak(&out.stdout),
+        Ok(out) if out.success() => parse_voices(&out.stdout),
+        _ => Vec::new(),
+    }
+}
+
 pub async fn voices() -> Json<Value> {
+    let mut voices = vec![json!({"id": "system", "label": "System voice", "source": "device"})];
+    voices.extend(system_voices().await.into_iter().map(|(name, language)| {
+        json!({"id": name, "label": name, "language": language, "source": "device"})
+    }));
     Json(json!({
-        "voices": [{"id": "system", "label": "System voice", "source": "device"}],
+        "voices": voices,
         "supports_clone": false,
-        "reason": "No zero-shot voice-cloning runtime is bundled; the device voice is used.",
-        "emotions": [
-            {"id": "neutral", "label": "Neutral", "applies": "none"},
-            {"id": "cheerful", "label": "Cheerful", "applies": "none"},
-            {"id": "serious", "label": "Serious", "applies": "none"},
-            {"id": "calm", "label": "Calm", "applies": "none"},
-        ],
+        "reason": "The voices installed in this system are used. Copying a voice is not supported.",
+        "emotions": [],
         "engine": "system-tts",
     }))
 }
 
-async fn transcribe_impl(
+pub(crate) struct Transcript {
+    pub text: String,
+    pub model: String,
+}
+
+/// Turn one audio or video file into text.
+pub(crate) async fn transcribe_file(
     state: &AppState,
-    mp: Multipart,
+    input: &Path,
+    requested: &str,
+    language: &str,
     translate: bool,
-) -> Result<Json<Value>, ApiError> {
-    let up = read_upload(mp).await?;
-    let started = Instant::now();
+) -> Result<Transcript, ApiError> {
     let _permit = state
         .engine_gate
         .acquire()
         .await
         .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
-    let cli = state.whisper_cli_path().ok_or_else(|| {
-        ApiError::Unavailable(
-            "whisper.cpp is not installed (install the whisper-cpp runtime package: POST /v1/runtime-catalog/whisper-cpp/install)".into(),
-        )
-    })?;
-    let requested = up.field("model", "");
-    let model = find_whisper_model(&state.models_dir, &requested).ok_or_else(|| {
-        ApiError::Unavailable(format!(
-            "no whisper model under {} (install ggml-*.bin first)",
-            state.models_dir.display()
-        ))
-    })?;
+    let cli = state
+        .whisper_cli_path()
+        .ok_or_else(|| crate::engine_missing("whisper-cpp"))?;
+    let model = find_whisper_model(&state.models_dir, requested)
+        .ok_or_else(|| crate::model_missing("audio"))?;
     let stamp = stamp();
-    let input = up.file_path.clone();
     let wav = std::env::temp_dir().join(format!("lw-asr-{stamp}.wav"));
     let prefix = std::env::temp_dir().join(format!("lw-asr-{stamp}"));
-
     let convert = run(
         &state.ffmpeg_path(),
-        &wav_normalize_args(&input, &wav),
+        &wav_normalize_args(input, &wav),
         &[],
         std::time::Duration::from_secs(300),
     )
@@ -168,61 +209,79 @@ async fn transcribe_impl(
         Ok(out) => {
             let _ = tokio::fs::remove_file(&wav).await;
             return Err(ApiError::BadRequest(format!(
-                "cannot decode audio: {}",
+                "This file has no sound that can be read. {}",
                 out.error_detail()
             )));
         }
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&wav).await;
-            return Err(ApiError::Internal(format!("ffmpeg: {e}")));
-        }
+        Err(_) => return Err(crate::engine_missing("ffmpeg")),
     }
-
-    let language = up.field("language", "auto");
-    if let Some(lazy) = &state.lazy_models {
-        let id = model
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("whisper")
-            .to_string();
-        let _ = lazy.get_model(&id, model.clone()).await;
-        lazy.record_access(&id);
-    }
-    let args = whisper_args(&model, &wav, &language, translate, &prefix);
-    let result = run(&cli, &args, &[], state.timeout)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let language = if language.trim().is_empty() {
+        "auto"
+    } else {
+        language
+    };
+    let args = whisper_args(&model, &wav, language, translate, &prefix);
+    let running = state.active.start("whisper.cpp", &model);
+    let result = run(&cli, &args, &[], state.timeout).await;
+    drop(running);
     let _ = tokio::fs::remove_file(&wav).await;
     let txt = prefix.with_extension("txt");
     let text = tokio::fs::read_to_string(&txt).await.unwrap_or_default();
     let _ = tokio::fs::remove_file(&txt).await;
+    let result = result.map_err(|e| ApiError::Internal(e.to_string()))?;
     if !result.success() {
         return Err(ApiError::Unavailable(result.error_detail()));
     }
     if text.trim().is_empty() {
-        return Err(ApiError::Unavailable("engine returned no text".into()));
+        return Err(ApiError::Unavailable(
+            "No speech was found in the recording.".into(),
+        ));
     }
+    Ok(Transcript {
+        text: text.trim().to_string(),
+        model: model
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+async fn transcribe_impl(
+    state: &AppState,
+    mp: Multipart,
+    translate: bool,
+) -> Result<Json<Value>, ApiError> {
+    let up = read_upload(mp).await?;
+    let started = Instant::now();
+    let language = up.field("language", "auto");
+    let job = state.jobs.start("transcribe");
+    let result = transcribe_file(
+        state,
+        &up.file_path,
+        &up.field("model", ""),
+        &language,
+        translate,
+    )
+    .await;
+    crate::finish_job(state, &job, &result);
+    let Transcript { text, model } = result?;
     let elapsed = started.elapsed().as_secs_f64();
-    let model_name = model
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_string();
     let extra = json!({
         "elapsed": elapsed,
         "engine": "whisper.cpp",
-        "model": model_name,
+        "model": model,
         "language": language,
         "task": if translate { "translate" } else { "transcribe" },
     });
     let stored = state
         .outputs
-        .store_with_meta("text", ".txt", text.trim().as_bytes(), &up.rid(), &extra)
+        .store_with_meta("text", ".txt", text.as_bytes(), &up.rid(), &extra)
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(json!({
-        "text": text.trim(),
+        "text": text,
         "engine": "whisper.cpp",
-        "model": model_name,
+        "model": model,
         "language": language,
         "elapsed": elapsed,
         "outputs": [stored],
@@ -260,13 +319,28 @@ fn default_speed() -> f32 {
 
 /// PowerShell script for the Windows built-in voice. Text travels through a
 /// UTF-8 file so no user text is ever interpolated into the script.
-pub fn windows_tts_script(text_file: &Path, out: &Path, rate: i32) -> String {
-    let quote = |p: &Path| p.display().to_string().replace('\'', "''");
+pub fn windows_tts_script(text_file: &Path, out: &Path, rate: i32, voice: &str) -> String {
+    // PowerShell also ends a string at the typographic quotes.
+    let escape = |text: &str| {
+        text.chars()
+            .flat_map(|c| {
+                let twice = matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}');
+                std::iter::repeat_n(c, if twice { 2 } else { 1 })
+            })
+            .collect::<String>()
+    };
+    let quote = |p: &Path| escape(&p.display().to_string());
+    let select = if voice.is_empty() {
+        String::new()
+    } else {
+        format!("$s.SelectVoice('{}')\r\n", escape(voice))
+    };
     format!(
         "Add-Type -AssemblyName System.Speech\r\n\
          $s = New-Object System.Speech.Synthesis.SpeechSynthesizer\r\n\
          $s.Rate = {rate}\r\n\
-         $text = Get-Content -Raw -LiteralPath '{text}'\r\n\
+         {select}\
+         $text = Get-Content -Raw -Encoding UTF8 -LiteralPath '{text}'\r\n\
          $s.SetOutputToWaveFile('{out}')\r\n\
          $s.Speak($text)\r\n\
          $s.Dispose()\r\n",
@@ -275,16 +349,20 @@ pub fn windows_tts_script(text_file: &Path, out: &Path, rate: i32) -> String {
     )
 }
 
-pub fn espeak_args(text_file: &Path, out: &Path, speed: f32) -> Vec<String> {
+pub fn espeak_args(text_file: &Path, out: &Path, speed: f32, voice: &str) -> Vec<String> {
     let wpm = (120.0 * speed.clamp(0.5, 2.0)).round() as i64;
-    vec![
+    let mut args = vec![
         "-f".into(),
         text_file.display().to_string(),
         "-w".into(),
         out.display().to_string(),
         "-s".into(),
         wpm.to_string(),
-    ]
+    ];
+    if !voice.is_empty() {
+        args.extend(["-v".into(), voice.to_string()]);
+    }
+    args
 }
 
 pub async fn speech(
@@ -294,6 +372,18 @@ pub async fn speech(
     if req.input.trim().is_empty() {
         return Err(ApiError::BadRequest("input is required".into()));
     }
+    // Only a voice that is really installed; the name goes to a program.
+    let voice = match req.voice.trim() {
+        "" | "system" => String::new(),
+        name => system_voices()
+            .await
+            .into_iter()
+            .map(|(installed, _)| installed)
+            .find(|installed| installed == name)
+            .ok_or_else(|| {
+                ApiError::BadRequest(format!("The voice \"{name}\" is not installed."))
+            })?,
+    };
     let stamp = stamp();
     let text_file = std::env::temp_dir().join(format!("lw-tts-{stamp}.txt"));
     let out = std::env::temp_dir().join(format!("lw-tts-{stamp}.wav"));
@@ -304,7 +394,12 @@ pub async fn speech(
     let result = if cfg!(windows) {
         let script = std::env::temp_dir().join(format!("lw-tts-{stamp}.ps1"));
         let rate = ((req.speed.clamp(0.5, 2.0) - 1.0) * 5.0).round() as i32;
-        tokio::fs::write(&script, windows_tts_script(&text_file, &out, rate))
+        // Windows PowerShell reads a script as UTF-8 only with this mark.
+        let text = format!(
+            "\u{feff}{}",
+            windows_tts_script(&text_file, &out, rate, &voice)
+        );
+        tokio::fs::write(&script, text)
             .await
             .map_err(|e| ApiError::Internal(e.to_string()))?;
         let args = vec![
@@ -318,24 +413,21 @@ pub async fn speech(
         let _ = tokio::fs::remove_file(&script).await;
         r
     } else if cfg!(target_os = "macos") {
-        let aiff = std::env::temp_dir().join(format!("lw-tts-{stamp}.aiff"));
-        let args = vec![
+        let mut args = vec![
             "-f".to_string(),
             text_file.display().to_string(),
             "-o".to_string(),
-            aiff.display().to_string(),
+            out.display().to_string(),
+            "--data-format=LEI16@22050".to_string(),
+            "-r".to_string(),
+            format!("{:.0}", 175.0 * req.speed.clamp(0.5, 2.0)),
         ];
-        let r = run(Path::new("say"), &args, &[], state.timeout).await;
-        if r.as_ref().map(|o| o.success()).unwrap_or(false) {
-            let conv = wav_normalize_args(&aiff, &out);
-            let converted = run(&state.ffmpeg_path(), &conv, &[], state.timeout).await;
-            let _ = std::fs::remove_file(&aiff);
-            converted
-        } else {
-            r
+        if !voice.is_empty() {
+            args.extend(["-v".to_string(), voice.clone()]);
         }
+        run(Path::new("say"), &args, &[], state.timeout).await
     } else {
-        let args = espeak_args(&text_file, &out, req.speed);
+        let args = espeak_args(&text_file, &out, req.speed, &voice);
         run(Path::new("espeak-ng"), &args, &[], state.timeout).await
     };
     let _ = tokio::fs::remove_file(&text_file).await;
@@ -358,7 +450,7 @@ pub async fn speech(
         Err(e) => {
             let _ = tokio::fs::remove_file(&out).await;
             Err(ApiError::Unavailable(format!(
-                "no system TTS available: {e}"
+                "Reading aloud needs a system voice (on Linux install espeak-ng). {e}"
             )))
         }
     }
@@ -406,19 +498,38 @@ mod tests {
     }
 
     #[test]
+    fn installed_voices_are_read_on_every_system() {
+        let windows = parse_voices("Microsoft Filip\tsk-SK\r\nMicrosoft Zira Desktop\ten-US\r\n");
+        assert_eq!(windows[0], ("Microsoft Filip".into(), "sk-SK".into()));
+        assert_eq!(windows.len(), 2);
+        let mac = parse_voices("Eddy (English (UK)) en_GB    # Hello!\nLaura   sk_SK    # Ahoj!\n");
+        assert_eq!(mac[0], ("Eddy (English (UK))".into(), "en-GB".into()));
+        assert_eq!(mac[1], ("Laura".into(), "sk-SK".into()));
+        let espeak =
+            "Pty Language       Age/Gender VoiceName\n 5  sk              --/M      Slovak\n";
+        assert_eq!(parse_espeak(espeak)[0].0, "sk");
+    }
+
+    #[test]
     fn windows_script_quotes_paths_and_reads_the_text_file() {
-        let script = windows_tts_script(Path::new("C:/tmp/a.txt"), Path::new("C:/tmp/o.wav"), 2);
+        let script = windows_tts_script(
+            Path::new("C:/tmp/a.txt"),
+            Path::new("C:/tmp/o.wav"),
+            2,
+            "Vicki's \u{2019} voice",
+        );
         assert!(script.contains("System.Speech"));
-        assert!(script.contains("Get-Content -Raw -LiteralPath 'C:/tmp/a.txt'"));
+        assert!(script.contains("Get-Content -Raw -Encoding UTF8 -LiteralPath 'C:/tmp/a.txt'"));
+        assert!(script.contains("SelectVoice('Vicki''s \u{2019}\u{2019} voice')"));
         assert!(script.contains("SetOutputToWaveFile('C:/tmp/o.wav')"));
         assert!(script.contains("$s.Rate = 2"));
     }
 
     #[test]
     fn espeak_speed_maps_to_words_per_minute() {
-        let args = espeak_args(Path::new("t.txt"), Path::new("o.wav"), 1.0);
+        let args = espeak_args(Path::new("t.txt"), Path::new("o.wav"), 1.0, "sk");
         assert!(args.windows(2).any(|w| w[0] == "-s" && w[1] == "120"));
-        let fast = espeak_args(Path::new("t.txt"), Path::new("o.wav"), 2.0);
+        let fast = espeak_args(Path::new("t.txt"), Path::new("o.wav"), 2.0, "");
         assert!(fast.windows(2).any(|w| w[0] == "-s" && w[1] == "240"));
     }
 
