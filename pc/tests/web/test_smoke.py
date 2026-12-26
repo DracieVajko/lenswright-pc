@@ -12,7 +12,7 @@ pytestmark = pytest.mark.ui
 
 
 def test_all_tabs_open_without_js_errors(page):
-    """The 11 tabs must each show their panel and log no page errors."""
+    """The 13 tabs must each show their panel and log no page errors."""
     for name, sel in all_tab_selectors().items():
         page.click(sel)
         page.wait_for_timeout(120)
@@ -34,13 +34,13 @@ def test_theme_and_colour_choice_are_kept(page):
         )
 
     is_dark = "document.documentElement.classList.contains('dark')"
-    page.evaluate("look('lenswright-theme','system'); applyLook()")
+    page.evaluate("setLook('lenswright-theme','system')")
     page.emulate_media(color_scheme="dark")
     page.wait_for_function(is_dark)
     page.emulate_media(color_scheme="light")
     page.wait_for_function(f"!{is_dark}")
 
-    page.evaluate("look('lenswright-theme','dark'); look('lenswright-accent','plum'); applyLook()")
+    page.evaluate("setLook('lenswright-theme','dark'); setLook('lenswright-accent','plum')")
     assert accent() == "#d6a4f0"
     page.reload()
     assert page.evaluate(is_dark) is True
@@ -60,7 +60,7 @@ def test_generate_requires_a_prompt(page):
     page.evaluate("generateTxt()")
     page.wait_for_timeout(300)
     assert dialogs, "empty prompt should warn the user"
-    assert "prompt" in dialogs[0].lower()
+    assert "describe the picture" in dialogs[0].lower()
 
 
 def test_generate_form_has_core_controls(page):

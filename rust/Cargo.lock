@@ -2369,14 +2369,14 @@ dependencies = [
 
 [[package]]
 name = "lw-buildinfo"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "winresource",
 ]
 
 [[package]]
 name = "lw-cli"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -2388,7 +2388,7 @@ dependencies = [
 
 [[package]]
 name = "lw-engine"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -2397,11 +2397,11 @@ dependencies = [
 
 [[package]]
 name = "lw-gguf"
-version = "0.9.3"
+version = "0.9.4"
 
 [[package]]
 name = "lw-gui"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2426,7 +2426,7 @@ dependencies = [
 
 [[package]]
 name = "lw-mmap"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "libc",
  "memmap2",
@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "lw-native"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "lw-server"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "anyhow",
  "axum",

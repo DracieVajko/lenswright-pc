@@ -90,7 +90,7 @@ def browser():
 
 @pytest.fixture()
 def page(browser, live_server):
-    pg = browser.new_page(viewport={"width": 1280, "height": 800})
+    pg = browser.new_page(locale="en-GB", viewport={"width": 1280, "height": 800})
     errors: list[str] = []
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(f"{live_server}/webui", wait_until="load")

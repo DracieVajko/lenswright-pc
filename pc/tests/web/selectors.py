@@ -8,6 +8,8 @@ TABS = {
     "overview": "tabOverview",
     "generate": "tabTxt",
     "transcribe": "tabTr",
+    "video": "tabVid",
+    "voice": "tabVoice",
     "upscale": "tabUp",
     "caption": "tabCap",
     "edit": "tabImg",

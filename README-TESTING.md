@@ -29,6 +29,11 @@ browser-free.
 
 - `selectors.py` is the single source of truth for element ids; port the same
   names to other platforms instead of using CSS paths.
+- `test_language.py` runs the page in Slovak with invented data (`demo.py`) and
+  fails on every text that has no translation. `tests/test_webui_translation.py`
+  does the same for the source, without a browser.
+- `test_layout.py`: keyboard, 200 % zoom, largest text, widths 320 to 1920, less
+  motion, and axe on pages with content.
 - `test_a11y.py` requires **zero** axe violations with the WCAG 2.2 AA tags in
   light and dark themes. Automated tools catch roughly a third of WCAG issues -
   a manual screen-reader pass is still required before release.
