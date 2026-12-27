@@ -5,8 +5,7 @@
 //!
 //! * Windows installer: the new installer is downloaded and started,
 //! * unpacked archive (Windows, Linux): the program files are replaced,
-//! * macOS: the download page opens (an unsigned app cannot replace itself
-//!   without tripping the system's own protection),
+//! * macOS: the app is swapped for the new one,
 //! * source checkout: fast-forward of the tracked branch.
 //!
 //! Security: HTTPS only, one fixed repository, and every file must match the
@@ -38,7 +37,7 @@ pub enum Install {
     /// Unpacked archive; the folder holds nothing but the program.
     Portable(PathBuf),
     /// A macOS app bundle.
-    MacApp,
+    MacApp(PathBuf),
     /// Built from a source checkout.
     Source(PathBuf),
     /// Anything else, for example a package made by someone else.
@@ -50,7 +49,7 @@ impl Install {
         match self {
             Install::Setup => "setup",
             Install::Portable(_) => "portable",
-            Install::MacApp => "macos",
+            Install::MacApp(_) => "macos",
             Install::Source(_) => "source",
             Install::Unknown => "unknown",
         }
@@ -74,11 +73,11 @@ pub fn install_of(exe: &Path) -> Install {
     let Some(dir) = exe.parent() else {
         return Install::Unknown;
     };
-    if exe
+    if let Some(app) = exe
         .ancestors()
-        .any(|a| a.extension().is_some_and(|ext| ext == "app"))
+        .find(|a| a.extension().is_some_and(|ext| ext == "app"))
     {
-        return Install::MacApp;
+        return Install::MacApp(app.to_path_buf());
     }
     if dir.join("unins000.exe").is_file() {
         return Install::Setup;
@@ -109,7 +108,7 @@ pub fn asset_name(version: &str, install: &Install) -> String {
             _ => "windows-x64-setup.exe".to_string(),
         }
     } else if cfg!(target_os = "macos") {
-        format!("macos-{arch}.dmg")
+        format!("macos-{arch}.zip")
     } else {
         format!("linux-{arch}.tar.gz")
     };
@@ -208,7 +207,18 @@ fn blocked(install: &Install, is_service: bool, release: &Release) -> Option<Str
                 dir.display()
             )
         }),
-        Install::MacApp => Some("Download the new version and drag it to Applications.".into()),
+        Install::MacApp(app) => {
+            // macOS runs an app that was never moved out of the download from
+            // a read-only copy, which cannot be replaced.
+            let copy = app
+                .components()
+                .any(|part| part.as_os_str() == "AppTranslocation");
+            let fixed = copy || !app.parent().is_some_and(writable);
+            fixed.then(|| {
+                "Move Lenswright to the Applications folder first, then it can update itself."
+                    .into()
+            })
+        }
         Install::Source(_) => None,
         Install::Unknown => Some("Download the new version from the release page.".into()),
     }
@@ -277,7 +287,7 @@ pub async fn apply(data_dir: &Path, is_service: bool) -> (bool, Value) {
             .await
             .unwrap_or_else(|e| (false, json!({"success": false, "message": e.to_string()})));
     }
-    match apply_release(&install, data_dir, is_service).await {
+    match apply_release(&install, data_dir, is_service, VERSION).await {
         Ok(value) => (true, value),
         Err(message) => (
             false,
@@ -290,12 +300,13 @@ async fn apply_release(
     install: &Install,
     data_dir: &Path,
     is_service: bool,
+    current: &str,
 ) -> Result<Value, String> {
     let release = latest(install).await?;
-    if !is_newer(&release.version, VERSION) {
+    if !is_newer(&release.version, current) {
         return Ok(json!({
             "success": true, "restart_required": false,
-            "message": format!("Lenswright {VERSION} is the newest version."),
+            "message": format!("Lenswright {current} is the newest version."),
         }));
     }
     if let Some(reason) = blocked(install, is_service, &release) {
@@ -354,8 +365,62 @@ fn install_file(
                 "message": format!("Lenswright {version} is installed. Restart to use it."),
             }))
         }
+        Install::MacApp(app) => {
+            install_app(file, app, work)?;
+            Ok(json!({
+                "success": true, "restart_required": true, "new_version": version,
+                "message": format!("Lenswright {version} is installed. Restart to use it."),
+            }))
+        }
         _ => Err("This copy cannot update itself.".into()),
     }
+}
+
+/// Unpack the archive with the system's own tool, which keeps the signature
+/// and the permissions of the app, then swap the two apps.
+fn install_app(file: &Path, app: &Path, work: &Path) -> Result<(), String> {
+    let ditto = |args: &[&str], from: &Path, to: &Path| {
+        let out = lw_engine::quiet("/usr/bin/ditto")
+            .args(args)
+            .arg(from)
+            .arg(to)
+            .output()
+            .map_err(|e| format!("cannot unpack the update: {e}"))?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            let reason = String::from_utf8_lossy(&out.stderr);
+            Err(format!("cannot unpack the update: {}", reason.trim()))
+        }
+    };
+    let files = work.join("files");
+    ditto(&["-x", "-k"], file, &files)?;
+    let fresh = files.join("Lenswright.app");
+    if !fresh.join("Contents/MacOS/lenswright").is_file() {
+        return Err("The update has an unexpected content; nothing was changed.".into());
+    }
+    // Next to the installed app, so the swap is only two renames.
+    let staged = with_suffix(app, ".new");
+    let _ = std::fs::remove_dir_all(&staged);
+    let result = ditto(&[], &fresh, &staged).and_then(|()| swap_app(&staged, app));
+    let _ = std::fs::remove_dir_all(&files);
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&staged);
+    }
+    result
+}
+
+/// `app` becomes `app.old` and `staged` takes its place, or nothing changes.
+/// A running app may be renamed; [`clean_up`] removes it at the next start.
+fn swap_app(staged: &Path, app: &Path) -> Result<(), String> {
+    let old = with_suffix(app, ".old");
+    let _ = std::fs::remove_dir_all(&old);
+    let failed = |e: std::io::Error| format!("cannot replace {}: {e}", app.display());
+    std::fs::rename(app, &old).map_err(failed)?;
+    std::fs::rename(staged, app).map_err(|error| {
+        let _ = std::fs::rename(&old, app);
+        format!("{}. The old version stays installed.", failed(error))
+    })
 }
 
 #[cfg(windows)]
@@ -485,9 +550,15 @@ fn clean_old(dir: &Path, files: &[PathBuf]) {
 pub fn clean_up(data_dir: &Path) {
     let _ = std::fs::remove_dir_all(data_dir.join("updates"));
     if let Ok(exe) = std::env::current_exe() {
-        if let Install::Portable(dir) = install_of(&exe) {
-            let programs = ["lenswright.exe", "lw-native.exe", "lenswright", "lw-native"];
-            clean_old(&dir, &programs.map(PathBuf::from));
+        match install_of(&exe) {
+            Install::Portable(dir) => {
+                let programs = ["lenswright.exe", "lw-native.exe", "lenswright", "lw-native"];
+                clean_old(&dir, &programs.map(PathBuf::from));
+            }
+            Install::MacApp(app) => {
+                let _ = std::fs::remove_dir_all(with_suffix(&app, ".old"));
+            }
+            _ => {}
         }
     }
 }
@@ -672,7 +743,10 @@ mod tests {
         assert_eq!(release.file_url, link(&file));
         assert!(blocked(&Install::Setup, false, &release).is_none());
         assert!(blocked(&Install::Setup, true, &release).is_some());
-        assert!(blocked(&Install::MacApp, false, &release).is_some());
+        let copy = Path::new("/private/var/AppTranslocation/X/d/Lenswright.app");
+        assert!(blocked(&Install::MacApp(copy.into()), false, &release).is_some());
+        let mine = std::env::temp_dir().join("Lenswright.app");
+        assert_eq!(blocked(&Install::MacApp(mine), false, &release), None);
 
         answer["assets"][1]["browser_download_url"] = json!("https://evil.example/x.sha256");
         let release = parse_release(&answer, &install).unwrap();
@@ -693,7 +767,10 @@ mod tests {
         std::fs::write(dir.join("unins000.exe"), "").unwrap();
         assert_eq!(install_of(&exe), Install::Setup);
         let bundle = dir.join("Lenswright.app/Contents/MacOS/lenswright");
-        assert_eq!(install_of(&bundle), Install::MacApp);
+        assert_eq!(
+            install_of(&bundle),
+            Install::MacApp(dir.join("Lenswright.app"))
+        );
         // Somebody else's git repository around the program does not count.
         std::fs::create_dir(dir.join(".git")).unwrap();
         assert_eq!(install_of(&exe), Install::Setup);
@@ -719,6 +796,79 @@ mod tests {
     }
 
     /// The whole path of an unpacked copy, with an archive made here.
+    /// Installs the newest published release over an old copy.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads the newest release from GitHub"]
+    async fn real_update_replaces_an_old_version() {
+        let dir = temp_dir("real");
+        let home = dir.join("Lenswright");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("mine.txt"), "mine").unwrap();
+        let (install, program) = if cfg!(target_os = "macos") {
+            let app = home.join("Lenswright.app");
+            std::fs::create_dir(&app).unwrap();
+            let program = app.join("Contents/MacOS/lenswright");
+            (Install::MacApp(app), program)
+        } else {
+            let program = home.join(format!("lenswright{}", std::env::consts::EXE_SUFFIX));
+            std::fs::write(&program, "old").unwrap();
+            (Install::Portable(home.clone()), program)
+        };
+        let result = apply_release(&install, &dir.join("data"), false, "0.0.1")
+            .await
+            .unwrap();
+        assert_eq!(result["restart_required"], true);
+        let out = std::process::Command::new(&program)
+            .arg("--version")
+            .output()
+            .unwrap();
+        let version = result["new_version"].as_str().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains(version));
+        assert_eq!(std::fs::read(home.join("mine.txt")).unwrap(), b"mine");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_swap_keeps_the_old_app() {
+        let dir = temp_dir("swap-app");
+        let (staged, app) = (dir.join("L.app.new"), dir.join("L.app"));
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("old"), "").unwrap();
+        assert!(swap_app(&staged, &app).is_err());
+        assert!(app.join("old").is_file());
+        std::fs::create_dir(&staged).unwrap();
+        swap_app(&staged, &app).unwrap();
+        assert!(!app.join("old").exists() && dir.join("L.app.old/old").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Packed like scripts/release.sh does it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_app_is_replaced_by_the_one_in_the_archive() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("mac-app");
+        let programs = dir.join("source/Lenswright.app/Contents/MacOS");
+        std::fs::create_dir_all(&programs).unwrap();
+        let program = programs.join("lenswright");
+        std::fs::write(&program, "new").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let packed = std::process::Command::new("zip")
+            .args(["-qry", "../update.zip", "Lenswright.app"])
+            .current_dir(dir.join("source"))
+            .status()
+            .unwrap();
+        assert!(packed.success());
+        let app = dir.join("Applications/Lenswright.app");
+        std::fs::create_dir_all(&app).unwrap();
+        install_app(&dir.join("update.zip"), &app, &dir).unwrap();
+        let program = app.join("Contents/MacOS/lenswright");
+        assert_eq!(std::fs::read(&program).unwrap(), b"new");
+        let mode = std::fs::metadata(&program).unwrap().permissions().mode();
+        assert_eq!(mode & 0o111, 0o111);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_portable_copy_is_replaced_and_foreign_files_stay() {
         let dir = temp_dir("portable");

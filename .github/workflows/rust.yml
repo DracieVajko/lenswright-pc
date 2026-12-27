@@ -76,6 +76,9 @@ jobs:
           sudo apt-get install -y $LINUX_GUI_DEPS
       - name: cargo test
         run: cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native -p lw-cli -p lw-gui
+      # Installs the newest published release over an old copy.
+      - name: real update
+        run: cargo test -p lw-server --lib real_update -- --ignored
       - name: cargo build (release)
         run: cargo build --release -p lw-server -p lw-cli -p lw-native -p lw-gui
 
