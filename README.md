@@ -38,7 +38,7 @@ Windows choose *More info > Run anyway*, on macOS allow it in *System
 Settings > Privacy & Security*.
 
 **Updates:** Settings > Updates looks for a new version, checks its SHA-256 and
-installs it (Windows, Linux) or opens the download page (macOS).
+installs it. On a Mac, move Lenswright to Applications first.
 
 **Engines and models are not included.** Lenswright offers them when a page
 needs them: *Models > Engines* and *Models > Catalogue*. Everything in these two
