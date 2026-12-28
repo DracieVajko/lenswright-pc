@@ -76,9 +76,19 @@ jobs:
           sudo apt-get install -y $LINUX_GUI_DEPS
       - name: cargo test
         run: cargo test -p lw-moe -p lw-gguf -p lw-mmap -p lw-engine -p lw-server -p lw-native -p lw-cli -p lw-gui
+      # GitHub's machines share addresses, so anonymous questions are sometimes
+      # refused. The test asks like a user first and reads this file only then.
+      # The token stays in this step; no program or test gets it.
+      - name: Description of the newest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '{tag_name, html_url, draft, prerelease, body: "", assets: [.assets[] | {name, size, browser_download_url}]}' > "$RUNNER_TEMP/release.json"
+          echo "UPDATE_TEST_RELEASE=$RUNNER_TEMP/release.json" >> "$GITHUB_ENV"
       # Installs the newest published release over an old copy.
       - name: real update
-        run: cargo test -p lw-server --lib real_update -- --ignored
+        run: cargo test -p lw-server --lib real_update -- --ignored --nocapture
       - name: cargo build (release)
         run: cargo build --release -p lw-server -p lw-cli -p lw-native -p lw-gui
 

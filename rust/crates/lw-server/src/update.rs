@@ -185,7 +185,24 @@ async fn latest(install: &Install) -> Result<Release, String> {
         max_bytes: Some(4 * 1024 * 1024),
         ..Default::default()
     };
-    parse_release(&net::get_json(&url, &options).await?, install)
+    let answer = net::get_json(&url, &options).await;
+    #[cfg(test)]
+    let answer = match answer {
+        Err(text) if text.contains("(403)") || text.contains("(429)") => {
+            prepared_release().ok_or(text)
+        }
+        other => other,
+    };
+    parse_release(&answer?, install)
+}
+
+/// Tests on GitHub's shared machines: the release description fetched by the
+/// workflow, for the times when anonymous questions are over the limit.
+#[cfg(test)]
+fn prepared_release() -> Option<Value> {
+    let path = std::env::var_os("UPDATE_TEST_RELEASE")?;
+    println!("GitHub's limit is used up; the prepared release description is used");
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
 /// Why this copy cannot install a release by itself, or `None` when it can.
