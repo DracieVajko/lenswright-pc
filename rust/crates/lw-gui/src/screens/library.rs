@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use super::{folder_field, run_button, sound::language_options, Press};
 use crate::app::{
-    engine_name, fmt_elapsed, fmt_size, App, Question, Tab, AUDIO_KINDS, CHAT_KINDS, IMAGE_KINDS,
-    VISION_KINDS,
+    engine_name, fmt_elapsed, fmt_size, progress_text, App, Question, Readiness, Tab, AUDIO_KINDS,
+    IMAGE_KINDS, VISION_KINDS,
 };
 use crate::i18n::{tr, trf};
 use crate::theme::{self, Icon};
@@ -16,14 +16,14 @@ const KINDS: [(&str, &str); 6] = [
     ("", "All"),
     ("audio", "Speech to text"),
     ("image", "Making pictures"),
-    ("vlm", "Chat and descriptions"),
+    ("vlm", "Describing pictures"),
     ("ocr", "Reading text"),
     ("upscale", "Enlarging"),
 ];
 
 fn kind_name(kind: &str) -> &'static str {
     match kind {
-        "les" => "Chat and descriptions",
+        "les" => "Describing pictures",
         "restoration" => "Repairing photos",
         _ => KINDS
             .iter()
@@ -52,7 +52,12 @@ impl App {
                     "llama-cpp",
                     VISION_KINDS,
                 ),
-                (Tab::Chat, "Chat with a model", "llama-cpp", CHAT_KINDS),
+                (
+                    Tab::Model3d,
+                    "Make a 3D model from a description",
+                    "sand3d",
+                    &[],
+                ),
                 (
                     Tab::Transcribe,
                     "Turn speech into text",
@@ -62,8 +67,8 @@ impl App {
                 (Tab::Voice, "Read text aloud", "", &[]),
             ] {
                 let known = !self.settings.is_null();
-                let ready = kinds.is_empty()
-                    || (self.has_engine(engine) && !self.models_of(kinds).is_empty());
+                let state = self.readiness(engine, kinds);
+                let ready = state == Readiness::Ready;
                 ui.horizontal(|ui| {
                     let (rect, _) =
                         ui.allocate_exact_size(egui::Vec2::splat(24.0), egui::Sense::hover());
@@ -77,19 +82,12 @@ impl App {
                             theme::muted()
                         },
                     );
-                    // Room for the badge and the button.
-                    let side = 215.0;
-                    let width = (ui.available_width() - side).max(80.0);
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(width, 24.0),
-                        Layout::top_down(Align::LEFT),
-                        |ui| {
-                            let text = RichText::new(tr(name)).color(theme::ink());
-                            ui.add(egui::Label::new(text).wrap());
-                        },
-                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        // The badge and the button take what they need first, the
+                        // name wraps in the rest. Their texts have another
+                        // length in every language.
                         if !known {
+                            name_of_row(ui, name);
                             return;
                         }
                         let button = if ready { "Open" } else { "Set up" };
@@ -104,11 +102,16 @@ impl App {
                         if answer.clicked() {
                             open = Some(tab);
                         }
-                        if ready {
-                            theme::badge(ui, "Ready", theme::ok());
-                        } else {
-                            theme::badge(ui, "Needs a download", theme::warn());
+                        match state {
+                            Readiness::Ready => theme::badge(ui, "Ready", theme::ok()),
+                            Readiness::Missing => {
+                                theme::badge(ui, "Needs a download", theme::warn())
+                            }
+                            Readiness::Downloading(percent) => {
+                                theme::badge(ui, &progress_text(percent), theme::accent())
+                            }
                         }
+                        name_of_row(ui, name);
                     });
                 });
                 theme::separator(ui);
@@ -157,6 +160,7 @@ impl App {
             "image" => "Picture",
             "audio" => "Sound",
             "video" => "Video",
+            "model" => "3D model",
             _ => "Text",
         })
         .to_string()];
@@ -195,7 +199,11 @@ impl App {
                         });
                     }
                     if theme::secondary(ui, "Open").clicked() {
-                        self.open_output(path.clone());
+                        if kind == "model" {
+                            self.open_in_blender(path.clone());
+                        } else {
+                            self.open_output(path.clone());
+                        }
                     }
                 });
             });
@@ -214,6 +222,7 @@ impl App {
                         ("image", "Pictures"),
                         ("audio", "Sound"),
                         ("video", "Video"),
+                        ("model", "3D models"),
                         ("text", "Text"),
                     ],
                 );
@@ -234,7 +243,7 @@ impl App {
                     let kind = row["kind"].as_str().unwrap_or("");
                     match wanted.as_str() {
                         "" => true,
-                        "text" => !matches!(kind, "image" | "audio" | "video"),
+                        "text" => !matches!(kind, "image" | "audio" | "video" | "model"),
                         other => kind == other,
                     }
                 })
@@ -343,7 +352,7 @@ impl App {
                     fmt_size(row["size_bytes"].as_u64().unwrap_or(0)),
                 ];
                 ui.push_id(&id, |ui| {
-                    two_lines(ui, &id, &facts.join("  ·  "), 110.0, |ui| {
+                    two_lines(ui, &id, &facts.join("  ·  "), |ui| {
                         if theme::danger(ui, "Remove").clicked() {
                             let target = id.clone();
                             self.ask = Some(Question {
@@ -401,9 +410,12 @@ impl App {
                     row["license"].as_str().unwrap_or("").to_string(),
                 ];
                 ui.push_id(&id, |ui| {
-                    two_lines(ui, &name, &facts.join("  ·  "), 130.0, |ui| {
+                    two_lines(ui, &name, &facts.join("  ·  "), |ui| {
                         if row["installed"] == true {
                             theme::badge(ui, "Installed", theme::ok());
+                        } else if let Some(percent) = self.model_progress(&id) {
+                            ui.spinner();
+                            ui.label(format!("{percent} %"));
                         } else if self.downloads.get(&id).is_some_and(|d| d.problem.is_none()) {
                             ui.spinner();
                         } else if theme::secondary(ui, "Download").clicked() {
@@ -414,8 +426,30 @@ impl App {
                         if row["recommended"] == true {
                             theme::badge(ui, "Recommended", theme::accent());
                         }
-                        theme::hint(ui, row["note"].as_str().unwrap_or(""));
+                        let note = row["note"]
+                            .as_str()
+                            .or_else(|| row["notes"].as_str())
+                            .unwrap_or("");
+                        if !note.is_empty() {
+                            theme::hint(ui, note);
+                        }
                     });
+                    let description = row["description"].as_str().unwrap_or("").trim();
+                    let use_for = row["use_for"].as_str().unwrap_or("").trim();
+                    let languages = row["languages"].as_str().unwrap_or("").trim();
+                    if !description.is_empty() {
+                        ui.label(
+                            egui::RichText::new(description)
+                                .size(12.0)
+                                .color(theme::ink()),
+                        );
+                    }
+                    if !use_for.is_empty() {
+                        theme::hint(ui, &format!("Good for: {use_for}"));
+                    }
+                    if !languages.is_empty() {
+                        theme::hint(ui, &format!("Languages: {languages}"));
+                    }
                 });
                 theme::separator(ui);
             }
@@ -457,7 +491,7 @@ impl App {
                 (id, label)
             })
             .collect();
-        let busy = self.engine_jobs.get(&id).is_some_and(|job| job.busy());
+        let progress = self.engine_progress(&id);
         let mut facts = vec![
             tr(engine_purpose(&id)).to_string(),
             row["version"].as_str().unwrap_or("").to_string(),
@@ -466,9 +500,10 @@ impl App {
             facts.push(license.to_string());
         }
         ui.push_id(&id, |ui| {
-            two_lines(ui, engine_name(&id), &facts.join("  ·  "), 130.0, |ui| {
-                if busy {
+            two_lines(ui, engine_name(&id), &facts.join("  ·  "), |ui| {
+                if let Some(percent) = progress {
                     ui.spinner();
+                    ui.label(progress_text(percent));
                 } else if installed {
                     if theme::danger(ui, "Remove").clicked() {
                         let target = id.clone();
@@ -530,7 +565,7 @@ impl App {
                     &[
                         ("image", "Making pictures"),
                         ("audio", "Speech to text"),
-                        ("vlm", "Chat and descriptions"),
+                        ("vlm", "Describing pictures"),
                         ("upscale", "Enlarging"),
                     ],
                 );
@@ -580,7 +615,7 @@ impl App {
                             &[&row["downloads"].as_u64().unwrap_or(0).to_string()],
                         );
                         ui.push_id(id, |ui| {
-                            two_lines(ui, id, &facts, 100.0, |ui| {
+                            two_lines(ui, id, &facts, |ui| {
                                 if theme::secondary(ui, "Choose").clicked() {
                                     chosen = Some(id.to_string());
                                 }
@@ -759,27 +794,33 @@ impl App {
 }
 
 /// A name with facts under it on the left, buttons on the right.
-fn two_lines(ui: &mut Ui, name: &str, facts: &str, right: f32, add: impl FnOnce(&mut Ui)) {
+fn two_lines(ui: &mut Ui, name: &str, facts: &str, add: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        let width = (ui.available_width() - right).max(90.0);
-        ui.allocate_ui_with_layout(
-            egui::vec2(width, 40.0),
-            Layout::top_down(Align::LEFT),
-            |ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // First the right side, so the text knows how much room is left.
+            add(ui);
+            ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add(egui::Label::new(RichText::new(name).color(theme::ink())).wrap());
                 theme::note(ui, facts, theme::muted());
-            },
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), add);
+            });
+        });
+    });
+}
+
+/// The name in a row that is filled from the right.
+fn name_of_row(ui: &mut Ui, name: &str) {
+    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+        ui.add(egui::Label::new(RichText::new(tr(name)).color(theme::ink())).wrap());
     });
 }
 
 fn engine_purpose(id: &str) -> &'static str {
     match id {
         "sd-cpp" => "Pictures",
-        "llama-cpp" => "Chat and descriptions",
+        "llama-cpp" => "Describing pictures",
         "whisper-cpp" => "Speech to text",
+        "sand3d" => "3D models in Blender",
         _ => "Sound and video files",
     }
 }

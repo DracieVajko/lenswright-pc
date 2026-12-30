@@ -358,10 +358,20 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.spacing_mut().interact_size.y = 20.0;
-            ui.horizontal(|ui| {
+            let dot = |ui: &mut Ui| {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
                 ui.painter().circle_filled(rect.center(), 3.0, color);
-                ui.label(RichText::new(tr(text)).size(13.0).color(color));
+            };
+            let text = RichText::new(tr(text)).size(13.0).color(color);
+            ui.horizontal(|ui| {
+                // The dot comes first also in a row that is filled from the right.
+                if ui.layout().prefer_right_to_left() {
+                    ui.label(text);
+                    dot(ui);
+                } else {
+                    dot(ui);
+                    ui.label(text);
+                }
             });
         });
 }
@@ -749,6 +759,7 @@ pub fn tile(ui: &mut Ui, picture: Option<&TextureHandle>, kind: &str, size: f32)
     let icon = match kind {
         "audio" => Icon::Voice,
         "video" => Icon::Video,
+        "model" => Icon::Shape,
         "image" => Icon::Image,
         _ => Icon::File,
     };
@@ -771,7 +782,7 @@ pub enum Icon {
     Caption,
     Transcribe,
     Voice,
-    Chat,
+    Shape,
     Outputs,
     Models,
     Tasks,
@@ -862,24 +873,15 @@ fn icon_parts(icon: Icon) -> &'static [Part] {
             Line(&[(13.0, 7.0), (14.3, 10.0), (13.0, 13.0)]),
             Line(&[(15.8, 4.5), (18.0, 10.0), (15.8, 15.5)]),
         ],
-        Icon::Chat => &[
+        Icon::Shape => &[
             Line(&[
-                (4.0, 3.0),
-                (16.0, 3.0),
-                (18.0, 5.0),
-                (18.0, 12.0),
-                (16.0, 14.0),
-                (9.0, 14.0),
-                (5.0, 17.5),
-                (5.0, 14.0),
-                (4.0, 14.0),
-                (2.0, 12.0),
-                (2.0, 5.0),
-                (4.0, 3.0),
+                (10.0, 2.0),
+                (2.5, 14.0),
+                (10.0, 18.0),
+                (17.5, 14.0),
+                (10.0, 2.0),
             ]),
-            Dot(6.5, 8.5),
-            Dot(10.0, 8.5),
-            Dot(13.5, 8.5),
+            Line(&[(10.0, 2.0), (10.0, 18.0)]),
         ],
         Icon::Outputs => &[Line(&[
             (2.0, 16.5),

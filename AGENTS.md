@@ -44,6 +44,19 @@ The `models/` folder stays on disk for local work but is gitignored.
 
 Enable the hook once per clone: `git config core.hooksPath .githooks`.
 
+## Clean installation test (mandatory)
+
+The final test of a change always runs on a clean installation, never on top of an
+old one.
+
+1. Close the app. Copy the user's outputs, settings and model list from
+   `%APPDATA%\Lenswright` to a backup folder.
+2. Uninstall the app: program, autostart, shortcuts and `%APPDATA%\Lenswright` with the
+   engines. The folder with the AI models is the only thing that may be kept.
+3. Build from a fresh copy of the source with the steps in `README.md`, install that
+   package, let the app download its engines and run the real tests.
+4. Report undocumented steps and missing dependencies, and fix them.
+
 ## Shared protocol and parity (mandatory)
 
 `shared/` is the single source of truth for the API/IPC contract and the

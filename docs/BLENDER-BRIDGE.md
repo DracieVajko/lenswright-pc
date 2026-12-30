@@ -80,6 +80,26 @@ Import is deliberately operator-tolerant: Blender moved importers between
 `bpy.ops.wm.*` and `bpy.ops.import_scene.*` across 3.x/4.x/5.x, so the bridge
 tries the known candidates in order and reports every error if none exists.
 
+## 3D models from text (native app)
+
+The Rust server (`lw-server/src/model3d.rs`) has its own, smaller link:
+
+| Endpoint | What it does |
+|---|---|
+| `GET /v1/3d/status` | is Sand3D and Blender installed, is Blender open, current stage |
+| `POST /v1/3d/generate` | `{prompt, largest_mm?, model?}`: the connected text model writes a Sand3D program, a Blender without a window builds it |
+| `POST /v1/3d/open` | `{path}`: open the saved `.blend` in a new Blender |
+| `POST /v1/3d/send` | `{path}`: add the `.glb` to the open Blender through the add-on (`execute_code` with an import of this one file) |
+
+The result (`.glb`, `.stl`, `.blend`, `.png` and the program as `.txt`) is kept in Outputs.
+
+**Security.** The program is written by a language model and is not trusted. Before it
+runs, `blender/build.py` reads its syntax tree and refuses every import except Sand3D,
+math and random, private names and file access. It runs with few built-in functions, an
+empty environment, without network access for Blender and at most five minutes. This is
+**not a sandbox**: a flaw in Blender, Python or Sand3D could still be used, with the
+rights of the signed-in user.
+
 ## Limits and hardening
 
 - 3 s connect timeout, 60 s default command timeout, 120 s for code/export.

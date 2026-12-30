@@ -7,11 +7,15 @@ use crate::app::{fmt_size, App, Question};
 use crate::i18n::{tr, trf, LANGUAGES};
 use crate::theme;
 
-const PROVIDERS: [(&str, &str); 9] = [
+/// Programs on this computer first, then online services.
+pub const PROVIDERS: [(&str, &str); 12] = [
     ("none", "Off"),
+    ("unsloth", "Unsloth"),
     ("lmstudio", "LM Studio"),
     ("ollama", "Ollama"),
     ("llamacpp", "llama.cpp"),
+    ("colibri", "Colibri"),
+    ("strata", "Strata"),
     ("openai", "OpenAI"),
     ("anthropic", "Anthropic"),
     ("mistral", "Mistral"),
@@ -351,12 +355,24 @@ impl App {
     fn key_settings(&mut self, ui: &mut Ui) {
         theme::section(
             ui,
-            "Text model for tasks",
-            "Tidies transcripts. A program on this computer keeps the text here; an online service receives it.",
+            "Text model",
+            "Lenswright does not write text itself. Another program does it, for 3D models and for tidying transcripts. A program on this computer keeps the text here; an online service receives it.",
             |ui| {
+                let running: Vec<String> = self.connections["programs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|row| row["running"] == true)
+                    .filter_map(|row| row["id"].as_str().map(str::to_string))
+                    .collect();
                 let providers: Vec<(String, String)> = PROVIDERS
                     .iter()
-                    .map(|(id, name)| (id.to_string(), tr(name).to_string()))
+                    .map(|(id, name)| {
+                        let name = tr(name).to_string();
+                        let on = running.iter().any(|r| r == id);
+                        let name = if on { format!("{name}  ·  {}", tr("running")) } else { name };
+                        (id.to_string(), name)
+                    })
                     .collect();
                 if theme::dropdown(ui, "Service", &mut self.keys.provider, "Off", &providers) {
                     // The key must not go to a different service.
@@ -366,7 +382,10 @@ impl App {
                 }
                 let provider = self.keys.provider.clone();
                 if provider != "none" {
-                    let local = matches!(provider.as_str(), "lmstudio" | "ollama" | "llamacpp");
+                    let local = matches!(
+                        provider.as_str(),
+                        "unsloth" | "lmstudio" | "ollama" | "llamacpp" | "colibri" | "strata"
+                    );
                     theme::text_field(
                         ui,
                         if provider == "custom" {
@@ -379,10 +398,19 @@ impl App {
                         1,
                         false,
                     );
-                    theme::text_field(ui, "Name of the model", &mut self.keys.model, "", 1, false);
-                    if !local {
-                        theme::text_field(ui, "API key", &mut self.keys.api_key, "", 1, true);
+                    let models = self.program_models(&provider);
+                    if models.is_empty() {
+                        theme::text_field(ui, "Name of the model", &mut self.keys.model, "", 1, false);
+                    } else {
+                        let model = &mut self.keys.model;
+                        theme::dropdown(ui, "Name of the model", model, "Choose a model", &models);
                     }
+                    let key = if local {
+                        "API key (only when the program asks for one)"
+                    } else {
+                        "API key"
+                    };
+                    theme::text_field(ui, key, &mut self.keys.api_key, "", 1, true);
                 }
                 self.save_keys_button(ui, "service");
                 if provider != "none" && self.keys == self.saved_keys {

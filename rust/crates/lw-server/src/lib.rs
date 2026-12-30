@@ -9,7 +9,7 @@ pub mod auth;
 pub mod autostart;
 pub mod batch;
 pub mod catalogue;
-pub mod chat;
+mod doctags;
 pub mod documents;
 pub mod hardware;
 pub mod image_ops;
@@ -18,6 +18,7 @@ pub mod live;
 pub mod llm;
 pub mod management;
 pub mod media;
+pub mod model3d;
 pub mod model_catalog;
 pub mod models;
 pub mod net;
@@ -30,14 +31,13 @@ pub mod registry;
 pub mod runtime_catalog;
 pub mod runtime_packages;
 pub mod settings;
+mod speech;
 pub mod svg;
 pub mod tasks;
 pub mod update;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
@@ -46,9 +46,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
-use lw_engine::{
-    discover, find_les_pair, find_sd_weights, les, run, run_with_stdin, LesRequest, SdRequest,
-};
+use lw_engine::{discover, find_les_pair, find_sd_weights, les, run, LesRequest, SdRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -356,8 +354,12 @@ pub fn router(state: AppState, listen_lan: bool) -> Router {
         )
         .route("/v1/images/caption", post(vision_caption))
         .route("/v1/images/ocr", post(vision_ocr))
-        .route("/v1/les/generate", post(generate_les))
         .route("/v1/chat/completions", post(chat_completions))
+        .route("/v1/connections", get(connections))
+        .route("/v1/3d/status", get(model3d::status))
+        .route("/v1/3d/generate", post(model3d::generate))
+        .route("/v1/3d/open", post(model3d::open_in_blender))
+        .route("/v1/3d/send", post(model3d::send_to_blender))
         .route("/v1/audio/voices", get(audio::voices))
         .route("/v1/audio/speech", post(audio::speech))
         .route("/v1/audio/transcriptions", upload(audio::transcribe))
@@ -441,6 +443,8 @@ fn content_type(path: &Path) -> &'static str {
         "flac" => "audio/flac",
         "mp4" => "video/mp4",
         "webm" => "video/webm",
+        "glb" => "model/gltf-binary",
+        "stl" => "model/stl",
         "json" => "application/json",
         "md" => "text/markdown",
         "txt" => "text/plain; charset=utf-8",
@@ -1091,7 +1095,7 @@ struct TextProcessBody {
     operation: Option<String>,
 }
 
-/// Change a text with the configured text model, or with the local one.
+/// Change a text with the connected text model.
 pub(crate) async fn edit_text(
     state: &AppState,
     instruction: &str,
@@ -1099,27 +1103,24 @@ pub(crate) async fn edit_text(
 ) -> Result<String, ApiError> {
     let system = "You edit text. Return only the resulting text, no explanation.";
     let prompt = format!("Task: {instruction}\n\nText:\n{text}");
-    if let Some(provider) = llm::Provider::configured(&state.secrets) {
-        return provider
-            .ask(system, &prompt)
-            .await
-            .map_err(ApiError::Unavailable);
-    }
-    let outcome = run_les(
-        state,
-        "",
-        &prompt,
-        Some(system.into()),
-        2048,
-        8192,
-        4,
-        0.3,
-        None,
-        1,
-        None,
-    )
-    .await?;
-    Ok(outcome.text)
+    text_model(state)?
+        .ask(system, &prompt)
+        .await
+        .map_err(ApiError::Unavailable)
+}
+
+/// The connected program that writes text. Lenswright has no such model.
+pub(crate) fn text_model(state: &AppState) -> Result<llm::Provider, ApiError> {
+    llm::Provider::configured(&state.secrets, state.timeout).ok_or_else(|| {
+        ApiError::Unavailable(
+            "No text model is connected. Choose a program in Settings > Text model.".into(),
+        )
+    })
+}
+
+/// Programs on this PC that offer text models, and which one is chosen.
+async fn connections(State(state): State<AppState>) -> Json<Value> {
+    Json(llm::connections(&state.secrets).await)
 }
 
 async fn text_process(
@@ -1244,11 +1245,32 @@ async fn add_custom_model(
         })));
     }
     if !body.url.trim().is_empty() {
-        return state
+        let name = if body.name.trim().is_empty() {
+            body.url
+                .trim()
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or("model")
+                .to_string()
+        } else {
+            body.name.trim().to_string()
+        };
+        let entry = state
             .model_manager
-            .add(&body.name, &body.kind, &body.url, &body.label)
-            .map(Json)
-            .map_err(ApiError::BadRequest);
+            .add(&name, &body.kind, &body.url, &body.label)
+            .map_err(ApiError::BadRequest)?;
+        let id = entry["id"].as_str().unwrap_or("").to_string();
+        let started = state
+            .model_manager
+            .start_download(&id, state.secrets.hf_token())
+            .map_err(ApiError::BadRequest)?;
+        return Ok(Json(json!({
+            "id": id,
+            "name": name,
+            "url": body.url,
+            "state": started["state"],
+        })));
     }
     let repo = body.repo_id.trim();
     if repo.is_empty() {
@@ -1442,15 +1464,25 @@ async fn runtime_catalog_install(
     let variant = if body.variant_id.trim().is_empty() {
         None
     } else {
-        Some(body.variant_id.trim())
+        Some(body.variant_id.trim().to_string())
     };
-    runtime_catalog::install(
-        &state.runtime_packages_dir(),
-        &runtime_id,
-        variant,
-        body.confirm,
-    )
+    install_engine(&state, runtime_id, variant, body.confirm).await
+}
+
+/// The work goes on when the client hangs up: an engine is up to 800 MB, longer
+/// than many clients wait for an answer.
+async fn install_engine(
+    state: &AppState,
+    id: String,
+    variant: Option<String>,
+    confirm: bool,
+) -> Result<Json<Value>, ApiError> {
+    let folder = state.runtime_packages_dir();
+    tokio::spawn(async move {
+        runtime_catalog::install(&folder, &id, variant.as_deref(), confirm).await
+    })
     .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?
     .map(Json)
     .map_err(ApiError::BadRequest)
 }
@@ -1474,15 +1506,7 @@ async fn runtime_package_install(
                     .into(),
             )
         })?;
-    runtime_catalog::install(
-        &state.runtime_packages_dir(),
-        &runtime_id,
-        Some(&variant),
-        true,
-    )
-    .await
-    .map(Json)
-    .map_err(ApiError::BadRequest)
+    install_engine(&state, runtime_id, Some(variant), true).await
 }
 
 async fn runtime_package_delete(
@@ -1677,8 +1701,9 @@ pub enum ApiError {
 pub(crate) fn engine_missing(id: &'static str) -> ApiError {
     let (name, purpose) = match id {
         "sd-cpp" => ("stable-diffusion.cpp", "Working with pictures"),
-        "llama-cpp" => ("llama.cpp", "Text, captions and reading text in pictures"),
+        "llama-cpp" => ("llama.cpp", "Describing pictures and reading their text"),
         "whisper-cpp" => ("whisper.cpp", "Transcription"),
+        "sand3d" => ("Sand3D", "Making 3D models"),
         _ => ("FFmpeg", "Working with audio and video"),
     };
     ApiError::Missing {
@@ -1693,7 +1718,7 @@ pub(crate) fn model_missing(id: &'static str) -> ApiError {
     let what = match id {
         "image" => "There is no image model yet.",
         "audio" => "There is no Whisper model yet.",
-        _ => "There is no language model yet (it needs a GGUF file and its mmproj file).",
+        _ => "There is no model that sees pictures yet.",
     };
     ApiError::Missing {
         kind: "model",
@@ -1869,59 +1894,6 @@ pub(crate) async fn generate_image_value(
     }))
 }
 
-#[derive(Debug, Deserialize)]
-struct LesApiRequest {
-    #[serde(default)]
-    model: String,
-    prompt: String,
-    #[serde(default = "default_les_tokens")]
-    max_tokens: u32,
-    #[serde(default = "default_les_context")]
-    context: u32,
-    #[serde(default = "default_les_threads")]
-    threads: u32,
-    #[serde(default = "default_les_temperature")]
-    temperature: f32,
-    #[serde(default)]
-    slots: Option<u32>,
-    #[serde(default = "default_les_depth")]
-    depth: u32,
-}
-
-/// Read only the tail of an engine log. A failed decode is capped at 64 KB
-/// instead of pulling a multi-megabyte log into memory for a short diagnostic.
-async fn read_log_tail(path: &Path, max_bytes: u64) -> String {
-    let Ok(mut file) = tokio::fs::File::open(path).await else {
-        return String::new();
-    };
-    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
-    let start = len.saturating_sub(max_bytes);
-    if start > 0 && file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
-        return String::new();
-    }
-    let mut buf = Vec::with_capacity((len - start).min(max_bytes) as usize);
-    if file.read_to_end(&mut buf).await.is_err() {
-        return String::new();
-    }
-    String::from_utf8_lossy(&buf).into_owned()
-}
-
-fn default_les_tokens() -> u32 {
-    256
-}
-fn default_les_context() -> u32 {
-    les::DEFAULT_CONTEXT
-}
-fn default_les_threads() -> u32 {
-    les::DEFAULT_THREADS
-}
-fn default_les_temperature() -> f32 {
-    0.2
-}
-fn default_les_depth() -> u32 {
-    1
-}
-
 fn resolve_les_pair(state: &AppState, requested: &str) -> Option<(PathBuf, PathBuf)> {
     if let Some(dir) = catalogue::find_inside(&state.models_dir, requested) {
         if dir.is_dir() {
@@ -1936,22 +1908,30 @@ fn resolve_les_pair(state: &AppState, requested: &str) -> Option<(PathBuf, PathB
         .flatten()
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
+        // A speech model answers only to sound.
+        .filter(|path| !path.to_string_lossy().to_lowercase().contains("qwen3-asr"))
         .collect();
     folders.sort();
-    folders
+    let pairs: Vec<_> = folders
         .iter()
-        .find_map(|folder| find_les_pair(folder))
+        .filter_map(|folder| find_les_pair(folder))
+        .collect();
+    // A model that only reads pages is the last choice.
+    pairs
+        .iter()
+        .find(|(model, _)| !doctags::is_docling(model))
+        .or(pairs.first())
+        .cloned()
         .or_else(|| find_les_pair(&state.models_dir))
 }
 
 struct LesOutcome {
     text: String,
-    decode_tps: Option<f64>,
     elapsed: f64,
     model_name: String,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Ask a model that sees pictures about one picture.
 async fn run_les(
     state: &AppState,
     model_id: &str,
@@ -1959,11 +1939,7 @@ async fn run_les(
     system: Option<String>,
     max_tokens: u32,
     context: u32,
-    threads: u32,
-    temperature: f32,
-    slots: Option<u32>,
-    depth: u32,
-    image: Option<PathBuf>,
+    image: PathBuf,
 ) -> Result<LesOutcome, ApiError> {
     let _permit = state
         .engine_gate
@@ -1985,60 +1961,30 @@ async fn run_les(
     let les_req = LesRequest {
         model: model.clone(),
         mmproj,
-        image,
+        image: Some(image),
         system,
         prompt: prompt.to_string(),
         max_tokens,
         context,
-        threads,
-        temperature,
-        slots,
+        threads: les::DEFAULT_THREADS,
+        temperature: 0.2,
+        slots: None,
         log_file: Some(log.clone()),
     };
     let started = Instant::now();
-    let mut result = run(
-        &cli,
-        &les_req.args(),
-        &LesRequest::env(depth),
-        state.timeout,
-    )
-    .await
-    .map_err(|e| ApiError::Internal(e.to_string()))?;
-    // Upstream llama-mtmd-cli only does single-turn when a prompt *and* an
-    // image are given: a text-only call ignores `-p` and drops into the
-    // interactive chat REPL (which immediately exits on closed stdin). Feed
-    // the prompt through stdin and parse the transcript instead.
-    let mut chat_mode = false;
-    if result.success() && les_req.image.is_none() && result.stdout.contains("Running in chat mode")
-    {
-        let input = format!("{}\n/quit\n", prompt.replace('\n', " "));
-        result = run_with_stdin(
-            &cli,
-            &les_req.args(),
-            &LesRequest::env(depth),
-            state.timeout,
-            &input,
-        )
+    let result = run(&cli, &les_req.args(), &LesRequest::env(1), state.timeout)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-        chat_mode = true;
-    }
-    let log_text = read_log_tail(&log, 64 * 1024).await;
     let _ = tokio::fs::remove_file(&log).await;
     if !result.success() {
         return Err(ApiError::Unavailable(result.error_detail()));
     }
-    let text = if chat_mode {
-        les::parse_chat_transcript(&result.stdout).unwrap_or_default()
-    } else {
-        les::clean_output(&result.stdout, prompt)
-    };
+    let text = les::clean_output(&result.stdout, prompt);
     if text.is_empty() {
         return Err(ApiError::Unavailable("engine returned no text".into()));
     }
     Ok(LesOutcome {
         text,
-        decode_tps: les::parse_decode_tps(&log_text),
         elapsed: started.elapsed().as_secs_f64(),
         model_name: model
             .file_name()
@@ -2087,33 +2033,52 @@ async fn vision_generate(
     kind: &str,
     default_prompt: &str,
 ) -> Result<Json<Value>, ApiError> {
+    let docling =
+        resolve_les_pair(state, &req.model).is_some_and(|(model, _)| doctags::is_docling(&model));
+    if docling && kind != "ocr" {
+        return Err(ApiError::BadRequest(
+            "This model only reads text. Choose another model to describe pictures.".into(),
+        ));
+    }
     let image = decode_image_to_temp(&req.image)?;
-    let mut prompt = if req.prompt.trim().is_empty() {
+    let mut prompt = if docling {
+        doctags::READ_PAGE.to_string()
+    } else if req.prompt.trim().is_empty() {
         default_prompt.to_string()
     } else {
         req.prompt
     };
-    if !req.language.trim().is_empty() {
+    if !docling && !req.language.trim().is_empty() {
         prompt.push_str(&format!(" Language hint: {}.", req.language.trim()));
     }
+    // A full page of text is longer than a description.
+    let (tokens, context) = if kind == "ocr" {
+        (4096, 8192)
+    } else {
+        (512, 4096)
+    };
     let job = state.jobs.start(kind);
-    let result = run_les(
+    let result = crate::job_work(
         state,
-        &req.model,
-        &prompt,
-        Some("Answer from the image. Return only the requested text.".into()),
-        512,
-        4096,
-        4,
-        0.2,
-        None,
-        1,
-        Some(image.clone()),
+        &job,
+        run_les(
+            state,
+            &req.model,
+            &prompt,
+            (!docling)
+                .then(|| "Answer from the image. Return only the requested text.".to_string()),
+            tokens,
+            context,
+            image.clone(),
+        ),
     )
     .await;
     let _ = tokio::fs::remove_file(&image).await;
     finish_job(state, &job, &result);
-    let outcome = result?;
+    let mut outcome = result?;
+    if docling {
+        outcome.text = doctags::plain_text(&outcome.text);
+    }
     let extra = json!({
         "elapsed": outcome.elapsed,
         "engine": "llama.cpp-omni-les",
@@ -2153,43 +2118,24 @@ async fn vision_ocr(
     .await
 }
 
+/// Do the work of a job; cancelling the job ends its engine at once.
+pub(crate) async fn job_work<T>(
+    state: &AppState,
+    job: &str,
+    work: impl std::future::Future<Output = Result<T, ApiError>>,
+) -> Result<T, ApiError> {
+    state
+        .jobs
+        .work(job, work)
+        .await
+        .unwrap_or_else(|| Err(ApiError::Conflict(net::CANCELLED.into())))
+}
+
 pub(crate) fn finish_job<T>(state: &AppState, job: &str, result: &Result<T, ApiError>) {
     match result {
         Ok(_) => state.jobs.finish(job, "done", ""),
         Err(e) => state.jobs.finish(job, "error", &e.message()),
     }
-}
-
-async fn generate_les(
-    State(state): State<AppState>,
-    Json(req): Json<LesApiRequest>,
-) -> Result<Json<Value>, ApiError> {
-    if req.prompt.trim().is_empty() {
-        return Err(ApiError::BadRequest("prompt is required".into()));
-    }
-    let job = state.jobs.start("les");
-    let result = run_les(
-        &state,
-        &req.model,
-        &req.prompt,
-        None,
-        req.max_tokens,
-        req.context,
-        req.threads,
-        req.temperature,
-        req.slots,
-        req.depth,
-        None,
-    )
-    .await;
-    finish_job(&state, &job, &result);
-    let outcome = result?;
-    Ok(Json(json!({
-        "text": outcome.text,
-        "decode_tps": outcome.decode_tps,
-        "elapsed": outcome.elapsed,
-        "engine": "llama.cpp-omni-les",
-    })))
 }
 
 fn now_secs() -> u64 {
@@ -2199,72 +2145,42 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// The OpenAI chat address, answered by the connected program. Everything the
+/// caller sends goes on; only the model is filled in when it is missing.
 async fn chat_completions(
     State(state): State<AppState>,
-    Json(req): Json<chat::ChatRequest>,
+    Json(mut request): Json<Value>,
 ) -> Result<Response, ApiError> {
-    let prompt = chat::conversation_prompt(&req.messages);
-    if prompt.trim().is_empty() {
-        return Err(ApiError::BadRequest(
-            "messages must contain text content".into(),
-        ));
+    if request["messages"].as_array().is_none_or(|m| m.is_empty()) {
+        return Err(ApiError::BadRequest("messages is required".into()));
     }
-    let system = chat::system_prompt(&req.messages);
-    let id = format!(
-        "chatcmpl-{:x}",
-        now_secs() * 1000 + (std::process::id() as u64 % 1000)
-    );
+    let provider = text_model(&state)?;
+    let stream = request["stream"] == true;
+    request["stream"] = json!(false);
     let job = state.jobs.start("chat");
-    let result = run_les(
-        &state,
-        &req.model,
-        &prompt,
-        system,
-        req.max_tokens.unwrap_or(256),
-        req.context.unwrap_or(les::DEFAULT_CONTEXT),
-        req.threads.unwrap_or(les::DEFAULT_THREADS),
-        req.temperature.unwrap_or(0.7),
-        req.moe_slots,
-        1,
-        None,
-    )
+    let result = crate::job_work(&state, &job, async {
+        provider
+            .complete(request)
+            .await
+            .map_err(ApiError::Unavailable)
+    })
     .await;
     finish_job(&state, &job, &result);
-    let outcome = result?;
-    let model_name = if req.model.trim().is_empty() {
-        outcome.model_name.clone()
-    } else {
-        req.model.clone()
-    };
-    let created = now_secs();
-    if req.stream {
-        let chunk = json!({
-            "id": id, "object": "chat.completion.chunk", "created": created,
-            "model": model_name,
-            "choices": [{
-                "index": 0,
-                "delta": {"role": "assistant", "content": outcome.text},
-                "finish_reason": "stop",
-            }],
-        });
-        let body = format!("data: {chunk}\n\ndata: [DONE]\n\n");
-        return Ok(([(header::CONTENT_TYPE, "text/event-stream")], body).into_response());
+    let answer = result?;
+    if !stream {
+        return Ok(Json(answer).into_response());
     }
-    Ok(Json(json!({
-        "id": id,
-        "object": "chat.completion",
-        "created": created,
-        "model": model_name,
+    let chunk = json!({
+        "id": answer["id"], "object": "chat.completion.chunk", "created": now_secs(),
+        "model": answer["model"],
         "choices": [{
             "index": 0,
-            "message": {"role": "assistant", "content": outcome.text},
-            "finish_reason": "stop",
+            "delta": answer["choices"][0]["message"],
+            "finish_reason": answer["choices"][0]["finish_reason"],
         }],
-        "usage": Value::Null,
-        "decode_tps": outcome.decode_tps,
-        "elapsed": outcome.elapsed,
-    }))
-    .into_response())
+    });
+    let body = format!("data: {chunk}\n\ndata: [DONE]\n\n");
+    Ok(([(header::CONTENT_TYPE, "text/event-stream")], body).into_response())
 }
 
 #[derive(Debug, Deserialize)]
@@ -2326,7 +2242,7 @@ async fn get_settings(
         .map(|items| {
             items
                 .iter()
-                .filter(|m| m["kind"] == "audio")
+                .filter(|m| m["kind"] == "audio" && m["installed"] == true)
                 .filter_map(|m| m["id"].as_str().map(|s| s.to_string()))
                 .collect()
         })
@@ -2352,6 +2268,7 @@ async fn get_settings(
             "ffprobe": state.ffprobe_path().display().to_string(),
             "ytdlp": "",
             "sd": {"available": state.sd_cli_path().is_some(), "cli": path(&state.sd_cli_path())},
+            "sand3d": {"available": model3d::library(&state).is_some()},
             "les": {"available": state.les_cli_path().is_some(), "cli": path(&state.les_cli_path())},
             "whisper": {"available": state.whisper_cli_path().is_some(), "cli": path(&state.whisper_cli_path())},
         },
@@ -2404,7 +2321,7 @@ async fn put_secrets(
 
 /// Ask the configured text model for one word.
 async fn test_llm(State(state): State<AppState>) -> Json<Value> {
-    let Some(provider) = llm::Provider::configured(&state.secrets) else {
+    let Some(provider) = llm::Provider::configured(&state.secrets, state.timeout) else {
         return Json(
             json!({"ok": false, "error": "No text model is set. Choose a provider and save first."}),
         );
@@ -2486,23 +2403,6 @@ mod tests {
     async fn body_json(response: Response) -> Value {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         serde_json::from_slice(&bytes).unwrap()
-    }
-
-    #[tokio::test]
-    async fn log_tail_reads_only_the_end() {
-        let dir = temp_models();
-        let log = dir.join("engine.log");
-        let mut text = String::new();
-        for i in 0..20_000 {
-            text.push_str(&format!("line {i:05} padding padding padding\n"));
-        }
-        std::fs::write(&log, &text).unwrap();
-        let tail = read_log_tail(&log, 4096).await;
-        assert!(tail.len() <= 4096);
-        assert!(tail.ends_with("line 19999 padding padding padding\n"));
-        assert!(!tail.contains("line 00000"));
-        assert_eq!(read_log_tail(&dir.join("missing.log"), 4096).await, "");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]
@@ -2663,20 +2563,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn les_without_engine_is_503() {
+    async fn text_needs_a_connected_program() {
         let dir = temp_models();
         let app = router(test_state(&dir), false);
-        let body = json!({"prompt": "hello"}).to_string();
-        let res = app
-            .oneshot(
-                Request::post("/v1/les/generate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        for (path, body) in [
+            (
+                "/v1/chat/completions",
+                json!({"messages": [{"role": "user", "content": "Hi"}]}),
+            ),
+            ("/v1/text/process", json!({"text": "Hi"})),
+            ("/v1/3d/generate", json!({"prompt": "a stool"})),
+        ] {
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post(path)
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+            let error = body_json(res).await["error"].as_str().unwrap().to_string();
+            assert!(
+                error.starts_with("No text model is connected"),
+                "{path}: {error}"
+            );
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -2687,43 +2601,6 @@ mod tests {
         let mut perms = std::fs::metadata(path).unwrap().permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(path, perms).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn les_route_runs_the_engine_and_parses_its_reply() {
-        let dir = temp_models();
-        std::fs::write(dir.join("model.gguf"), b"x").unwrap();
-        std::fs::write(dir.join("mmproj-model-f16.gguf"), b"x").unwrap();
-        let fake = dir.join("fake-les.sh");
-        write_script(
-            &fake,
-            "#!/bin/sh\n\
-             log=\"\"\n\
-             while [ $# -gt 0 ]; do\n\
-               case \"$1\" in --log-file) log=\"$2\"; shift 2 ;; *) shift ;; esac\n\
-             done\n\
-             printf 'assistant\\nHello from the fake engine.\\n'\n\
-             printf 'eval time = 10 ms / 1 run ( 10.0 ms per token, 55.5 tokens per second)\\n' > \"$log\"\n",
-        );
-        let mut state = test_state(&dir);
-        state.les_cli = Some(fake);
-        let app = router(state, false);
-        let body = json!({"prompt": "hi"}).to_string();
-        let res = app
-            .oneshot(
-                Request::post("/v1/les/generate")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        let body = body_json(res).await;
-        assert_eq!(body["text"], "Hello from the fake engine.");
-        assert_eq!(body["decode_tps"], 55.5);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[cfg(unix)]
@@ -2936,6 +2813,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn settings_list_only_downloaded_speech_models() {
+        let dir = temp_models();
+        let app = router(test_state(&dir), false);
+        let add = json!({"ready_id": "", "name": "Half", "kind": "audio", "url": "https://example.invalid/ggml-half.bin"});
+        let res = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/models/add")
+                    .header("content-type", "application/json")
+                    .body(Body::from(add.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let res = app
+            .oneshot(Request::get("/v1/settings").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let listed = body_json(res).await["audio_models"].to_string();
+        assert!(!listed.contains("half"), "{listed}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn settings_and_secrets_routes() {
         let dir = temp_models();
         let app = router(test_state(&dir), false);
@@ -3009,53 +2911,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(body_json(res).await["cancelled"], true);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn chat_completions_uses_the_les_engine() {
-        let dir = temp_models();
-        std::fs::write(dir.join("model.gguf"), b"x").unwrap();
-        std::fs::write(dir.join("mmproj-model-f16.gguf"), b"x").unwrap();
-        let fake = dir.join("fake-les-chat.sh");
-        write_script(
-            &fake,
-            "#!/bin/sh\nprintf 'assistant\\nHello from chat.\\n'\n",
-        );
-        let mut state = test_state(&dir);
-        state.les_cli = Some(fake);
-        let app = router(state, false);
-        let body = json!({
-            "messages": [
-                {"role": "system", "content": "Be brief."},
-                {"role": "user", "content": "Hello"}
-            ],
-            "max_tokens": 16
-        })
-        .to_string();
-        let res = app
-            .clone()
-            .oneshot(
-                Request::post("/v1/chat/completions")
-                    .header("content-type", "application/json")
-                    .body(Body::from(body))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        let body = body_json(res).await;
-        assert_eq!(body["choices"][0]["message"]["content"], "Hello from chat.");
-        assert_eq!(body["object"], "chat.completion");
-        // The run is recorded in the job history.
-        let res = app
-            .oneshot(Request::get("/v1/jobs").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        let jobs = body_json(res).await;
-        assert_eq!(jobs["jobs"][0]["kind"], "chat");
-        assert_eq!(jobs["jobs"][0]["state"], "done");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -313,11 +313,14 @@ pub(crate) async fn run_image_op(
     req: ImageOpRequest,
 ) -> Result<Value, ApiError> {
     let job = state.jobs.start(op.name());
-    let result = if op == Op::Upscale {
-        upscale_image(state, &req).await
-    } else {
-        diffusion_op(state, op, req).await
-    };
+    let result = crate::job_work(state, &job, async {
+        if op == Op::Upscale {
+            upscale_image(state, &req).await
+        } else {
+            diffusion_op(state, op, req).await
+        }
+    })
+    .await;
     crate::finish_job(state, &job, &result);
     result
 }

@@ -9,7 +9,7 @@ run as a desktop app, a background service, or a headless server 24/7.
 The native app is `lenswright` (crate `lw-gui`): one Rust process that embeds
 `lw-server` on loopback and draws the UI with egui (OpenGL). No WebView, no
 browser, ~15 MB binary. It is the same design language as the Android app and
-covers pictures, sound, chat, models, tasks and settings, see
+covers pictures, 3D models, sound, models, tasks and settings, see
 [DESKTOP.md](DESKTOP.md).
 
 ```bash

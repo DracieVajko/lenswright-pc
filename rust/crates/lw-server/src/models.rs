@@ -215,6 +215,7 @@ impl ModelManager {
             "id": id,
             "kind": entry["kind"],
             "engine": match entry["kind"].as_str() {
+                Some("audio") if entry["files"].as_array().is_some_and(|f| f.len() > 1) => "llama.cpp",
                 Some("audio") => "whisper.cpp",
                 Some("image" | "upscale") => "stable-diffusion.cpp",
                 _ => "llama.cpp",
@@ -554,15 +555,23 @@ impl ModelManager {
             .into_iter()
             .find(|i| i["id"].as_str() == Some(&safe))
             .ok_or_else(|| format!("unknown model: {safe}"))?;
-        if self
-            .progress(&safe)
-            .map(|p| p.state == "downloading")
-            .unwrap_or(false)
-        {
-            return Err("download already running".into());
+        // Asking twice is not a mistake: another window, or a list that was
+        // not loaded again yet. The caller follows what is there.
+        if let Some(p) = self.progress(&safe) {
+            if matches!(p.state.as_str(), "queued" | "downloading") {
+                return Ok(json!({"id": safe, "state": p.state}));
+            }
         }
         if self.status(&safe)["installed"] == true {
-            return Err("model is already installed".into());
+            self.set_state(
+                &safe,
+                InstallState {
+                    state: "done".into(),
+                    percent: 100,
+                    ..InstallState::default()
+                },
+            );
+            return Ok(json!({"id": safe, "state": "done"}));
         }
         let flag = Arc::new(AtomicBool::new(false));
         self.cancel
@@ -760,6 +769,30 @@ mod tests {
         )
     }
 
+    #[tokio::test]
+    async fn asking_for_a_model_twice_is_not_an_error() {
+        let (manager, root) = manager();
+        let manager = Arc::new(manager);
+        manager
+            .add("half", "audio", "https://example.invalid/ggml-half.bin", "")
+            .unwrap();
+        for _ in 0..2 {
+            let started = manager.start_download("half", None).unwrap();
+            assert_eq!(started["state"], "queued");
+        }
+        manager.cancel("half");
+        manager
+            .import_with("here", "audio", "", "ggml-here.bin", |target| {
+                std::fs::write(target, b"x").map_err(|e| e.to_string())?;
+                Ok(1)
+            })
+            .unwrap();
+        let again = manager.start_download("here", None).unwrap();
+        assert_eq!(again["state"], "done");
+        assert_eq!(manager.progress("here").unwrap().percent, 100);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn ready_models_are_complete_and_safe() {
         assert!(ready_models().len() >= 8);
@@ -775,7 +808,8 @@ mod tests {
                 assert_eq!(sanitize_id(name), name);
             }
             // Pictures and chat need the model and its projector.
-            let pair = matches!(model["kind"].as_str(), Some("vlm" | "ocr"));
+            let pair = matches!(model["kind"].as_str(), Some("vlm" | "ocr"))
+                || id.starts_with("qwen3-asr");
             assert_eq!(files.len(), if pair { 2 } else { 1 }, "{id}");
         }
     }

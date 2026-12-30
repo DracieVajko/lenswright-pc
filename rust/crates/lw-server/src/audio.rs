@@ -5,7 +5,7 @@ use axum::extract::{Multipart, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use lw_engine::run;
+use lw_engine::{run, CommandOutput};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -19,31 +19,53 @@ fn stamp() -> u128 {
         .unwrap_or(0)
 }
 
-/// Find a whisper.cpp GGML model: an explicit path/id, else the first
-/// `ggml-*.bin` under the models root.
+/// Find a whisper.cpp GGML model: the file or model folder that `requested`
+/// names, else a file with that in its name, else the largest one.
 pub fn find_whisper_model(root: &Path, requested: &str) -> Option<PathBuf> {
-    if !requested.trim().is_empty() {
-        if let Some(direct) = crate::catalogue::find_path(root, requested) {
-            return Some(direct);
+    let requested = requested.trim();
+    if let Some(named) = crate::catalogue::find_inside(root, requested) {
+        if named.is_file() {
+            return Some(named);
         }
-        let found = walk(root, 0)?.into_iter().find(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.contains(requested.trim()))
-                .unwrap_or(false)
-        });
-        if found.is_some() {
-            return found;
+        // An installed model is a folder with the id as its name.
+        if let Some(model) = largest(whisper_files(&named)) {
+            return Some(model);
         }
     }
-    walk(root, 0)?
+    let files = whisper_files(root);
+    let key = requested.to_ascii_lowercase();
+    let key = key.strip_prefix("whisper-").unwrap_or(&key);
+    let file_name = |p: &PathBuf| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    if !key.is_empty() {
+        // The shortest name, so that "large-v3" is not "large-v3-turbo".
+        let found = files
+            .iter()
+            .filter(|p| file_name(p).contains(key))
+            .min_by_key(|p| file_name(p).len());
+        if let Some(found) = found {
+            return Some(found.clone());
+        }
+    }
+    largest(files)
+}
+
+fn whisper_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files = walk(dir, 0).unwrap_or_default();
+    files.retain(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("ggml-") && n.ends_with(".bin"))
+    });
+    files
+}
+
+fn largest(files: Vec<PathBuf>) -> Option<PathBuf> {
+    files
         .into_iter()
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.starts_with("ggml-") && n.ends_with(".bin"))
-                .unwrap_or(false)
-        })
         .max_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0))
 }
 
@@ -82,8 +104,12 @@ pub fn whisper_args(
         wav.display().to_string(),
         "-l".to_string(),
         language.to_string(),
-        "-nt".to_string(),
+        // Not `-nt`: without time stamps Whisper skipped a fifth of the words.
+        // Text of the previous window as context lets one mistake repeat for minutes.
+        "-mc".to_string(),
+        "0".to_string(),
         "-otxt".to_string(),
+        "-osrt".to_string(),
         "-of".to_string(),
         out_prefix.display().to_string(),
     ];
@@ -173,7 +199,33 @@ pub async fn voices() -> Json<Value> {
 
 pub(crate) struct Transcript {
     pub text: String,
+    pub srt: String,
     pub model: String,
+    pub engine: &'static str,
+    /// Why the work ended early; the text then covers only the beginning.
+    pub stopped: Option<String>,
+}
+
+impl Transcript {
+    /// The whole recording, or an error for callers that cannot use a part.
+    pub fn whole(self) -> Result<Self, ApiError> {
+        match self.stopped {
+            Some(reason) => Err(ApiError::Unavailable(reason)),
+            None => Ok(self),
+        }
+    }
+}
+
+/// Why an engine did not finish, with the way out when it was the time limit.
+fn stop_reason(result: &CommandOutput, limit: std::time::Duration) -> String {
+    if result.timed_out {
+        format!(
+            "The transcription did not finish within the time limit ({} min). Choose a smaller model or raise the time limit in Settings.",
+            limit.as_secs().div_ceil(60)
+        )
+    } else {
+        result.error_detail()
+    }
 }
 
 /// Turn one audio or video file into text.
@@ -189,14 +241,30 @@ pub(crate) async fn transcribe_file(
         .acquire()
         .await
         .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
-    let cli = state
-        .whisper_cli_path()
-        .ok_or_else(|| crate::engine_missing("whisper-cpp"))?;
-    let model = find_whisper_model(&state.models_dir, requested)
-        .ok_or_else(|| crate::model_missing("audio"))?;
-    let stamp = stamp();
-    let wav = std::env::temp_dir().join(format!("lw-asr-{stamp}.wav"));
-    let prefix = std::env::temp_dir().join(format!("lw-asr-{stamp}"));
+    let qwen = crate::speech::qwen_pair(&state.models_dir, requested);
+    let (cli, model) = match &qwen {
+        Some((model, _)) => (
+            state
+                .les_cli_path()
+                .ok_or_else(|| crate::engine_missing("llama-cpp"))?,
+            model.clone(),
+        ),
+        None => (
+            state
+                .whisper_cli_path()
+                .ok_or_else(|| crate::engine_missing("whisper-cpp"))?,
+            find_whisper_model(&state.models_dir, requested)
+                .ok_or_else(|| crate::model_missing("audio"))?,
+        ),
+    };
+    if qwen.is_some() && translate {
+        return Err(ApiError::BadRequest(
+            "Qwen3-ASR cannot translate. Choose a Whisper model.".into(),
+        ));
+    }
+    // Removed with everything in it when the work ends or is stopped.
+    let work = WorkFolder::new().map_err(|e| ApiError::Internal(e.to_string()))?;
+    let wav = work.0.join("sound.wav");
     let convert = run(
         &state.ffmpeg_path(),
         &wav_normalize_args(input, &wav),
@@ -207,7 +275,6 @@ pub(crate) async fn transcribe_file(
     match convert {
         Ok(out) if out.success() => {}
         Ok(out) => {
-            let _ = tokio::fs::remove_file(&wav).await;
             return Err(ApiError::BadRequest(format!(
                 "This file has no sound that can be read. {}",
                 out.error_detail()
@@ -215,23 +282,55 @@ pub(crate) async fn transcribe_file(
         }
         Err(_) => return Err(crate::engine_missing("ffmpeg")),
     }
-    let language = if language.trim().is_empty() {
-        "auto"
-    } else {
-        language
+    let name = model
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_string();
+    let running = state.active.start(
+        if qwen.is_some() {
+            "llama.cpp"
+        } else {
+            "whisper.cpp"
+        },
+        &model,
+    );
+    let (text, srt, stopped) = match &qwen {
+        Some((model, mmproj)) => qwen_transcript(state, &cli, model, mmproj, &wav, &work.0).await?,
+        None => {
+            let language = if language.trim().is_empty() {
+                "auto"
+            } else {
+                language
+            };
+            let prefix = work.0.join("text");
+            let args = whisper_args(&model, &wav, language, translate, &prefix);
+            let result = run(&cli, &args, &[], state.timeout)
+                .await
+                .map_err(|e| ApiError::Internal(e.to_string()))?;
+            if !result.success() {
+                let reason = stop_reason(&result, state.timeout);
+                let (text, srt) = crate::speech::whisper_lines(&result.stdout);
+                if text.is_empty() {
+                    return Err(ApiError::Unavailable(reason));
+                }
+                let tidy = crate::speech::collapse_repeats;
+                return Ok(Transcript {
+                    text: tidy(&text),
+                    srt: tidy(&srt),
+                    model: name,
+                    engine: "whisper.cpp",
+                    stopped: Some(reason),
+                });
+            }
+            let read = |ext: &str| {
+                let bytes = std::fs::read(prefix.with_extension(ext)).unwrap_or_default();
+                crate::speech::collapse_repeats(&String::from_utf8_lossy(&bytes))
+            };
+            (read("txt"), read("srt"), None)
+        }
     };
-    let args = whisper_args(&model, &wav, language, translate, &prefix);
-    let running = state.active.start("whisper.cpp", &model);
-    let result = run(&cli, &args, &[], state.timeout).await;
     drop(running);
-    let _ = tokio::fs::remove_file(&wav).await;
-    let txt = prefix.with_extension("txt");
-    let text = tokio::fs::read_to_string(&txt).await.unwrap_or_default();
-    let _ = tokio::fs::remove_file(&txt).await;
-    let result = result.map_err(|e| ApiError::Internal(e.to_string()))?;
-    if !result.success() {
-        return Err(ApiError::Unavailable(result.error_detail()));
-    }
     if text.trim().is_empty() {
         return Err(ApiError::Unavailable(
             "No speech was found in the recording.".into(),
@@ -239,12 +338,82 @@ pub(crate) async fn transcribe_file(
     }
     Ok(Transcript {
         text: text.trim().to_string(),
-        model: model
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string(),
+        srt,
+        model: name,
+        engine: if qwen.is_some() {
+            "llama.cpp"
+        } else {
+            "whisper.cpp"
+        },
+        stopped,
     })
+}
+
+struct WorkFolder(PathBuf);
+
+impl WorkFolder {
+    fn new() -> std::io::Result<Self> {
+        let path = std::env::temp_dir().join(format!("lw-asr-{}", stamp()));
+        std::fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for WorkFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Qwen3-ASR hears one part at a time; it has no time stamps of its own, so a
+/// subtitle covers a whole part.
+async fn qwen_transcript(
+    state: &AppState,
+    cli: &Path,
+    model: &Path,
+    mmproj: &Path,
+    wav: &Path,
+    work: &Path,
+) -> Result<(String, String, Option<String>), ApiError> {
+    use crate::speech;
+    let samples = std::fs::read(wav)
+        .ok()
+        .and_then(|bytes| speech::wav_samples(&bytes))
+        .ok_or_else(|| ApiError::Internal("the converted sound cannot be read".into()))?;
+    let (mut texts, mut srt) = (Vec::new(), String::new());
+    for part in speech::plan_parts(&samples, speech::QWEN_PART_SECONDS, 15) {
+        let file = work.join("part.wav");
+        std::fs::write(&file, speech::wav_bytes(&samples[part.clone()]))
+            .map_err(|e| ApiError::Internal(e.to_string()))?;
+        let result = run(
+            cli,
+            &speech::qwen_args(model, mmproj, &file),
+            &[],
+            state.timeout,
+        )
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+        if !result.success() {
+            let reason = stop_reason(&result, state.timeout);
+            if texts.is_empty() {
+                return Err(ApiError::Unavailable(reason));
+            }
+            return Ok((texts.join("\n"), srt, Some(reason)));
+        }
+        let text = speech::collapse_repeats(&speech::qwen_text(&result.stdout));
+        if text.is_empty() {
+            continue;
+        }
+        let time = |sample: usize| speech::srt_time(sample as f64 / 16_000.0);
+        srt.push_str(&format!(
+            "{}\n{} --> {}\n{text}\n\n",
+            texts.len() + 1,
+            time(part.start),
+            time(part.end)
+        ));
+        texts.push(text);
+    }
+    Ok((texts.join("\n"), srt, None))
 }
 
 async fn transcribe_impl(
@@ -256,35 +425,78 @@ async fn transcribe_impl(
     let started = Instant::now();
     let language = up.field("language", "auto");
     let job = state.jobs.start("transcribe");
-    let result = transcribe_file(
+    let result = crate::job_work(
         state,
-        &up.file_path,
-        &up.field("model", ""),
-        &language,
-        translate,
+        &job,
+        transcribe_file(
+            state,
+            &up.file_path,
+            &up.field("model", ""),
+            &language,
+            translate,
+        ),
     )
     .await;
-    crate::finish_job(state, &job, &result);
-    let Transcript { text, model } = result?;
+    match &result {
+        Ok(Transcript {
+            stopped: Some(reason),
+            ..
+        }) => state.jobs.finish(&job, "error", reason),
+        _ => crate::finish_job(state, &job, &result),
+    }
+    let Transcript {
+        text,
+        srt,
+        model,
+        engine,
+        stopped,
+    } = result?;
     let elapsed = started.elapsed().as_secs_f64();
     let extra = json!({
         "elapsed": elapsed,
-        "engine": "whisper.cpp",
+        "engine": engine,
         "model": model,
         "language": language,
         "task": if translate { "translate" } else { "transcribe" },
     });
-    let stored = state
-        .outputs
-        .store_with_meta("text", ".txt", text.as_bytes(), &up.rid(), &extra)
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    // The name of the recording, so the transcript can be found among the others.
+    let name = Path::new(&up.filename)
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    // The same ending as on Android; cut first so that a long name keeps it.
+    let name = match stopped {
+        Some(_) => format!("{}-partial", name.chars().take(70).collect::<String>()),
+        None => name,
+    };
+    let mut outputs = Vec::new();
+    for ext in crate::speech::output_files(&up.field("output_format", "txt")) {
+        let data = match *ext {
+            "srt" => srt.clone(),
+            "vtt" => crate::speech::vtt(&srt),
+            _ => text.clone(),
+        };
+        outputs.push(
+            state
+                .outputs
+                .store_named("text", ext, data.as_bytes(), &name, &extra)
+                .map_err(|e| ApiError::Internal(e.to_string()))?,
+        );
+    }
+    if let Some(reason) = stopped {
+        let files: Vec<&str> = outputs.iter().filter_map(|o| o["name"].as_str()).collect();
+        return Err(ApiError::Unavailable(format!(
+            "{reason} The part written so far is saved: {}",
+            files.join(", ")
+        )));
+    }
     Ok(Json(json!({
         "text": text,
-        "engine": "whisper.cpp",
+        "engine": engine,
         "model": model,
         "language": language,
         "elapsed": elapsed,
-        "outputs": [stored],
+        "outputs": outputs,
     })))
 }
 
@@ -459,6 +671,34 @@ pub async fn speech(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chosen_whisper_model_is_the_one_that_runs() {
+        let dir = std::env::temp_dir().join(format!("lw-whisper-pick-{}", stamp()));
+        for (id, file, size) in [
+            ("whisper-large-v3", "ggml-large-v3.bin", 30),
+            ("whisper-large-v3-turbo", "ggml-large-v3-turbo-q5_0.bin", 5),
+            ("my-model", "ggml-custom.bin", 3),
+            ("whisper-medium", "ggml-medium.bin.part", 90),
+        ] {
+            std::fs::create_dir_all(dir.join(id)).unwrap();
+            std::fs::write(dir.join(id).join(file), vec![0u8; size]).unwrap();
+        }
+        let pick = |id: &str| {
+            let path = find_whisper_model(&dir, id).unwrap();
+            path.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        for id in ["whisper-large-v3-turbo", "large-v3-turbo", "turbo"] {
+            assert_eq!(pick(id), "ggml-large-v3-turbo-q5_0.bin", "{id}");
+        }
+        for id in ["whisper-large-v3", "large-v3", "", "whisper-1"] {
+            assert_eq!(pick(id), "ggml-large-v3.bin", "{id}");
+        }
+        assert_eq!(pick("my-model"), "ggml-custom.bin");
+        // Half of a download is never loaded.
+        assert_eq!(pick("whisper-medium"), "ggml-large-v3.bin");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn whisper_args_carry_model_input_and_prefix() {

@@ -9,13 +9,13 @@ on `http://127.0.0.1:8101`.
 | Method | Path | OpenAI equivalent | Notes |
 |---|---|---|---|
 | GET | `/v1/models` | List models | Returns image/audio/VLM/OCR models with `id`, `object`, `owned_by`. |
-| POST | `/v1/audio/transcriptions` | Audio transcription | `file` (multipart), `model`, `language`, `response_format` (json/text/srt/vtt). Accepts audio + video containers. Extra Lenswright options: `output_format`, `post_process`, `use_vad`, `max_chars_per_chunk`. |
+| POST | `/v1/audio/transcriptions` | Audio transcription | `file` (multipart), `model`, `language`, `response_format` (json/text/srt/vtt). Accepts audio + video containers. Extra Lenswright options: `output_format` (txt/srt/vtt/md/both), `post_process`, `use_vad`, `max_chars_per_chunk`. When the time limit runs out, the answer is an error and the part written so far is saved as `…-partial.txt`. Android only: `background=true` answers 202 with a `job_url`; `GET /v1/jobs/{id}` returns the progress, the text so far and the files. |
 | POST | `/v1/audio/translations` | Audio translation | Same as above, translates to English. |
 | POST | `/v1/images/generations` | Image generation | `prompt`, `size`, `n`, `model`, plus optional `negative_prompt`, `guidance`, `quality`, `steps`, `seed`. The response echoes `seed`, `seeds`, `steps`, `size`, `elapsed`. |
 | POST | `/v1/images/edits` | Image edit | `image`, `prompt`, `mask`. |
 | POST | `/v1/images/inpaint` | — | Lenswright-specific inpainting. |
 | POST | `/v1/images/upscale` | — | Lenswright-specific upscale. |
-| POST | `/v1/chat/completions` | Chat completions | Vision requests use the on-device/PC VLM. Text-only requests route to the configured external LLM provider (LM Studio / Ollama / OpenAI-compatible) and return `503` if that provider is unavailable. |
+| POST | `/v1/chat/completions` | Chat completions | Vision requests use the on-device/PC VLM. The PC app has no text model of its own: text-only requests go to the program chosen in Settings > Text model (Unsloth, LM Studio, Ollama, llama.cpp, Colibri, Strata or an online service) and return `503` if that provider is unavailable. |
 | POST | `/v1/ffmpeg/{op}` | — | Media tools (info, convert-*, extract-audio, trim, compress, run). |
 | GET | `/v1/outputs` | — | List produced artifacts. |
 

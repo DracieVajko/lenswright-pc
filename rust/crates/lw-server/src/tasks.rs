@@ -521,6 +521,7 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
                         false,
                     )
                     .await
+                    .and_then(crate::audio::Transcript::whole)
                     {
                         Ok(done) => texts.push((file.clone(), done.text)),
                         Err(e) => {

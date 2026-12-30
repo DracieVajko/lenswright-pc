@@ -20,13 +20,15 @@
       "pc_fit": "Acer RTX 3060 6GB: not comfortable in native BF16; investigate quantized/offload workflows. Maco 8845HS/780M: possible CPU/iGPU experiments, slow; 32GB shared RAM is tight.",
       "android_fit": "Not recommended as a general Android download; no established turnkey mobile runtime in this catalogue.",
       "license": "Apache-2.0",
-      "languages": "Prompt language coverage is not a formal multilingual guarantee; English prompts safest for reproducibility.",
+      "languages": "Prompting: best in English; other languages may work but are less reliable.",
       "styles": "Photorealism, illustration, design; image editing and multi-reference",
       "download_url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
       "code_url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
       "source": "Official Hugging Face model card and files listing",
       "verified": "model card, license, main file size and features checked; runtime memory figures are planning estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Fast, high-quality image generation/editing model (FLUX.2 Klein, 4B).",
+      "use_for": "Photorealistic and stylized images, quick edits, concept art; good quality/speed balance."
     },
     {
       "id": "z-image-turbo",
@@ -45,13 +47,15 @@
       "pc_fit": "Acer RTX 3060 6GB: not recommended without aggressive quantization/offload. Maco 8845HS/780M: experimental, likely slow and memory-constrained.",
       "android_fit": "Not a practical general Android target at current full repository footprint.",
       "license": "Apache-2.0",
-      "languages": "English model card example; multilingual prompt performance needs task-specific testing.",
+      "languages": "Prompting: best in English.",
       "styles": "Photorealism, general-purpose text-to-image",
       "download_url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
       "code_url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
       "source": "Official Tongyi-MAI Hugging Face model card/files",
       "verified": "license and repository listing size checked; RAM/VRAM are estimates, not official minimums",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Very fast distilled text-to-image model (Turbo).",
+      "use_for": "Quick drafts, previews, lots of generations on modest GPUs; less prompt precision than larger models."
     },
     {
       "id": "sd15",
@@ -76,7 +80,9 @@
       "code_url": "https://github.com/leejet/stable-diffusion.cpp",
       "source": "Official model and stable-diffusion.cpp project",
       "verified": "model family and runtimes checked; size and memory are typical planning estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Text-to-image generation (creates images from a text prompt).",
+      "use_for": "Creative images, concept art, illustrations, fast drafts."
     },
     {
       "id": "sdxl-base",
@@ -101,7 +107,9 @@
       "code_url": "https://github.com/leejet/stable-diffusion.cpp",
       "source": "Official Stability AI model card and stable-diffusion.cpp",
       "verified": "model card/runtime ecosystem checked; memory figures are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Text-to-image generation (creates images from a text prompt).",
+      "use_for": "Creative images, concept art, illustrations, fast drafts."
     },
     {
       "id": "sd35-medium",
@@ -126,7 +134,9 @@
       "code_url": "https://github.com/Stability-AI/sd3.5",
       "source": "Official Stability AI model card",
       "verified": "model identity and license checked; footprint/runtime requirements are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Text-to-image generation (creates images from a text prompt).",
+      "use_for": "Creative images, concept art, illustrations, fast drafts."
     },
     {
       "id": "flux1-schnell",
@@ -151,7 +161,9 @@
       "code_url": "https://github.com/leejet/stable-diffusion.cpp",
       "source": "Official BFL model card and stable-diffusion.cpp",
       "verified": "model and license checked; footprint/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Text-to-image generation (creates images from a text prompt).",
+      "use_for": "Creative images, concept art, illustrations, fast drafts."
     },
     {
       "id": "qwen3-vl-8b",
@@ -170,13 +182,15 @@
       "pc_fit": "RTX 3060 6GB: Q4 with CPU offload may work but context/image resolution raise memory; Maco 32GB shared memory more practical but slower.",
       "android_fit": "Not a first-line Android model; use 2B/4B or SmolVLM family.",
       "license": "Apache-2.0 for applicable Qwen3-VL release; confirm exact variant card",
-      "languages": "Multilingual; OCR and response quality vary by language.",
+      "languages": "Multilingual (strong in English/Chinese; many others). OCR/answer quality varies by language.",
       "styles": "Image QA, screenshots, charts, documents, video understanding (variant/runtime dependent)",
       "download_url": "https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct",
       "code_url": "https://github.com/QwenLM/Qwen3-VL",
       "source": "Official Qwen model family",
       "verified": "family and official model page checked; quantized size and memory are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (8B) that can read and reason about images.",
+      "use_for": "Image description, visual Q&A, reading screenshots/documents, extracting info from photos."
     },
     {
       "id": "qwen3-vl-4b",
@@ -201,7 +215,9 @@
       "code_url": "https://github.com/QwenLM/Qwen3-VL",
       "source": "Official Qwen model card",
       "verified": "official model page checked; Q4 size and memory are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding, assistants with image input."
     },
     {
       "id": "smolvlm2-2b2",
@@ -226,7 +242,9 @@
       "code_url": "https://github.com/huggingface/smollm",
       "source": "Official Hugging Face model card",
       "verified": "model card, license and repo listing checked; Q4 estimate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding, assistants with image input."
     },
     {
       "id": "gemma3n-e2b",
@@ -251,7 +269,9 @@
       "code_url": "https://ai.google.dev/gemma/docs/gemma-3n",
       "source": "Official Google model card and AI Edge documentation",
       "verified": "model page and intended edge positioning checked; footprint/runtime estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding, assistants with image input."
     },
     {
       "id": "whisper-large-v3-turbo",
@@ -270,13 +290,15 @@
       "pc_fit": "Excellent PC option; RTX 3060, CPU and supported accelerators. Maco CPU/780M via supported backend.",
       "android_fit": "Use quantized model only; 4–8GB devices should prefer tiny/base/small for responsiveness.",
       "license": "MIT",
-      "languages": "99 languages claimed by Whisper model card; Slovak and Czech included, quality varies.",
+      "languages": "~99 languages (incl. Slovak, Czech, English, German, ...). Accuracy varies by language/accent.",
       "styles": "Speech, meetings, recordings; timestamps and translation options depend on runtime",
       "download_url": "https://huggingface.co/openai/whisper-large-v3-turbo",
       "code_url": "https://github.com/ggml-org/whisper.cpp",
       "source": "Official OpenAI HF model card and whisper.cpp Android example",
       "verified": "99 languages, MIT license and Android sample checked; memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Fast Whisper speech-to-text model (large-v3-turbo).",
+      "use_for": "Transcribing speech to text, subtitles, voice notes; good speed/accuracy tradeoff."
     },
     {
       "id": "whisper-small",
@@ -301,7 +323,9 @@
       "code_url": "https://github.com/ggml-org/whisper.cpp",
       "source": "OpenAI model family and whisper.cpp",
       "verified": "model family/runtime checked; approximate file size and memory",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Speech-to-text (ASR) transcription/translation model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes, speech recognition."
     },
     {
       "id": "qwen3-asr-06b",
@@ -326,7 +350,9 @@
       "code_url": "https://github.com/QwenLM/Qwen3-ASR",
       "source": "Official Qwen HF model files",
       "verified": "license and 1.88GB model file checked; runtime memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Speech-to-text (ASR) transcription/translation model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes, speech recognition."
     },
     {
       "id": "qwen3-asr-17b",
@@ -351,7 +377,9 @@
       "code_url": "https://github.com/QwenLM/Qwen3-ASR",
       "source": "Official Qwen HF model files",
       "verified": "model card, native Transformers API and GGUF file sizes checked",
-      "verified_date": "2026-12-11"
+      "verified_date": "2026-12-11",
+      "description": "Speech-to-text (ASR) transcription/translation model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes, speech recognition."
     },
     {
       "id": "parakeet-tdt-v3",
@@ -376,7 +404,9 @@
       "code_url": "https://github.com/NVIDIA/NeMo",
       "source": "Official NVIDIA model card",
       "verified": "language list and license checked; size and memory are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Speech-to-text (ASR) transcription/translation model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes, speech recognition."
     },
     {
       "id": "ppocrv6",
@@ -395,13 +425,15 @@
       "pc_fit": "Excellent lightweight OCR candidate; CPU and GPU.",
       "android_fit": "Best Android OCR family in this catalogue when using a supported mobile/export pipeline; tiny/small preferred.",
       "license": "Apache-2.0 (project; verify model assets)",
-      "languages": "Medium/small support 50 languages including Slovak, Czech and many Latin-script languages; tiny 49 (no Japanese).",
+      "languages": "Medium/small: ~50 languages incl. Slovak, Czech and many Latin-script languages (tiny: 49, no Japanese).",
       "styles": "Printed text, scene text, labels, industrial/dot-matrix cases; not a full document reasoning VLM",
       "download_url": "https://github.com/PaddlePaddle/PaddleOCR",
       "code_url": "https://github.com/PaddlePaddle/PaddleOCR",
       "source": "Official PaddleOCR docs and PP-OCRv6 technical documentation",
       "verified": "release, model sizes, language list and tier params checked; disk/RAM are approximate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Lightweight OCR models (PP-OCRv5/v6 family) for reading text in images.",
+      "use_for": "OCR on screenshots/photos/scans, mobile/CPU-friendly text recognition."
     },
     {
       "id": "paddleocr-vl-09b",
@@ -420,13 +452,15 @@
       "pc_fit": "Good PC document model; use RTX 3060 with quantization/offload or Maco shared RAM.",
       "android_fit": "Not a safe 4–8GB target; 12–16GB only as experimental converted runtime.",
       "license": "Check exact PaddleOCR-VL model card and assets",
-      "languages": "109 languages stated by project documentation.",
+      "languages": "~109 languages (per project docs).",
       "styles": "PDF/document layout, tables, formulas, charts",
       "download_url": "https://huggingface.co/PaddlePaddle/PaddleOCR-VL",
       "code_url": "https://github.com/PaddlePaddle/PaddleOCR",
       "source": "Official PaddleOCR documentation",
       "verified": "109 languages and 0.9B scale checked; quantized size/memory are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Document-focused vision-language OCR model (0.9B).",
+      "use_for": "Reading documents, tables and structured pages; layout-aware extraction."
     },
     {
       "id": "hunyuanocr15",
@@ -451,7 +485,9 @@
       "code_url": "https://github.com/Tencent/HunyuanOCR",
       "source": "Official Tencent model card",
       "verified": "model card and llama.cpp deployment statement checked; size/RAM estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Document AI / OCR for full documents (layout-aware reading).",
+      "use_for": "PDFs, scanned documents, tables/forms, structured document extraction."
     },
     {
       "id": "tesseract5",
@@ -476,7 +512,9 @@
       "code_url": "https://github.com/tesseract-ocr/tesseract",
       "source": "Official Tesseract project",
       "verified": "project and license; disk/RAM values are approximate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Optical character recognition (reads text from images).",
+      "use_for": "Screenshots, photos of documents, scanned text, signs, forms."
     },
     {
       "id": "realesrgan-x4plus",
@@ -495,13 +533,15 @@
       "pc_fit": "Excellent for PC; tile images to control VRAM on 6GB GPU.",
       "android_fit": "Possible via compatible ncnn/Vulkan port, but not a universal one-click app.",
       "license": "BSD-3-Clause (code; check weights/source terms)",
-      "languages": "Not language-dependent.",
+      "languages": "Not language-dependent (image only).",
       "styles": "Photographs, general images; can hallucinate detail on damaged/low-res inputs",
       "download_url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
       "code_url": "https://github.com/xinntao/Real-ESRGAN",
       "source": "Official Real-ESRGAN repository/release",
       "verified": "direct weight link and project usage checked; size/memory are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Classic 4x image upscaler/restorer (Real-ESRGAN).",
+      "use_for": "Upscaling photos/illustrations, restoring detail, enlarging low-res images."
     },
     {
       "id": "realesrgan-anime",
@@ -526,7 +566,9 @@
       "code_url": "https://github.com/xinntao/Real-ESRGAN",
       "source": "Official Real-ESRGAN release",
       "verified": "official asset link checked; size/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image upscaling and restoration.",
+      "use_for": "Upscaling low-res images, sharpening, denoising/restoring photos."
     },
     {
       "id": "waifu2x",
@@ -551,7 +593,9 @@
       "code_url": "https://github.com/nihui/waifu2x-ncnn-vulkan",
       "source": "Official waifu2x-ncnn-vulkan README/releases",
       "verified": "Vulkan support and project release checked; size/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image upscaling and restoration.",
+      "use_for": "Upscaling low-res images, sharpening, denoising/restoring photos."
     },
     {
       "id": "swinir",
@@ -576,7 +620,9 @@
       "code_url": "https://github.com/JingyunLiang/SwinIR",
       "source": "Official SwinIR repository",
       "verified": "project and task scope checked; size/memory are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image upscaling and restoration.",
+      "use_for": "Upscaling low-res images, sharpening, denoising/restoring photos."
     },
     {
       "id": "supir",
@@ -601,7 +647,9 @@
       "code_url": "https://github.com/Fanghua-Yu/SUPIR",
       "source": "Official SUPIR repository",
       "verified": "project checked; combined size and hardware estimates are planning values",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image upscaling and restoration.",
+      "use_for": "Upscaling low-res images, sharpening, denoising/restoring photos."
     },
     {
       "id": "ddcolor",
@@ -620,13 +668,15 @@
       "pc_fit": "Good PC candidate; Tiny variant for lower memory.",
       "android_fit": "Tiny variant is experimental only unless a maintained Android/ONNX package is available.",
       "license": "Check official repository and checkpoint terms",
-      "languages": "Not language-dependent.",
+      "languages": "Not language-dependent (image only).",
       "styles": "Naturalistic historical photo colorization; color is inferred, not recovered truth",
       "download_url": "https://github.com/piddnad/DDColor",
       "code_url": "https://github.com/piddnad/DDColor",
       "source": "Official DDColor repository/model zoo",
       "verified": "official pretrained model availability and Tiny release checked; size/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Photo colorization model (DDColor).",
+      "use_for": "Adding realistic color to black-and-white photos."
     },
     {
       "id": "deoldify",
@@ -651,7 +701,9 @@
       "code_url": "https://github.com/jantic/DeOldify",
       "source": "Official DeOldify repository",
       "verified": "repository and variants checked; size/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image colorization (adds color to grayscale images).",
+      "use_for": "Colorizing black-and-white photos."
     },
     {
       "id": "codeformer",
@@ -670,13 +722,15 @@
       "pc_fit": "Good fit for PC; use conservative fidelity settings to avoid changing identity/features.",
       "android_fit": "Possible only through port/ONNX conversion; not turnkey.",
       "license": "NTU S-Lab License 1.0 / check repo terms",
-      "languages": "Not language-dependent.",
+      "languages": "Not language-dependent (image only).",
       "styles": "Face restoration; can alter facial details",
       "download_url": "https://github.com/sczhou/CodeFormer",
       "code_url": "https://github.com/sczhou/CodeFormer",
       "source": "Official CodeFormer repository",
       "verified": "official project and weights checked; size/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Face restoration model (CodeFormer).",
+      "use_for": "Fixing/restoring faces in blurry or damaged portraits."
     },
     {
       "id": "gfpgan",
@@ -701,7 +755,9 @@
       "code_url": "https://github.com/TencentARC/GFPGAN",
       "source": "Official GFPGAN repository",
       "verified": "official repo checked; size/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Face restoration / enhancement.",
+      "use_for": "Restoring faces in old or blurry photos, portrait enhancement."
     },
     {
       "id": "sam2",
@@ -720,13 +776,15 @@
       "pc_fit": "Good PC segmentation tool; choose small variant for RTX 3060 6GB.",
       "android_fit": "Not a general Android install; mobile variants/ports required.",
       "license": "Apache-2.0",
-      "languages": "Text prompting depends on wrapper; original promptable segmentation is visual prompt-based.",
+      "languages": "Not language-dependent (visual prompts).",
       "styles": "Object masks, video object tracking",
       "download_url": "https://github.com/facebookresearch/sam2",
       "code_url": "https://github.com/facebookresearch/sam2",
       "source": "Official Meta SAM 2 repository",
       "verified": "official repository and license checked; size/memory estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Segment Anything 2 — promptable image/video segmentation.",
+      "use_for": "Selecting objects, making masks/cut-outs, tracking regions in video (with supported runtime)."
     },
     {
       "id": "florence2",
@@ -745,13 +803,15 @@
       "pc_fit": "Useful compact vision toolkit, particularly structured tasks.",
       "android_fit": "Base variant is an experimental 8GB+ mobile conversion candidate; not a one-click model.",
       "license": "MIT (model card)",
-      "languages": "Primarily English-centric; not a multilingual OCR replacement.",
+      "languages": "Mostly English-centric; not a full multilingual OCR replacement.",
       "styles": "Captioning, object detection, grounding, OCR tasks",
       "download_url": "https://huggingface.co/microsoft/Florence-2-large",
       "code_url": "https://github.com/microsoft/Florence-2",
       "source": "Official Microsoft model card/repository",
       "verified": "model family checked; approximate sizes and memory",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision foundation model for captioning and grounded vision tasks (Florence-2).",
+      "use_for": "Captions, object/region descriptions, simple vision tasks via prompts."
     },
     {
       "id": "rmbg2",
@@ -770,13 +830,15 @@
       "pc_fit": "Good PC background removal candidate.",
       "android_fit": "Possible only after conversion and optimization; not a default 4GB phone pick.",
       "license": "BRIA license; commercial use may require conditions/license",
-      "languages": "Not language-dependent.",
+      "languages": "Not language-dependent (image only).",
       "styles": "Product cutouts, portraits, transparent backgrounds",
       "download_url": "https://huggingface.co/briaai/RMBG-2.0",
       "code_url": "https://github.com/briaai/RMBG-2.0",
       "source": "Official BRIA model card",
       "verified": "model page checked; size/memory are estimates; license needs use-case review",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Background removal model (BRIA RMBG 2.0).",
+      "use_for": "Cutting out foreground/people/products from backgrounds."
     },
     {
       "id": "dust-research-v1-9b",
@@ -800,7 +862,10 @@
       "runtime_url": "https://huggingface.co/Sandflow/dust-research-v1-9b",
       "source": "Hugging Face model card checked 2026-12-18",
       "verified": "Architecture/tags/licence read from the model card; sizes are planning estimates.",
-      "verified_date": "2026-12-18"
+      "verified_date": "2026-12-18",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding, assistants with image input.",
+      "languages": "See model notes; language coverage varies."
     }
   ]
 }

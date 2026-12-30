@@ -10,7 +10,7 @@ plan and `docs/DEPLOY.md` for deployment.
 |---|---|
 | `lw-server` | Axum server: OpenAI-shaped API + the WebUI. Also owns the unified model catalogue, the lazy model manager, the scheduler and the job registry. |
 | `lw-native` | The headless server binary: config, settings, lazy-loading integration, headless server mode, Windows service and cross-platform login autostart (Windows Run key, macOS LaunchAgent, Linux XDG). |
-| `lw-gui` | The native desktop app (`lenswright`): egui UI for Windows, macOS and Linux, laid out and styled like the WebUI (light default + dark toggle, hero panel, stat cards, console panel, recent outputs). Tabs: Overview, Generate, Transcribe, Upscale, Caption, Edit & Inpaint, Tools (local chat), Outputs, Models (catalogue download buttons + filters + Hugging Face search), Settings, Tasks. Embeds `lw-server` on loopback - no WebView, no browser. |
+| `lw-gui` | The native desktop app (`lenswright`): egui UI for Windows, macOS and Linux, laid out and styled like the WebUI (light default + dark toggle, hero panel, stat cards, console panel, recent outputs). Tabs: Overview, Generate, Transcribe, Upscale, Caption, Edit & Inpaint, 3D model, Outputs, Models (catalogue download buttons + filters + Hugging Face search), Settings, Tasks. Embeds `lw-server` on loopback - no WebView, no browser. |
 | `lw-engine` | Model discovery (GGUF/ONNX/safetensors/NCNN/...), LES model + mmproj pairing (chat projector preferred over the OCR 4x one), command builders for `sd-cli`, `llama-mtmd-cli` and whisper.cpp, a PATH-resolving process runner with timeout and kill-on-drop, FFmpeg presets/builders, and output parsing (assistant-only text, think-block removal, decode tok/s). |
 | `lw-gguf` | Bounded GGUF header/metadata/tensor-directory reader. It never reads tensor data, so it is safe on multi-gigabyte files. Used for quant, architecture, context length and parameter count, and dequantizes F32/F16/Q4_0/Q4_1/Q5_0/Q5_1/Q8_0 rows (K-quants are parsed, not decoded yet). |
 | `lw-mmap` | Read-only model mapping with standard (populated) or low-memory (demand-paged) strategies and ranged prefetch/release advice. `lw-moe` uses it behind the optional `mmap` feature (`MappedReader`). |
@@ -43,7 +43,8 @@ single desktop implementation on all platforms.
   - image generation and edits, inpaint, outpaint, harmonize, restore,
     upscale, colorize, face-restore (honest 503), restore-upscale, caption,
     OCR, and a bounded image/upscale batch runner;
-  - LES generation, chat completions, context estimate and the MoE cache plan;
+  - 3D models from text (`/v1/3d/*`), connections to other programs' text
+    models (`/v1/connections`, `/v1/chat/completions`), context estimate and the MoE cache plan;
   - audio voices, speech, transcriptions, translations and the realtime
     transcription WebSocket (`/v1/realtime`);
   - FFmpeg presets, convert/trim/compress/info/run, extract-audio and video
@@ -134,8 +135,9 @@ curl 'localhost:8101/v1/models/find?q=dreamshaper&limit=3'
 curl -X POST localhost:8101/v1/models/add \
   -H 'Content-Type: application/json' \
   -d '{"repo_id":"Lykon/dreamshaper-8"}'
-curl -X POST localhost:8101/v1/les/generate -H 'Content-Type: application/json' \
-  -d '{"prompt":"Say hello.","max_tokens":64}'
+curl localhost:8101/v1/connections
+curl -X POST localhost:8101/v1/3d/generate -H 'Content-Type: application/json' \
+  -d '{"prompt":"A small stool with three legs.","largest_mm":400}'
 curl -X POST localhost:8101/v1/images/generations -H 'Content-Type: application/json' \
   -d '{"prompt":"a red cube","size":"512x512"}'
 ```

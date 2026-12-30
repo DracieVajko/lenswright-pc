@@ -162,11 +162,16 @@ mod tests {
     use std::io::Write;
 
     fn sample(size: usize) -> (PathBuf, Vec<u8>) {
+        // Tests run side by side and can read the same time.
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("lw-mmap-{stamp}.bin"));
+        let path = std::env::temp_dir().join(format!(
+            "lw-mmap-{stamp}-{}.bin",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         let data: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
         let mut file = File::create(&path).unwrap();
         file.write_all(&data).unwrap();

@@ -19,7 +19,10 @@
       "runtime_url": "https://github.com/rmatif/Local-Diffusion",
       "source": "Local-Diffusion project and SD1.5 model page",
       "verified": "Android app project supports SD1.x; RAM tiers are practical estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Text-to-image generation (creates images from a text prompt).",
+      "use_for": "Creative images, concept art, illustrations, fast drafts.",
+      "languages": "Prompting: best in English; other languages may work but are less reliable."
     },
     {
       "id": "sd15-lcm-mobile",
@@ -37,7 +40,10 @@
       "runtime_url": "https://github.com/leejet/stable-diffusion.cpp",
       "source": "Official stable-diffusion.cpp feature list and LCM model ecosystem",
       "verified": "LCM/LoRA feature exists in stable-diffusion.cpp; Android runtime exact support must be tested",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Text-to-image generation (creates images from a text prompt).",
+      "use_for": "Creative images, concept art, illustrations, fast drafts.",
+      "languages": "Prompting: best in English; other languages may work but are less reliable."
     },
     {
       "id": "sdxl-mobile",
@@ -55,7 +61,10 @@
       "runtime_url": "https://github.com/rmatif/Local-Diffusion",
       "source": "Local-Diffusion published Android memory table and official SDXL card",
       "verified": "project documents SDXL Android inference; RAM class is cautious estimate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Text-to-image generation (creates images from a text prompt).",
+      "use_for": "Creative images, concept art, illustrations, fast drafts.",
+      "languages": "Prompting: best in English; other languages may work but are less reliable."
     },
     {
       "id": "gemma3n-e2b-android",
@@ -73,7 +82,10 @@
       "runtime_url": "https://ai.google.dev/edge",
       "source": "Google official model card and AI Edge docs",
       "verified": "E2B model card and edge positioning checked; download size is quantized planning estimate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "smolvlm-500m",
@@ -91,7 +103,10 @@
       "runtime_url": "https://github.com/huggingface/smollm",
       "source": "Official Hugging Face SmolVLM2 family",
       "verified": "family and model size class checked; Android deployment remains conditional",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "smolvlm2-22b-android",
@@ -109,7 +124,10 @@
       "runtime_url": "https://github.com/huggingface/smollm",
       "source": "Official SmolVLM2 model card",
       "verified": "license, tasks and 5.2GB GPU video figure checked; Q4 size estimate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "qwen3-vl-2b-android",
@@ -127,7 +145,10 @@
       "runtime_url": "https://github.com/QwenLM/Qwen3-VL",
       "source": "Official Qwen model family",
       "verified": "model family checked; quantized size and Android requirements are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "qwen3-vl-4b-android",
@@ -145,7 +166,10 @@
       "runtime_url": "https://github.com/QwenLM/Qwen3-VL",
       "source": "Official Qwen model card",
       "verified": "official model page checked; quantized size and memory are estimates",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "whisper-tiny-android",
@@ -163,7 +187,10 @@
       "runtime_url": "https://github.com/ggml-org/whisper.cpp/tree/master/examples/whisper.android",
       "source": "Official whisper.cpp Android example",
       "verified": "Android example recommends tiny/base; approximate model size",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Speech-to-text (ASR) transcription/translation model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "whisper-base-android",
@@ -181,7 +208,10 @@
       "runtime_url": "https://github.com/ggml-org/whisper.cpp/tree/master/examples/whisper.android",
       "source": "Official whisper.cpp Android example",
       "verified": "Android sample checked; size is approximate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Speech-to-text (ASR) transcription/translation model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "whisper-small-android",
@@ -199,7 +229,10 @@
       "runtime_url": "https://github.com/ggml-org/whisper.cpp",
       "source": "Official whisper.cpp project",
       "verified": "model family/runtime checked; Android resource tier is estimate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Speech-to-text (ASR) transcription/translation model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "ppocrv6-tiny-android",
@@ -217,7 +250,10 @@
       "runtime_url": "https://github.com/PaddlePaddle/PaddleOCR",
       "source": "Official PP-OCRv6 technical documentation",
       "verified": "1.5M parameters and 49-language tiny tier checked; file size estimate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Optical character recognition (reads text from images).",
+      "use_for": "Screenshots, photos of documents, scanned text.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "ppocrv6-small-android",
@@ -235,7 +271,10 @@
       "runtime_url": "https://github.com/PaddlePaddle/PaddleOCR",
       "source": "Official PP-OCRv6 technical documentation",
       "verified": "7.7M parameters and 50-language small tier checked; file size estimate",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Optical character recognition (reads text from images).",
+      "use_for": "Screenshots, photos of documents, scanned text.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "mlkit-text-recognition",
@@ -253,7 +292,10 @@
       "runtime_url": "https://developers.google.com/ml-kit/vision/text-recognition",
       "source": "Official Google ML Kit docs",
       "verified": "official Android API and script support pages checked; model download varies",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Optical character recognition (reads text from images).",
+      "use_for": "Screenshots, photos of documents, scanned text.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "tesseract-android",
@@ -271,7 +313,10 @@
       "runtime_url": "https://github.com/tesseract-ocr/tesseract",
       "source": "Official Tesseract project",
       "verified": "project and license checked; approximate size",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Optical character recognition (reads text from images).",
+      "use_for": "Screenshots, photos of documents, scanned text.",
+      "languages": "See model notes; language coverage varies."
     },
     {
       "id": "realesrgan-mobile",
@@ -289,7 +334,10 @@
       "runtime_url": "https://github.com/xinntao/Real-ESRGAN",
       "source": "Official Real-ESRGAN repo",
       "verified": "model release exists; Android integration remains port-dependent",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image upscaling and restoration.",
+      "use_for": "Upscaling low-res images, sharpening, restoring photos.",
+      "languages": "Not language-dependent (image only)."
     },
     {
       "id": "waifu2x-mobile",
@@ -307,7 +355,10 @@
       "runtime_url": "https://github.com/nihui/waifu2x-ncnn-vulkan",
       "source": "Official waifu2x-ncnn-vulkan project",
       "verified": "Vulkan implementation checked; Android availability is port-dependent",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image upscaling and restoration.",
+      "use_for": "Upscaling low-res images, sharpening, restoring photos.",
+      "languages": "Not language-dependent (image only)."
     },
     {
       "id": "ddcolor-tiny-android",
@@ -325,7 +376,10 @@
       "runtime_url": "https://github.com/piddnad/DDColor",
       "source": "Official DDColor repository",
       "verified": "Tiny pretrained checkpoint exists; Android runtime not verified",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Image colorization (adds color to grayscale images).",
+      "use_for": "Colorizing black-and-white photos.",
+      "languages": "Not language-dependent (image only)."
     },
     {
       "id": "florence2-base-android",
@@ -343,7 +397,10 @@
       "runtime_url": "https://github.com/microsoft/Florence-2",
       "source": "Official Microsoft model card",
       "verified": "model exists and tasks verified; Android runtime conditional",
-      "verified_date": "2026-12-02"
+      "verified_date": "2026-12-02",
+      "description": "Vision model for specific vision tasks (captioning, region tasks).",
+      "use_for": "Image captions, object/region descriptions, structured vision tasks.",
+      "languages": "See model notes; language coverage varies."
     }
   ]
 }

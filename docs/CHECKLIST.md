@@ -1337,3 +1337,18 @@ Disk note (2026-12-06): drive D: reached 0 GB free during this work. Known contr
 
 - [x] Separate Whisper-only outputs (`transcript.srt/.txt/.md/.json`) and OCR-only outputs (`screen_text.srt/.txt/.md`); combined `merged.md` remains.
 - [x] Frame selector: one ffmpeg pass = first frame + scene cuts + `max_fps` fallback; dedupe compares global dHash AND block-wise edge-map change (localized text changes kept), then identical consecutive OCR text is collapsed.
+
+## Live state and cancelling in the PC app (2026-12-30)
+
+- [x] The Overview and Models pages follow engines and models on their own and show the percent, whoever started the download.
+- [x] Asking for a model that is on its way or installed answers with its state instead of an error.
+- [x] `POST /v1/jobs/{id}/cancel` ends the engine of a running job at once; the request answers 409 `cancelled`. A client that hangs up leaves a cancelled job, not one that runs forever in the list.
+- [x] A lost or stuck download goes on from the last byte.
+
+## 3D models and connected text models in the PC app (2026-12-31)
+
+- [x] The page Chat and the app's own text generation are gone. Describing pictures, reading text and Qwen speech stay.
+- [x] Settings > Text model: Unsloth, LM Studio, Ollama, llama.cpp, Colibri, Strata, online services or an own address; running programs are found.
+- [x] Page 3D model: description -> Sand3D program -> Blender -> GLB, STL, BLEND and a picture. Verified once with Dust Research v1 9B in Unsloth (77 s); the asked longest side is set exactly.
+- [x] Rows no longer overlap while something downloads; before the first bytes they say "Preparing" instead of 0 %.
+- [ ] The default addresses of Colibri and Strata were not tried against running programs.

@@ -303,6 +303,12 @@ impl eframe::App for App {
         if let Some(path) = dropped {
             self.handle_dropped(path);
         }
+        if crate::desktop::hidden() {
+            // Nothing to draw, and nothing that would ask for the next frame.
+            self.handle_events(ctx);
+            return;
+        }
+        self.keep_current(ctx);
         self.frame(ctx);
     }
 }

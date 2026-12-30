@@ -127,8 +127,39 @@ pub fn trf(template: &str, values: &[&str]) -> String {
     out
 }
 
+/// Translate a message of the server. When it has a value inside, such as a
+/// reason, the text around it is translated.
+pub fn tr_filled(text: &str) -> String {
+    let language = CURRENT.load(Ordering::Relaxed);
+    if language != 0 && !table(language).contains_key(text) {
+        for (template, translated) in table(language) {
+            let Some((start, end)) = template.split_once("{}") else {
+                continue;
+            };
+            if start.len() < 20 || end.contains("{}") || text.len() < start.len() + end.len() {
+                continue;
+            }
+            if let Some(value) = text.strip_prefix(start).and_then(|t| t.strip_suffix(end)) {
+                return translated.replacen("{}", value, 1);
+            }
+        }
+    }
+    tr(text).to_string()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_message_with_a_value_is_translated() {
+        let _guard = crate::ui_tests::ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        super::select("sk");
+        let text = super::tr_filled("The text model refused the request: no such model");
+        super::select("en");
+        assert_eq!(text, "Textový model požiadavku odmietol: no such model");
+    }
+
     #[test]
     fn the_table_has_no_duplicates_and_keeps_the_places() {
         let mut seen = std::collections::HashSet::new();

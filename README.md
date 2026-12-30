@@ -7,9 +7,12 @@ your own hardware. Version **0.9.6**.
 **Repository:** `DracieVajko/lenswright-pc` · **Android app:**
 [DracieVajko/lenswright-android](https://github.com/DracieVajko/lenswright-android).
 
-- **Chat & completions** with local GGUF models (llama.cpp)
+- **3D models from a description**, built in Blender; the text comes from a program
+  you already run (Unsloth, LM Studio, Ollama, llama.cpp, Colibri, Strata) or an
+  online service
 - **Image generation & editing** (stable-diffusion.cpp)
-- **Audio transcription & translation** (whisper.cpp)
+- **Audio transcription & translation** (whisper.cpp; Qwen3-ASR through
+  llama.cpp), saved as TXT and SRT named after the recording
 - **Vision, OCR, upscaling, restoration, FFmpeg media tools** and a live
   transcription WebSocket
 - **A short catalogue of models that work as they are**, plus an overview list
@@ -46,10 +49,13 @@ lists is checked against a pinned SHA-256. Not every engine exists for every sys
 
 | Engine | Windows x64 | Linux x64 | Linux arm64 | macOS Apple silicon | macOS Intel |
 |---|---|---|---|---|---|
-| llama.cpp (chat, descriptions, reading text) | yes | yes | yes | yes | no |
+| llama.cpp (descriptions, reading text) | yes | yes | yes | yes | no |
 | stable-diffusion.cpp (pictures) | yes | yes | no | yes | no |
 | whisper.cpp (speech to text) | yes | yes | yes | no | no |
 | FFmpeg (sound and video) | yes | yes | yes | no | no |
+
+3D models need Blender and the small library Sand3D (*Models > Engines*), on every system
+Blender runs on.
 
 Where an engine is missing, a program you installed yourself can be used, for
 example `lw-native --whisper-cli /path/to/whisper-cli`.
@@ -90,7 +96,7 @@ lw-native --models ./models --port 8101
 ```
 
 The desktop app has the pages Overview, Generate, Edit, Upscale, Describe,
-Transcribe, Voice, Chat, Outputs, Models, Tasks and Settings, in ten languages
+3D model, Transcribe, Voice, Outputs, Models, Tasks and Settings, in ten languages
 (English by default), light and dark, with five accent colours. Closing its window leaves the
 server running in the tray unless you switch that off in Settings. Details:
 [`docs/DESKTOP.md`](docs/DESKTOP.md).
@@ -139,7 +145,7 @@ when the container format is the same:
 
 | Runtime | Weight format | Example |
 |---|---|---|
-| llama.cpp (chat/VLM) | GGUF | `Qwen3-8B-Q4_K_M.gguf` |
+| llama.cpp (pictures, speech) | GGUF + mmproj | `Qwen3-VL-2B-Instruct-Q4_K_M.gguf` |
 | stable-diffusion.cpp | GGUF | `stable-diffusion-v1-5-Q4_0.gguf` |
 | whisper.cpp | GGML `.bin` | `ggml-base-q8_0.bin` |
 | OCR / VLM (Transformers) | HF folder | `granite-docling-gguf/` |
@@ -208,7 +214,8 @@ OpenAI-shaped, on port `8101`:
 |---|---|
 | `GET /v1/models` | installed models |
 | `GET /v1/catalogue/models` | unified PC + Android catalogue with fit |
-| `POST /v1/chat/completions` | chat (stream supported) |
+| `POST /v1/chat/completions` | passed on to the connected text model; pictures are described here |
+| `GET /v1/connections` | programs with text models that run on this PC |
 | `POST /v1/images/generations` | image generation |
 | `POST /v1/images/*` | edits, inpaint, outpaint, upscale, restore, colorize |
 | `POST /v1/audio/transcriptions` | speech to text |
@@ -216,7 +223,7 @@ OpenAI-shaped, on port `8101`:
 | `POST /v1/audio/speech` | text to speech (Voice tab) |
 | `GET /v1/audio/voices` | available TTS voices |
 | `POST /v1/documents/extract` | text from txt/md/csv/docx/PDF |
-| `POST /v1/3d/generate` | text → 3D model (build123d script, GLB/STL/STEP/OBJ) |
+| `POST /v1/3d/generate` | text → 3D model (Sand3D in Blender; GLB, STL, BLEND) |
 | `GET /v1/ffmpeg/presets` | media conversion presets |
 | `GET/POST /v1/tasks` | scheduled tasks (interval/daily/hourly/manual) |
 | `GET /v1/jobs` | job history |

@@ -26,7 +26,10 @@
       "verified_bool": false,
       "runtime_state": "runtime_pending",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding.",
+      "languages": "Multilingual; quality varies by language."
     },
     {
       "id": "qwen-audio-3-1-cloud",
@@ -52,7 +55,10 @@
       "verified_bool": false,
       "runtime_state": "api_available",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "cohere-transcribe",
@@ -78,7 +84,10 @@
       "verified_bool": true,
       "runtime_state": "installable_gated",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "granite-speech-470m",
@@ -104,7 +113,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "granite-speech-2b",
@@ -130,7 +142,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "parakeet-v2",
@@ -156,7 +171,10 @@
       "verified_bool": true,
       "runtime_state": "blocked_no_matching_files",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "parakeet-unified-en",
@@ -182,7 +200,10 @@
       "verified_bool": true,
       "runtime_state": "blocked_no_matching_files",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "nb-whisper-medium",
@@ -208,7 +229,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "ivrit-whisper-turbo",
@@ -234,7 +258,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Speech-to-text (ASR) transcription model.",
+      "use_for": "Transcribing audio/video to text, subtitles, voice notes.",
+      "languages": "Multilingual; accuracy varies by language/accent."
     },
     {
       "id": "supertonic-3",
@@ -260,7 +287,8 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "languages": "See model notes; coverage varies."
     },
     {
       "id": "nemotron-ocr-0",
@@ -286,7 +314,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Optical character recognition (reads text from images).",
+      "use_for": "Screenshots, photos of documents, scanned text.",
+      "languages": "Depends on model; see languages."
     },
     {
       "id": "granite-docling-258m",
@@ -312,7 +343,8 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "languages": "See model notes; coverage varies."
     },
     {
       "id": "ovis-ocr2",
@@ -338,7 +370,8 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "languages": "See model notes; coverage varies."
     },
     {
       "id": "glm-ocr",
@@ -364,7 +397,8 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "languages": "See model notes; coverage varies."
     },
     {
       "id": "paddleocr-vl-1.6",
@@ -390,7 +424,8 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "languages": "See model notes; coverage varies."
     },
     {
       "id": "lightonocr-2-1b",
@@ -416,7 +451,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Optical character recognition (reads text from images).",
+      "use_for": "Screenshots, photos of documents, scanned text.",
+      "languages": "Depends on model; see languages."
     },
     {
       "id": "qianfan-ocr",
@@ -442,7 +480,8 @@
       "verified_bool": true,
       "runtime_state": "installable_needs_offload",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "languages": "See model notes; coverage varies."
     },
     {
       "id": "qwen3-vl-2b",
@@ -468,7 +507,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Vision-language model (understands images and text together).",
+      "use_for": "Describing images, visual Q&A, OCR-like reading, document understanding.",
+      "languages": "Multilingual; quality varies by language."
     },
     {
       "id": "flux-kontext-dev",
@@ -494,7 +536,10 @@
       "verified_bool": true,
       "runtime_state": "installable_gated_oversized",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Text-to-image generation and image editing.",
+      "use_for": "Image creation, restyling, edits, variations.",
+      "languages": "Prompting: best in English; other languages may work but are less reliable."
     },
     {
       "id": "flux-kontext-dev-fp8",
@@ -520,7 +565,10 @@
       "verified_bool": true,
       "runtime_state": "installable",
       "installable": false,
-      "catalogue_only": true
+      "catalogue_only": true,
+      "description": "Text-to-image generation and image editing.",
+      "use_for": "Image creation, restyling, edits, variations.",
+      "languages": "Prompting: best in English; other languages may work but are less reliable."
     }
   ]
 }
