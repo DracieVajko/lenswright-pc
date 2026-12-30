@@ -13,7 +13,7 @@ use crate::native_settings::NativeSettings;
 use crate::theme;
 
 /// Theme and language are global, so these tests run one at a time.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("lw-ui-{name}-{}", std::process::id()));
@@ -67,7 +67,10 @@ fn fill(app: &mut App) {
     app.saved_keys = app.keys.clone();
     app.update.result = Some(json!({"update_available": true, "latest_version": "9.9.9",
         "can_install": true, "size_bytes": 9_000_000, "notes": "Example"}));
-    app.chat_log = vec![(true, "Ahoj".into()), (false, "Dobrý deň.".into())];
+    app.connections = json!({"programs": [
+        {"id": "unsloth", "running": true, "models": ["example/dust-research-v1-9b-GGUF"]},
+        {"id": "ollama", "running": false, "models": []}]});
+    app.state3d = json!({"library": true, "blender": null, "stage": "Blender builds the object"});
 }
 
 struct Screen {
@@ -160,6 +163,140 @@ fn paint(screen: &mut Screen, size: [f32; 2]) -> Vec<String> {
     texts.into_iter().map(|(text, _)| text).collect()
 }
 
+/// Texts painted over each other, as "first / second".
+fn overlaps(screen: &mut Screen, size: [f32; 2]) -> Vec<String> {
+    fn collect(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Text(text) => {
+                for row in &text.galley.rows {
+                    let rect = row.rect.translate(text.pos.to_vec2()).intersect(clip);
+                    if !row.text().trim().is_empty() && rect.is_positive() {
+                        out.push((row.text(), rect.shrink(2.0)));
+                    }
+                }
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, clip, out)),
+            _ => {}
+        }
+    }
+    let ctx = screen.ctx.clone();
+    let mut texts = Vec::new();
+    for _ in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size.into())),
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| screen.app.frame(ctx));
+        texts.clear();
+        for shape in &output.shapes {
+            collect(&shape.shape, shape.clip_rect, &mut texts);
+        }
+    }
+    let mut found = Vec::new();
+    for (i, (a, ra)) in texts.iter().enumerate() {
+        for (b, rb) in &texts[i + 1..] {
+            if ra.intersect(*rb).is_positive() {
+                found.push(format!("{a} / {b}"));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn no_text_covers_another_while_downloading() {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut found = Vec::new();
+    for language in ["en", "sk", "de", "uk", "hu", "fr"] {
+        let mut screen = screen("overlap", |n| {
+            n.language = language.into();
+            n.reduce_motion = true;
+        });
+        for (percent, engines) in [(0, false), (100, false), (0, true)] {
+            let app = &mut screen.app;
+            let ready = json!({"available": engines});
+            app.settings = json!({"engines": {"sd": ready, "les": ready, "whisper": ready}});
+            for engine in &mut app.engines {
+                engine["installed"] = json!(engines);
+                engine["installing"] = if engines { json!(null) } else { json!(percent) };
+            }
+            app.models = vec![
+                json!({"id": "stable-diffusion-1.5", "kind": "image", "installed": false, "install_state": "downloading", "install_progress": percent}),
+                json!({"id": "whisper-large-v3-turbo", "kind": "audio", "installed": false, "install_state": "downloading", "install_progress": percent}),
+                json!({"id": "qwen3-vl-2b", "kind": "vlm", "installed": false, "install_state": "downloading", "install_progress": percent}),
+            ];
+            for size in [
+                [480.0, 2400.0],
+                [700.0, 2400.0],
+                [1180.0, 820.0],
+                [1920.0, 1017.0],
+            ] {
+                visit(&mut screen, |name, s| {
+                    for pair in overlaps(s, size) {
+                        found.push(format!("{language} {percent} {size:?} {name}: {pair}"));
+                    }
+                });
+            }
+        }
+        let _ = std::fs::remove_dir_all(&screen.dir);
+    }
+    assert!(
+        found.is_empty(),
+        "{} overlaps:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+}
+
+#[test]
+fn the_overview_follows_downloads_started_anywhere() {
+    use crate::app::{Readiness, AUDIO_KINDS, IMAGE_KINDS, VISION_KINDS};
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut screen = screen("ready", |_| {});
+    let app = &mut screen.app;
+    let engines = |on: bool| json!({"engines": {"sd": {"available": on}, "les": {"available": on}, "whisper": {"available": on}}});
+    for (engine, kinds, model, kind) in [
+        ("sd-cpp", IMAGE_KINDS, "stable-diffusion-1.5", "image"),
+        ("llama-cpp", VISION_KINDS, "qwen3-vl-2b", "vlm"),
+        ("whisper-cpp", AUDIO_KINDS, "whisper-large-v3", "audio"),
+    ] {
+        app.settings = engines(false);
+        app.engines = vec![json!({"id": engine, "installed": false})];
+        app.models = vec![];
+        assert_eq!(app.readiness(engine, kinds), Readiness::Missing);
+        // The engine comes from another window, then its model.
+        app.engines = vec![json!({"id": engine, "installed": false, "installing": 12})];
+        assert_eq!(app.readiness(engine, kinds), Readiness::Downloading(12));
+        app.settings = engines(true);
+        app.engines = vec![json!({"id": engine, "installed": true})];
+        app.models = vec![
+            json!({"id": model, "kind": kind, "installed": false, "install_state": "downloading", "install_progress": 40}),
+        ];
+        assert_eq!(app.readiness(engine, kinds), Readiness::Downloading(40));
+        app.models =
+            vec![json!({"id": model, "kind": kind, "installed": true, "install_state": "done"})];
+        assert_eq!(app.readiness(engine, kinds), Readiness::Ready);
+    }
+    // 3D needs its engine but no model, reading aloud needs neither.
+    app.settings = json!({"engines": {"sand3d": {"available": false}}});
+    app.engines = vec![json!({"id": "sand3d", "installed": false})];
+    assert_eq!(app.readiness("sand3d", &[]), Readiness::Missing);
+    app.engines = vec![json!({"id": "sand3d", "installed": false, "installing": 7})];
+    assert_eq!(app.readiness("sand3d", &[]), Readiness::Downloading(7));
+    app.settings = json!({"engines": {"sand3d": {"available": true}}});
+    assert_eq!(app.readiness("sand3d", &[]), Readiness::Ready);
+    assert_eq!(app.readiness("", &[]), Readiness::Ready);
+    // Qwen3-ASR hears with llama.cpp, so whisper.cpp alone is not enough.
+    app.models = vec![json!({"id": "qwen3-asr-1.7b", "kind": "audio", "installed": true})];
+    app.settings =
+        json!({"engines": {"les": {"available": false}, "whisper": {"available": true}}});
+    assert_eq!(
+        app.readiness("whisper-cpp", AUDIO_KINDS),
+        Readiness::Missing
+    );
+    let _ = std::fs::remove_dir_all(&screen.dir);
+}
+
 #[test]
 fn every_text_has_a_slovak_translation() {
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -205,6 +342,7 @@ fn fixed_messages_in_the_code_are_translated() {
         include_str!("tray.rs"),
         include_str!("screens/mod.rs"),
         include_str!("screens/library.rs"),
+        include_str!("screens/model3d.rs"),
         include_str!("screens/pictures.rs"),
         include_str!("screens/settings.rs"),
         include_str!("screens/sound.rs"),
@@ -216,7 +354,7 @@ fn fixed_messages_in_the_code_are_translated() {
                     continue;
                 };
                 let text = rest.split('"').next().unwrap();
-                if !text.is_empty() && !table.contains(text) {
+                if text.replace("\\n", "").contains(char::is_alphabetic) && !table.contains(text) {
                     missing.push(text.to_string());
                 }
             }

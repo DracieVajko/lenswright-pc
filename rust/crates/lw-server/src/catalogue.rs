@@ -191,6 +191,14 @@ struct RawRecord {
     verified_date: Option<String>,
     pc_fit: Option<String>,
     android_fit: Option<String>,
+    /// Human-readable purpose of the model (what it is for).
+    description: Option<String>,
+    /// Languages supported / notes about language coverage.
+    languages: Option<String>,
+    /// Short "good for" summary.
+    use_for: Option<String>,
+    /// Extra practical notes (hardware, caveats).
+    notes: Option<String>,
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
@@ -246,6 +254,14 @@ pub struct CatalogueEntry {
     pub verified_date: Option<String>,
     pub pc_fit: Option<String>,
     pub android_fit: Option<String>,
+    /// Human-readable purpose of the model.
+    pub description: Option<String>,
+    /// Languages supported / language-coverage notes.
+    pub languages: Option<String>,
+    /// Short "good for" summary.
+    pub use_for: Option<String>,
+    /// Extra practical notes.
+    pub notes: Option<String>,
     pub installable: bool,
     pub catalogue_only: bool,
     /// Installed model folder linked through `aliases.json`.
@@ -287,6 +303,10 @@ impl CatalogueEntry {
             "recommendation": self.recommendation,
             "pc_fit": self.pc_fit,
             "android_fit": self.android_fit,
+            "description": self.description,
+            "languages": self.languages,
+            "use_for": self.use_for,
+            "notes": self.notes,
             "verified": self.verified,
             "verified_date": self.verified_date,
             "installable": self.installable && self.download_url.is_some(),
@@ -418,6 +438,10 @@ impl CatalogueEntry {
             verified_date: record.verified_date.clone(),
             pc_fit: record.pc_fit.clone(),
             android_fit: record.android_fit.clone(),
+            description: record.description.clone(),
+            languages: record.languages.clone(),
+            use_for: record.use_for.clone(),
+            notes: record.notes.clone(),
             installable: record.installable.unwrap_or(record.download_url.is_some()),
             catalogue_only: record
                 .catalogue_only
@@ -452,6 +476,10 @@ impl CatalogueEntry {
             verified_date,
             pc_fit,
             android_fit,
+            description,
+            languages,
+            use_for,
+            notes,
         );
         if self.size_gb.is_none() {
             self.size_gb = record.download_gb;

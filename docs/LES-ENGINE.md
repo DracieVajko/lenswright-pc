@@ -105,7 +105,7 @@ Measured result:
 The app exposes an experiment surface, independent of the UI:
 
 - `GET /v1/les/models` — engine status plus installed model folders.
-- `POST /v1/les/generate`
+- `POST /v1/les/generate` (Android only; the PC app no longer writes text itself)
   ```json
   {
     "model": "minicpm-les",

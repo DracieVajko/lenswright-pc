@@ -183,6 +183,7 @@ pub fn list(packages_dir: &Path) -> Value {
             "license": package.license,
             "version": package.version,
             "installed": installed,
+            "installing": runtime_packages::progress(packages_dir, &package.id),
             "installed_variant": installed_variant,
             "recommended_variant": recommended.map(|v| v.id.clone()),
             "recommended_accelerator": recommended.map(|v| v.accelerator.clone()),
@@ -298,6 +299,8 @@ mod tests {
                 assert!(!v.downloads.is_empty(), "{} {} downloads", pkg.id, v.id);
                 for d in &v.downloads {
                     assert!(d.url.starts_with("https://"), "https only: {}", d.url);
+                    // The file behind /latest/ changes, so its pinned hash stops matching.
+                    assert!(!d.url.contains("/latest/"), "moving link: {}", d.url);
                     assert_eq!(d.sha256.len(), 64, "pinned sha for {}", d.url);
                     assert!(d.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
                 }

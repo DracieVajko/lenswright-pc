@@ -20,6 +20,10 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
 const MAX_HOPS: usize = 8;
+/// Lost connections in a row, without one new byte, that end a download.
+const MAX_LOSSES: u64 = 5;
+/// How the message of a failed name lookup starts.
+const NOT_FOUND: &str = "Cannot find ";
 const USER_AGENT: &str = concat!("lenswright/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -150,12 +154,7 @@ pub fn parse_url(url: &str) -> Result<Target, String> {
 async fn resolve(target: &Target) -> Result<Vec<IpAddr>, String> {
     let found: Vec<IpAddr> = tokio::net::lookup_host((target.host.as_str(), target.port))
         .await
-        .map_err(|_| {
-            format!(
-                "Cannot find {}. Check the internet connection.",
-                target.host
-            )
-        })?
+        .map_err(|_| format!("{NOT_FOUND}{}. Check the internet connection.", target.host))?
         .map(|address| address.ip())
         .collect();
     if found.is_empty() {
@@ -192,6 +191,15 @@ fn token_for<'a>(target: &Target, options: &Options<'a>) -> Option<&'a str> {
 }
 
 /// One request to one checked server, without following redirects.
+fn is_dead_local_proxy(err: &str) -> bool {
+    let e = err.to_ascii_lowercase();
+    let proxy = e.contains("proxy");
+    let local = e.contains("127.0.0.1") || e.contains("localhost") || e.contains("[::1]");
+    // Any localhost-proxy failure (dead, refused, bad tunnel/502, etc.) is a
+    // good reason to retry once with a direct connection.
+    proxy && local
+}
+
 async fn hop(
     url: &str,
     options: &Options<'_>,
@@ -212,70 +220,83 @@ async fn hop(
         })
         .collect::<Vec<_>>()
         .join(",");
-    let mut command = tokio::process::Command::from(lw_engine::quiet("curl"));
-    command
-        .args(["-q", "-sS", "--proto", "=http,https", "--max-redirs", "0"])
-        .args(["--connect-timeout", "20", "-A", USER_AGENT])
-        .arg("--resolve")
-        .arg(format!("{}:{}:{addresses}", target.host, target.port))
-        // The answer code and the next address, after any body.
-        .args(["-w", "\n%{http_code} %{redirect_url}"])
-        .args(extra);
-    if let Some(limit) = options.max_bytes {
-        command.args(["--max-filesize", &limit.to_string()]);
-    }
-    if let Some(path) = output {
-        command.arg("-o").arg(path);
-    }
     let token = token_for(&target, options);
-    if token.is_some() {
-        // Through stdin: arguments are visible to every program on this PC.
-        command.args(["-K", "-"]);
-    }
-    let mut child = command
-        .arg("--url")
-        .arg(url)
-        .stdin(if token.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| format!("The program curl is missing: {e}"))?;
-    if let (Some(token), Some(mut stdin)) = (token, child.stdin.take()) {
-        let line = format!("header = \"Authorization: Bearer {token}\"\n");
-        let _ = stdin.write_all(line.as_bytes()).await;
-    }
-    let work = child.wait_with_output();
-    tokio::pin!(work);
-    let done = loop {
-        tokio::select! {
-            done = &mut work => break done.map_err(|e| e.to_string())?,
-            _ = tokio::time::sleep(Duration::from_millis(200)) => {
-                if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
-                    return Err(CANCELLED.into());
+
+    for no_proxy in [false, true] {
+        let mut command = tokio::process::Command::from(lw_engine::quiet("curl"));
+        command
+            .args(["-q", "-sS", "--proto", "=http,https", "--max-redirs", "0"])
+            .args(["--connect-timeout", "20", "-A", USER_AGENT])
+            .arg("--resolve")
+            .arg(format!("{}:{}:{addresses}", target.host, target.port))
+            // The answer code and the next address, after any body.
+            .args(["-w", "\n%{http_code} %{redirect_url}"])
+            .args(extra);
+        if no_proxy {
+            // A dead local proxy (e.g. stale 127.0.0.1:PORT) must not block
+            // downloads; retry once with a direct connection.
+            command.arg("--noproxy").arg("*");
+        }
+        if let Some(limit) = options.max_bytes {
+            command.args(["--max-filesize", &limit.to_string()]);
+        }
+        if let Some(path) = output {
+            command.arg("-o").arg(path);
+        }
+        if token.is_some() {
+            // Through stdin: arguments are visible to every program on this PC.
+            command.args(["-K", "-"]);
+        }
+        let mut child = command
+            .arg("--url")
+            .arg(url)
+            .stdin(if token.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("The program curl is missing: {e}"))?;
+        if let (Some(token), Some(mut stdin)) = (token, child.stdin.take()) {
+            let line = format!("header = \"Authorization: Bearer {token}\"\n");
+            let _ = stdin.write_all(line.as_bytes()).await;
+        }
+        let work = child.wait_with_output();
+        tokio::pin!(work);
+        let done = loop {
+            tokio::select! {
+                done = &mut work => break done.map_err(|e| e.to_string())?,
+                _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                        return Err(CANCELLED.into());
+                    }
                 }
             }
+        };
+        // 22: the server answered with an error code, reported below.
+        if !done.status.success() && done.status.code() != Some(22) {
+            let reason = String::from_utf8_lossy(&done.stderr).trim().to_string();
+            if !no_proxy && is_dead_local_proxy(&reason) {
+                continue;
+            }
+            return Err(failed(&target.host, &reason));
         }
-    };
-    if !done.status.success() {
-        let reason = String::from_utf8_lossy(&done.stderr).trim().to_string();
-        return Err(format!("The download failed. {reason}"));
+        let end = done.stdout.iter().rposition(|b| *b == b'\n').unwrap_or(0);
+        let line = String::from_utf8_lossy(&done.stdout[end..])
+            .trim()
+            .to_string();
+        let (code, next) = line.split_once(' ').unwrap_or((&line, ""));
+        return Ok(Answer {
+            code: code.parse().unwrap_or(0),
+            next: next.trim().to_string(),
+            body: done.stdout[..end].to_vec(),
+            host: target.host,
+        });
     }
-    let end = done.stdout.iter().rposition(|b| *b == b'\n').unwrap_or(0);
-    let line = String::from_utf8_lossy(&done.stdout[end..])
-        .trim()
-        .to_string();
-    let (code, next) = line.split_once(' ').unwrap_or((&line, ""));
-    Ok(Answer {
-        code: code.parse().unwrap_or(0),
-        next: next.trim().to_string(),
-        body: done.stdout[..end].to_vec(),
-        host: target.host,
-    })
+    Err("The download failed.".into())
 }
 
 pub const CANCELLED: &str = "cancelled";
@@ -351,25 +372,90 @@ pub async fn locate(url: &str, options: &Options<'_>) -> Result<(String, Option<
     Err("The server redirects too many times.".into())
 }
 
-/// Download into a file. An existing part of the file is continued.
+/// What the person sees. The reason of curl stays, [`connection_lost`] reads it.
+fn failed(host: &str, reason: &str) -> String {
+    if connection_lost(reason) {
+        format!("The connection to the download server failed: {host}, {reason}")
+    } else {
+        format!("The download failed. {reason}")
+    }
+}
+
+/// Whether curl stopped because of the connection, not because of the file.
+fn connection_lost(error: &str) -> bool {
+    [5, 6, 7, 18, 28, 35, 52, 55, 56, 92]
+        .iter()
+        .any(|code| error.contains(&format!("curl: ({code})")))
+        || error.starts_with(NOT_FOUND)
+}
+
+/// Whether a server may answer better in a moment. A signed storage link that
+/// ran out during a long download answers 403; the next try gets a new link.
+fn passing_error(code: u16, have: u64) -> bool {
+    matches!(code, 408 | 429 | 500..=599) || (code == 403 && have > 0)
+}
+
+async fn wait(time: Duration, cancel: Option<&AtomicBool>) -> Result<(), String> {
+    let end = tokio::time::Instant::now() + time;
+    while tokio::time::Instant::now() < end {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err(CANCELLED.into());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Ok(())
+}
+
+fn size_of(file: &Path) -> u64 {
+    std::fs::metadata(file).map(|m| m.len()).unwrap_or(0)
+}
+
+/// Download into a file. An existing part of the file is continued, also after
+/// a connection that broke or got stuck on the way.
 pub async fn download(
     url: &str,
     file: &Path,
     options: &Options<'_>,
     cancel: Option<&AtomicBool>,
 ) -> Result<(), String> {
-    let (mut url, _) = locate(url, options).await?;
-    let extra = ["--retry", "5", "--speed-limit", "1", "--speed-time", "120"];
-    for _ in 0..MAX_HOPS {
-        let have = std::fs::metadata(file).map(|m| m.len()).unwrap_or(0);
+    // No `--retry`: curl would empty the file and start from the first byte.
+    // `--fail` keeps the text of an error page out of the file. A stuck
+    // connection is given up soon, a new one is usually much faster.
+    let extra = ["--fail", "--speed-limit", "5000", "--speed-time", "30"];
+    let mut next = Some(locate(url, options).await?.0);
+    let mut hops = 0;
+    let mut losses = 0;
+    while hops < MAX_HOPS {
+        let have = size_of(file);
         let mut args = extra.to_vec();
         if have > 0 {
             args.extend(["-C", "-"]);
         }
-        let answer = match hop(&url, options, &args, Some(file), cancel).await {
+        let result = match next.take() {
+            Some(address) => hop(&address, options, &args, Some(file), cancel).await,
+            None => match locate(url, options).await {
+                Ok((address, _)) => hop(&address, options, &args, Some(file), cancel).await,
+                Err(error) => Err(error),
+            },
+        };
+        let again = match &result {
+            Ok(answer) => passing_error(answer.code, have),
+            Err(error) => connection_lost(error),
+        };
+        if again {
+            // Losses in a row count, not all of them, so a bad line gets
+            // there too.
+            losses = if size_of(file) > have { 1 } else { losses + 1 };
+            if losses <= MAX_LOSSES {
+                wait(Duration::from_secs(2 * losses), cancel).await?;
+                continue;
+            }
+        }
+        let answer = match result {
             // The server cannot continue a download: start over.
             Err(error) if have > 0 && error.contains("range") => {
                 let _ = std::fs::remove_file(file);
+                hops += 1;
                 continue;
             }
             other => other?,
@@ -378,15 +464,12 @@ pub async fn download(
         if answer.redirect() || (answer.code == 416 && have > 0) {
             let _ = std::fs::remove_file(file);
             if answer.redirect() {
-                url = answer.next;
+                next = Some(answer.next);
             }
+            hops += 1;
             continue;
         }
-        if let Err(error) = answer.check() {
-            let _ = std::fs::remove_file(file);
-            return Err(error);
-        }
-        return Ok(());
+        return answer.check();
     }
     Err("The server redirects too many times.".into())
 }
@@ -394,6 +477,31 @@ pub async fn download(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_broken_connection_is_tried_again() {
+        assert!(connection_lost(
+            "The download failed. curl: (56) Recv failure: Connection was reset"
+        ));
+        assert!(!connection_lost(
+            "The download failed. curl: (23) Failure writing output"
+        ));
+        assert!(connection_lost(
+            "Cannot find example.com. Check the internet connection."
+        ));
+        assert!(!connection_lost(CANCELLED));
+        let text = failed("github.com", "curl: (28) Connection timed out");
+        assert!(connection_lost(&text));
+        assert_eq!(
+            text,
+            "The connection to the download server failed: github.com, curl: (28) Connection timed out"
+        );
+        assert!(passing_error(503, 0));
+        assert!(passing_error(403, 10));
+        assert!(!passing_error(403, 0));
+        assert!(!passing_error(404, 10));
+        assert!(!passing_error(206, 10));
+    }
 
     #[test]
     fn local_targets_are_refused_in_every_spelling() {

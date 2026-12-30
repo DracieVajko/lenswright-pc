@@ -45,6 +45,15 @@ Write-Host "Rust workspace: $RustDir" -ForegroundColor Gray
 Write-Host "Toolchain: $Toolchain" -ForegroundColor Gray
 Write-Host ""
 
+# Another Rust earlier in PATH (Chocolatey installs a GNU one) has no MSVC
+# libraries and must not be mixed with the one from rustup.
+if ($Toolchain -eq 'MSVC' -and (Get-Command rustup -ErrorAction SilentlyContinue)) {
+    $msvcRustc = rustup which rustc --toolchain stable-x86_64-pc-windows-msvc
+    if ($LASTEXITCODE -eq 0 -and $msvcRustc) {
+        $env:PATH = "$(Split-Path $msvcRustc);$env:PATH"
+    }
+}
+
 # Check Rust installation
 Write-Host "Checking Rust installation..." -ForegroundColor Yellow
 $rustc = Get-Command rustc -ErrorAction SilentlyContinue
@@ -77,12 +86,13 @@ if ($Toolchain -eq 'MSVC') {
     }
     
     # Check for Visual Studio Build Tools
-    $vswhere = Get-Command vswhere -ErrorAction SilentlyContinue
+    $vswhere = Get-Command vswhere, "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -ErrorAction SilentlyContinue |
+        Select-Object -First 1
     if (-not $vswhere) {
         Write-Warning "vswhere not found. Visual Studio Build Tools may not be installed."
         Write-Warning "Install from: https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022"
     } else {
-        $vs = vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+        $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
         if ($vs) {
             Write-Host "  Visual Studio Build Tools found at: $vs" -ForegroundColor Gray
         } else {
@@ -103,6 +113,10 @@ if ($Toolchain -eq 'MSVC') {
 
 Write-Host ""
 
+# The workspace is in rust\, wherever this script was started from.
+Push-Location $RustDir
+try {
+
 # Clean if requested
 if ($Clean) {
     Write-Host "Cleaning previous builds..." -ForegroundColor Yellow
@@ -116,20 +130,10 @@ if ($Clean) {
 # Build
 Write-Host "Building Lenswright Native (lw-native) and Desktop (lenswright)..." -ForegroundColor Yellow
 
-$cargoArgs = @("build", "--release", "-p", "lw-native", "-p", "lw-gui")
-if ($Toolchain -eq 'MSVC') {
-    $cargoArgs += "--target", "x86_64-pc-windows-msvc"
-}
+$triple = if ($Toolchain -eq 'MSVC') { "x86_64-pc-windows-msvc" } else { "x86_64-pc-windows-gnu" }
+& cargo build --locked --release -p lw-native -p lw-gui --target $triple
 
-$exitCode = 0
-try {
-    & cargo @cargoArgs
-} catch {
-    $exitCode = 1
-    Write-Error "Build failed!"
-}
-
-if ($exitCode -ne 0) {
+if ($LASTEXITCODE -ne 0) {
     Write-Host ""
     Write-Host "Build failed. Common issues:" -ForegroundColor Red
     Write-Host "  1. Missing mingw-w64 (GNU) or Visual Studio Build Tools (MSVC)" -ForegroundColor Red
@@ -141,31 +145,26 @@ if ($exitCode -ne 0) {
 Write-Host ""
 Write-Host "Build successful!" -ForegroundColor Green
 
-# Find output binary
-$binaryName = "lw-native.exe"
-if ($Toolchain -eq 'MSVC') {
-    $binaryPath = Join-Path $RustDir "target\x86_64-pc-windows-msvc\release\$binaryName"
-} else {
-    $binaryPath = Join-Path $RustDir "target\release\$binaryName"
+# The installer (windows\lenswright.iss) and Start-Lenswright.bat look in target\release.
+$release = Join-Path $RustDir "target\release"
+New-Item -ItemType Directory -Force $release | Out-Null
+foreach ($name in "lw-native.exe", "lenswright.exe") {
+    Copy-Item (Join-Path $RustDir "target\$triple\release\$name") $release -Force
+    $file = Get-Item (Join-Path $release $name)
+    Write-Host "Binary: $file ($([math]::Round($file.Length / 1MB, 2)) MB)" -ForegroundColor Cyan
 }
-
-if (Test-Path $binaryPath) {
-    Write-Host "Binary: $binaryPath" -ForegroundColor Cyan
-    $size = (Get-Item $binaryPath).Length / 1MB
-    Write-Host "Size: $([math]::Round($size, 2)) MB" -ForegroundColor Gray
-} else {
-    Write-Warning "Binary not found at expected path: $binaryPath"
-}
+$binaryPath = Join-Path $release "lw-native.exe"
 
 # Run tests if requested
 if ($RunTests) {
     Write-Host ""
     Write-Host "Running tests..." -ForegroundColor Yellow
-    $testArgs = @("test", "-p", "lw-native")
-    if ($Toolchain -eq 'MSVC') {
-        $testArgs += "--target", "x86_64-pc-windows-msvc"
-    }
-    & cargo @testArgs
+    & cargo test --locked -p lw-native --target $triple
+    if ($LASTEXITCODE -ne 0) { throw "Tests failed" }
+}
+
+} finally {
+    Pop-Location
 }
 
 Write-Host ""

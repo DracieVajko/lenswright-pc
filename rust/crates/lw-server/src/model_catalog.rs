@@ -31,7 +31,7 @@ fn catalog_kind(file: &ModelFile) -> &'static str {
         ModelKind::Les => "vlm",
         ModelKind::Other => {
             let path = file.id.to_ascii_lowercase();
-            if path.contains("whisper") || path.contains("ggml-") {
+            if path.contains("whisper") || path.contains("ggml-") || path.contains("qwen3-asr") {
                 "audio"
             } else if path.contains("realesrgan")
                 || path.contains("swinir")
@@ -93,7 +93,10 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
                 .map(|f| f.id.to_ascii_lowercase())
                 .collect::<Vec<_>>()
                 .join(" ");
-            if lower.contains("docling") || lower.contains("ocr") || lower.contains("paddle") {
+            if lower.contains("qwen3-asr") {
+                "audio"
+            } else if lower.contains("docling") || lower.contains("ocr") || lower.contains("paddle")
+            {
                 "ocr"
             } else {
                 "vlm"
@@ -101,9 +104,13 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
         } else {
             catalog_kind(group[0])
         };
+        let saved = state.model_manager.status(id);
         let kind = entry
             .and_then(|e| e["kind"].as_str())
             .filter(|k| !k.is_empty())
+            // Written when the app downloaded it; still there when the models
+            // stay and the app is installed again.
+            .or_else(|| saved["kind"].as_str().filter(|k| !k.is_empty()))
             .unwrap_or(file_kind);
         let engine = if has_projector {
             "llama.cpp-omni"
@@ -238,6 +245,22 @@ mod tests {
         std::fs::create_dir_all(&pair).unwrap();
         std::fs::write(pair.join("granite-docling-258M-BF16.gguf"), b"1234").unwrap();
         std::fs::write(pair.join("mmproj-model-f16.gguf"), b"12").unwrap();
+        let speech = root.join("qwen3-asr-1.7b");
+        std::fs::create_dir_all(&speech).unwrap();
+        std::fs::write(speech.join("Qwen3-ASR-1.7B-BF16.gguf"), b"1234").unwrap();
+        std::fs::write(speech.join("mmproj-Qwen3-ASR-1.7B-BF16.gguf"), b"12").unwrap();
+        let larger = root.join("realesrgan-anime");
+        std::fs::create_dir_all(&larger).unwrap();
+        std::fs::write(larger.join("RealESRGAN_x4plus_anime_6B.pth"), b"1").unwrap();
+        // Only the note written at the download says what this one is.
+        let noted = root.join("x4-tool");
+        std::fs::create_dir_all(&noted).unwrap();
+        std::fs::write(noted.join("tool.pth"), b"1").unwrap();
+        std::fs::write(
+            noted.join(".READY"),
+            r#"{"id": "x4-tool", "kind": "upscale", "files": [{"path": "tool.pth"}]}"#,
+        )
+        .unwrap();
         let mut state = AppState::new(root.clone());
         state.model_manager = Arc::new(ModelManager::new(root.clone(), root.join("custom.json")));
         (state, root)
@@ -248,7 +271,14 @@ mod tests {
         let (state, root) = state();
         let value = catalog_json(&state, &CompatibilityProfile::local());
         let models = value["models"].as_array().unwrap();
-        assert_eq!(models.len(), 3);
+        assert_eq!(models.len(), 6);
+        for id in ["realesrgan-anime", "x4-tool"] {
+            let larger = models.iter().find(|m| m["id"] == id).unwrap();
+            assert_eq!(larger["kind"], "upscale", "{id}");
+            assert_eq!(larger["engine"], "stable-diffusion.cpp", "{id}");
+        }
+        let speech = models.iter().find(|m| m["id"] == "qwen3-asr-1.7b").unwrap();
+        assert_eq!(speech["kind"], "audio");
         let dream = models.iter().find(|m| m["id"] == "DreamShaper_8").unwrap();
         assert_eq!(dream["kind"], "image");
         assert_eq!(dream["installed"], true);

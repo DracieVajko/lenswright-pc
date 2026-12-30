@@ -55,8 +55,15 @@ pub fn classify(path: &Path) -> ModelKind {
         .unwrap_or("")
         .to_ascii_lowercase();
     let whole = path.to_string_lossy().to_ascii_lowercase();
+    // Speech models are listed by their own entry, never as a chat model.
+    if whole.contains("qwen3-asr") {
+        return ModelKind::Other;
+    }
     if name.contains("mmproj")
-        || parent.contains("les")
+        // A whole word: "realesrgan" is not one of them.
+        || parent
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| word == "les")
         || parent.contains("minicpm")
         || name.contains("minicpm")
     {
@@ -82,6 +89,7 @@ pub fn classify(path: &Path) -> ModelKind {
         "internvl",
         "vlm",
         "granite-speech",
+        "qwen3-asr",
     ];
     if NOT_DIFFUSION.iter().any(|needle| whole.contains(needle)) {
         return ModelKind::Other;

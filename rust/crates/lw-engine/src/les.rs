@@ -78,27 +78,6 @@ impl LesRequest {
     }
 }
 
-/// The last `N tokens per second` in a llama.cpp log is decode speed; the
-/// earlier one is prompt processing.
-pub fn parse_decode_tps(log: &str) -> Option<f64> {
-    let mut last = None;
-    for (idx, _) in log.match_indices(" tokens per second") {
-        let prefix = &log[..idx];
-        let number: String = prefix
-            .chars()
-            .rev()
-            .take_while(|c| c.is_ascii_digit() || *c == '.')
-            .collect::<String>()
-            .chars()
-            .rev()
-            .collect();
-        if let Ok(value) = number.parse::<f64>() {
-            last = Some(value);
-        }
-    }
-    last
-}
-
 fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -175,55 +154,6 @@ pub fn clean_output(raw: &str, prompt: &str) -> String {
     trimmed.trim().to_string()
 }
 
-/// Pull the reply out of a `llama-mtmd-cli` chat-mode transcript.
-///
-/// Upstream llama.cpp builds only run single-shot when a prompt *and* an image
-/// are both present; a text-only call drops into the interactive REPL. The
-/// server feeds the prompt on stdin in that case, and the transcript looks
-/// like:
-///
-/// ```text
-///  Running in chat mode, available commands:
-///    /quit or /exit   exit the program
-/// >
-/// Hello, how can I help?
-/// >
-/// ```
-pub fn parse_chat_transcript(raw: &str) -> Option<String> {
-    let text = strip_ansi(raw).replace('\r', "");
-    let mut started = false;
-    let mut out: Vec<String> = Vec::new();
-    for line in text.lines() {
-        let trimmed = line.trim_start();
-        if let Some(rest) = trimmed.strip_prefix('>') {
-            if rest.is_empty() || rest.starts_with(' ') {
-                let rest = rest.trim_start();
-                if started {
-                    break;
-                }
-                started = true;
-                if !rest.is_empty() {
-                    out.push(rest.to_string());
-                }
-                continue;
-            }
-        }
-        if started {
-            out.push(line.to_string());
-        }
-    }
-    if !started {
-        return None;
-    }
-    let joined = strip_think(&out.join("\n"));
-    let cleaned = joined.trim().to_string();
-    if cleaned.is_empty() {
-        None
-    } else {
-        Some(cleaned)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,13 +172,6 @@ mod tests {
             slots: Some(12),
             log_file: Some(PathBuf::from("les.log")),
         }
-    }
-
-    #[test]
-    fn chat_transcript_parses_reply_after_prompt_marker() {
-        let raw = "\r\n Running in chat mode, available commands:\r\n   /quit or /exit   exit the program\r\n\r\n> \u{1b}[1m\u{1b}[32m\u{1b}[0m\r\nHello there.\r\n\r\n> \u{1b}[1m\u{1b}[32m\u{1b}[0m\r\n";
-        assert_eq!(parse_chat_transcript(raw).as_deref(), Some("Hello there."));
-        assert!(parse_chat_transcript("plain output").is_none());
     }
 
     #[test]
@@ -302,14 +225,6 @@ mod tests {
         let env = LesRequest::env(3);
         assert_eq!(env[0].1, "1");
         assert_eq!(env[1].1, "3");
-    }
-
-    #[test]
-    fn decode_tps_uses_the_last_rate() {
-        let log = "prompt eval time = 22.55 ms / 15 tokens ( 1.50 ms per token, 665.13 tokens per second)\n\
-                   eval time = 82.19 ms / 14 runs ( 5.87 ms per token, 170.33 tokens per second)";
-        assert_eq!(parse_decode_tps(log), Some(170.33));
-        assert_eq!(parse_decode_tps("no timings"), None);
     }
 
     #[test]

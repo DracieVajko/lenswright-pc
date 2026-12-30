@@ -14,7 +14,7 @@ use egui::TextureHandle;
 use serde_json::{json, Value};
 
 use crate::api::{Answer, Api, Problem};
-use crate::i18n::{self, tr, trf};
+use crate::i18n::{self, tr, tr_filled, trf};
 use crate::native_settings::NativeSettings;
 use crate::theme::{self, Icon};
 
@@ -25,9 +25,9 @@ pub enum Tab {
     Edit,
     Upscale,
     Caption,
+    Model3d,
     Transcribe,
     Voice,
-    Chat,
     Outputs,
     Models,
     Tasks,
@@ -42,9 +42,9 @@ impl Tab {
         ("", Tab::Edit),
         ("", Tab::Upscale),
         ("", Tab::Caption),
+        ("", Tab::Model3d),
         ("Sound and text", Tab::Transcribe),
         ("", Tab::Voice),
-        ("", Tab::Chat),
         ("Library", Tab::Outputs),
         ("", Tab::Models),
         ("", Tab::Tasks),
@@ -60,7 +60,7 @@ impl Tab {
             Tab::Caption => "Describe",
             Tab::Transcribe => "Transcribe",
             Tab::Voice => "Voice",
-            Tab::Chat => "Chat",
+            Tab::Model3d => "3D model",
             Tab::Outputs => "Outputs",
             Tab::Models => "Models",
             Tab::Tasks => "Tasks",
@@ -77,7 +77,7 @@ impl Tab {
             Tab::Caption => "Get a description or the text of a picture",
             Tab::Transcribe => "Turn speech into text",
             Tab::Voice => "Have a text read aloud and saved as sound",
-            Tab::Chat => "Talk to a model on this computer",
+            Tab::Model3d => "Make an object from a description and open it in Blender",
             Tab::Outputs => "Everything you have made, newest first",
             Tab::Models => "Download and remove models and engines",
             Tab::Tasks => "Transcribe a folder by itself on a schedule",
@@ -94,7 +94,7 @@ impl Tab {
             Tab::Caption => Icon::Caption,
             Tab::Transcribe => Icon::Transcribe,
             Tab::Voice => Icon::Voice,
-            Tab::Chat => Icon::Chat,
+            Tab::Model3d => Icon::Shape,
             Tab::Outputs => Icon::Outputs,
             Tab::Models => Icon::Models,
             Tab::Tasks => Icon::Tasks,
@@ -145,6 +145,14 @@ pub struct Picture {
     pub texture: TextureHandle,
     pub png: Vec<u8>,
     pub info: String,
+}
+
+/// A finished 3D model.
+pub struct Object {
+    pub picture: Picture,
+    /// Its .glb file in the outputs.
+    pub path: String,
+    pub program: String,
 }
 
 /// A model on its way to the disk.
@@ -215,7 +223,11 @@ pub struct Remote {
 impl Remote {
     pub fn send(&self, event: impl FnOnce(&mut App, &egui::Context) + Send + 'static) {
         let _ = self.tx.send(Box::new(event));
-        self.ctx.request_repaint();
+        // A hidden window cannot repaint and would try without a pause; its
+        // timer looks for events every second.
+        if !crate::desktop::hidden() {
+            self.ctx.request_repaint();
+        }
     }
 }
 
@@ -292,14 +304,16 @@ pub struct App {
     pub voice_speed: f32,
     pub voice: Job<PathBuf>,
 
-    pub chat_model: String,
-    pub chat_input: String,
-    pub chat_file: Option<(String, String)>,
-    pub chat_tokens: u32,
-    pub chat_temperature: f32,
-    pub chat_log: Vec<(bool, String)>,
-    pub chat: Job<()>,
-    pub attach: Job<()>,
+    pub obj_prompt: String,
+    /// Longest side in millimetres; 0 leaves it to the model.
+    pub obj_size: u32,
+    pub object: Job<Object>,
+    /// What 3D needs and what it does right now.
+    pub state3d: Value,
+    asked_3d: Instant,
+    /// Other programs with text models that run on this PC.
+    pub connections: Value,
+    pub connecting: Job<()>,
 
     pub models_view: String,
     pub category: String,
@@ -312,6 +326,8 @@ pub struct App {
     pub hub: Job<Vec<Value>>,
     pub downloads: BTreeMap<String, Download>,
     pub engine_jobs: BTreeMap<String, Job<()>>,
+    /// When the state of engines and models was last asked for.
+    checked: Instant,
 
     pub new_task: NewTask,
     pub create_task: Job<()>,
@@ -407,14 +423,13 @@ impl App {
             voice_name: "system".into(),
             voice_speed: 1.0,
             voice: Job::default(),
-            chat_model: String::new(),
-            chat_input: String::new(),
-            chat_file: None,
-            chat_tokens: 512,
-            chat_temperature: 0.7,
-            chat_log: Vec::new(),
-            chat: Job::default(),
-            attach: Job::default(),
+            obj_prompt: String::new(),
+            obj_size: 0,
+            object: Job::default(),
+            state3d: Value::Null,
+            asked_3d: Instant::now(),
+            connections: Value::Null,
+            connecting: Job::default(),
             models_view: "installed".into(),
             category: String::new(),
             output_kind: String::new(),
@@ -430,6 +445,7 @@ impl App {
             running_task: None,
             update: Job::default(),
             install: Job::default(),
+            checked: Instant::now(),
             test_llm: Job::default(),
             test_hf: Job::default(),
         };
@@ -510,7 +526,16 @@ impl App {
             Tab::Tasks => self.refresh_tasks(),
             Tab::Voice if self.voices.is_empty() => self.load_voices(),
             Tab::Overview | Tab::Models => self.refresh(),
-            Tab::Settings => self.refresh_settings(),
+            Tab::Settings => {
+                self.refresh_settings();
+                self.find_programs();
+            }
+            Tab::Model3d => {
+                self.refresh();
+                self.refresh_settings();
+                self.find_programs();
+                self.refresh_3d();
+            }
             _ => {}
         }
     }
@@ -538,11 +563,25 @@ impl App {
             let answer = work.await;
             remote.send(move |app, _| {
                 let failed = answer.as_ref().err().map(|p| p.text.clone());
+                let missing_engine = match &answer {
+                    Err(p) => p
+                        .missing
+                        .clone()
+                        .filter(|(k, _)| k == "engine")
+                        .map(|(_, id)| id),
+                    _ => None,
+                };
                 let job = pick(app);
                 job.running = None;
                 match answer {
                     Ok(value) => job.result = Some(value),
                     Err(problem) => job.problem = Some(problem),
+                }
+                if let Some(id) = missing_engine {
+                    if !app.has_engine(&id) && !app.engine_jobs.get(&id).is_some_and(Job::busy) {
+                        app.say(trf("Installing engine {}…", &[engine_name(&id)]));
+                        app.install_engine(&id, String::new());
+                    }
                 }
                 if let Some(text) = failed {
                     app.note(tr(&text).to_string().as_str());
@@ -580,7 +619,46 @@ impl App {
             app.set_models(rows(&value, "data"))
         });
         self.load("/v1/catalogue/models", |app, value| {
-            app.catalogue = rows(&value, "ready");
+            let ready = rows(&value, "ready");
+            let data = rows(&value, "data");
+            let mut list = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            // Prefer ready entries (known-good download wiring).
+            for m in &ready {
+                if let Some(id) = m["id"].as_str() {
+                    if seen.insert(id.to_string()) {
+                        list.push(m.clone());
+                    }
+                }
+            }
+            // Add catalogue entries that are directly downloadable as a single file.
+            for m in &data {
+                let id = m["id"].as_str().unwrap_or("");
+                if id.is_empty() || !seen.insert(id.to_string()) {
+                    continue;
+                }
+                let url = m["download_url"].as_str().unwrap_or("");
+                let direct = [
+                    ".gguf",
+                    ".bin",
+                    ".onnx",
+                    ".zip",
+                    ".tar",
+                    ".pth",
+                    ".safetensors",
+                    ".msix",
+                    ".exe",
+                ]
+                .iter()
+                .any(|ext| url.to_ascii_lowercase().ends_with(ext));
+                if m["installable"] == true && direct {
+                    list.push(m.clone());
+                }
+            }
+            if list.is_empty() {
+                list = ready;
+            }
+            app.catalogue = list;
         });
         self.load("/v1/runtime-catalog", |app, value| {
             app.engines = rows(&value, "packages");
@@ -629,18 +707,12 @@ impl App {
 
     fn set_models(&mut self, models: Vec<Value>) {
         self.models = models;
-        for (field, kinds) in [
-            (0, IMAGE_KINDS),
-            (1, VISION_KINDS),
-            (2, AUDIO_KINDS),
-            (3, CHAT_KINDS),
-        ] {
+        for (field, kinds) in [(0, IMAGE_KINDS), (1, VISION_KINDS), (2, AUDIO_KINDS)] {
             let ids = self.models_of(kinds);
             let field = match field {
                 0 => &mut self.image_model,
                 1 => &mut self.vision_model,
-                2 => &mut self.audio_model,
-                _ => &mut self.chat_model,
+                _ => &mut self.audio_model,
             };
             if !ids.iter().any(|(id, _)| id == field) {
                 *field = ids.first().map(|(id, _)| id.clone()).unwrap_or_default();
@@ -684,12 +756,14 @@ impl App {
         let wanted: Vec<(String, String)> = self
             .outputs
             .iter()
-            .filter(|o| o["kind"] == "image")
             .filter_map(|o| {
-                Some((
-                    o["path"].as_str()?.to_string(),
-                    o["url"].as_str()?.to_string(),
-                ))
+                let url = o["url"].as_str()?;
+                let picture = match o["kind"].as_str()? {
+                    "image" => url.to_string(),
+                    "model" => format!("{}.png", url.strip_suffix(".glb")?),
+                    _ => return None,
+                };
+                Some((o["path"].as_str()?.to_string(), picture))
             })
             .take(60)
             .collect();
@@ -830,13 +904,51 @@ impl App {
             self.upscale.problem = Some(Problem::new("Choose a picture first."));
             return;
         };
-        let body = json!({"scale": self.up_scale.parse::<u32>().unwrap_or(2)});
-        self.picture(
-            |app| &mut app.upscale,
-            "/v1/images/upscale",
-            Some((file, None)),
-            body,
-        );
+        let files = crate::screens::collect_input_files(&file, IMAGE_FILES);
+        if files.is_empty() {
+            self.upscale.problem = Some(Problem::new(
+                "No supported image files found in that folder.",
+            ));
+            return;
+        }
+        let (api, ctx) = (self.api.clone(), self.remote.ctx.clone());
+        let scale = self.up_scale.parse::<u32>().unwrap_or(2);
+        self.start(|app| &mut app.upscale, async move {
+            let mut last: Option<Picture> = None;
+            let total = files.len();
+            for (i, f) in files.iter().enumerate() {
+                let mut body = json!({"scale": scale});
+                body["image"] = json!(read_base64(f).await?);
+                let answer = api.post("/v1/images/upscale", &body).await?;
+                let encoded = answer["data"][0]["b64_json"].as_str().unwrap_or("");
+                let png = BASE64.decode(encoded).unwrap_or_default();
+                let texture = texture(&ctx, &png, None)
+                    .ok_or_else(|| Problem::new("The engine returned no picture."))?;
+                let mut info = vec![format!("{} x {}", texture.size()[0], texture.size()[1])];
+                let seconds = answer["elapsed"].as_f64().unwrap_or(0.0);
+                if seconds > 0.0 {
+                    info.push(fmt_elapsed(seconds));
+                }
+                match answer["engine"].as_str() {
+                    Some("real-esrgan") => info.push("Real-ESRGAN".into()),
+                    Some("ffmpeg-lanczos") => info.push(tr("without AI").into()),
+                    _ => {}
+                }
+                if let Some(seed) = answer["seed"].as_i64() {
+                    info.push(format!("{} {seed}", tr("Seed")));
+                }
+                let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("image");
+                if total > 1 {
+                    info.push(format!("{}/{}  {}", i + 1, total, name));
+                }
+                last = Some(Picture {
+                    texture,
+                    png,
+                    info: info.join("  �  "),
+                });
+            }
+            last.ok_or_else(|| Problem::new("No images were processed."))
+        });
     }
 
     // ----------------------------------------------------- text and sound ---
@@ -846,16 +958,39 @@ impl App {
             self.caption.problem = Some(Problem::new("Choose a picture first."));
             return;
         };
+        let files = crate::screens::collect_input_files(&file, IMAGE_FILES);
+        if files.is_empty() {
+            self.caption.problem = Some(Problem::new(
+                "No supported image files found in that folder.",
+            ));
+            return;
+        }
         let path = if self.cap_mode == "ocr" {
             "/v1/images/ocr"
         } else {
             "/v1/images/caption"
         };
         let api = self.api.clone();
-        let mut body = json!({"prompt": self.cap_prompt.trim(), "model": self.vision_model});
+        let prompt = self.cap_prompt.trim().to_string();
+        let model = self.vision_model.clone();
         self.start(|app| &mut app.caption, async move {
-            body["image"] = json!(read_base64(&file).await?);
-            text_of(&api.post(path, &body).await?["text"])
+            if files.len() == 1 {
+                let mut body = json!({"prompt": prompt, "model": model});
+                body["image"] = json!(read_base64(&files[0]).await?);
+                return text_of(&api.post(path, &body).await?["text"]);
+            }
+            let mut out = String::new();
+            for (i, f) in files.iter().enumerate() {
+                let mut body = json!({"prompt": prompt, "model": model});
+                body["image"] = json!(read_base64(f).await?);
+                let text = text_of(&api.post(path, &body).await?["text"]).unwrap_or_default();
+                let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("image");
+                if i > 0 {
+                    out.push_str("\n\n");
+                }
+                out.push_str(&format!("## {name}\n\n{}", text.trim()));
+            }
+            Ok(out)
         });
     }
 
@@ -864,10 +999,41 @@ impl App {
             self.transcribe.problem = Some(Problem::new("Choose a recording first."));
             return;
         };
+        let files = crate::screens::collect_input_files(&file, AUDIO_FILES);
+        if files.is_empty() {
+            self.transcribe.problem = Some(Problem::new(
+                "No supported audio/video files found in that folder.",
+            ));
+            return;
+        }
         let api = self.api.clone();
         let (model, language) = (self.audio_model.clone(), self.tr_language.clone());
         self.start(|app| &mut app.transcribe, async move {
-            text_of(&api.transcribe(&file, &model, &language).await?["text"])
+            if files.len() == 1 {
+                return text_of(&api.transcribe(&files[0], &model, &language).await?["text"]);
+            }
+            let mut out = String::new();
+            let mut failed = 0;
+            for (i, f) in files.iter().enumerate() {
+                let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+                // One unreadable recording must not cost the others.
+                let text = match api.transcribe(f, &model, &language).await {
+                    Ok(answer) => text_of(&answer["text"]).unwrap_or_default(),
+                    Err(problem) if problem.missing.is_some() => return Err(problem),
+                    Err(problem) => {
+                        failed += 1;
+                        problem.text
+                    }
+                };
+                if i > 0 {
+                    out.push_str("\n\n");
+                }
+                out.push_str(&format!("## {name}\n\n{}", text.trim()));
+            }
+            if failed == files.len() {
+                return Err(Problem::new(out));
+            }
+            Ok(out)
         });
     }
 
@@ -891,53 +1057,110 @@ impl App {
         });
     }
 
-    pub fn attach_document(&mut self, file: PathBuf) {
-        let api = self.api.clone();
-        let remote = self.remote.clone();
-        self.start(|app| &mut app.attach, async move {
-            let answer = api.extract(&file).await?;
-            let text = text_of(&answer["text"])?;
-            let name = file_name(&file);
-            remote.send(move |app, _| app.chat_file = Some((name, text)));
-            Ok(())
-        });
+    // ------------------------------------------- 3D and other programs ---
+
+    pub fn refresh_3d(&self) {
+        self.load("/v1/3d/status", |app, value| app.state3d = value);
     }
 
-    pub fn run_chat(&mut self) {
-        let mut text = self.chat_input.trim().to_string();
-        if self.chat.busy() || text.is_empty() {
+    /// Ask which programs with text models are running.
+    pub fn find_programs(&mut self) {
+        if self.connecting.busy() {
             return;
         }
-        if let Some((name, content)) = self.chat_file.take() {
-            text = format!("{text}\n\n[{name}]\n{content}");
-        }
-        self.chat_input.clear();
-        self.chat_log.push((true, text));
-        self.ask_chat();
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.start(|app| &mut app.connecting, async move {
+            let answer = api.get("/v1/connections").await?;
+            remote.send(move |app, _| app.connections = answer);
+            Ok(())
+        });
     }
 
-    /// Send the conversation; also used to try again after a problem.
-    pub fn ask_chat(&mut self) {
-        let messages: Vec<Value> = self
-            .chat_log
+    /// Models of a program, when it runs.
+    pub fn program_models(&self, program: &str) -> Vec<(String, String)> {
+        rows(&self.connections, "programs")
             .iter()
-            .map(|(user, text)| {
-                json!({"role": if *user { "user" } else { "assistant" }, "content": text})
+            .filter(|row| row["id"] == program)
+            .flat_map(|row| row["models"].as_array().cloned().unwrap_or_default())
+            .filter_map(|model| Some((model.as_str()?.to_string(), model.as_str()?.to_string())))
+            .collect()
+    }
+
+    /// Use this program and model from now on.
+    pub fn choose_text_model(&mut self, program: &str, model: &str) {
+        if self.keys.provider != program {
+            // The key must not go to a different service.
+            self.keys.base_url.clear();
+            self.keys.api_key.clear();
+        }
+        self.keys.provider = program.into();
+        self.keys.model = model.into();
+        self.save_keys();
+    }
+
+    pub fn run_3d(&mut self) {
+        let prompt = self.obj_prompt.trim().to_string();
+        if prompt.is_empty() {
+            self.object.problem = Some(Problem::new("Describe the object first."));
+            return;
+        }
+        let body = json!({"prompt": prompt, "largest_mm": self.obj_size});
+        let (api, ctx) = (self.api.clone(), self.remote.ctx.clone());
+        self.start(|app| &mut app.object, async move {
+            let answer = api.post("/v1/3d/generate", &body).await?;
+            let row = &answer["output"];
+            let png = api.get_bytes(row["picture"].as_str().unwrap_or("")).await?;
+            let texture = texture(&ctx, &png, None)
+                .ok_or_else(|| Problem::new("The engine returned no picture."))?;
+            let mut info = Vec::new();
+            if let Some(size) = row["size_mm"].as_array() {
+                let size: Vec<String> = size
+                    .iter()
+                    .map(|mm| format!("{:.0}", mm.as_f64().unwrap_or(0.0)))
+                    .collect();
+                info.push(format!("{} mm", size.join(" × ")));
+            }
+            info.push(fmt_elapsed(row["elapsed"].as_f64().unwrap_or(0.0)));
+            info.push(row["model"].as_str().unwrap_or("").to_string());
+            Ok(Object {
+                picture: Picture {
+                    texture,
+                    png,
+                    info: info.join("  ·  "),
+                },
+                path: row["path"].as_str().unwrap_or("").to_string(),
+                program: answer["program"].as_str().unwrap_or("").to_string(),
             })
-            .collect();
-        let body = json!({
-            "model": self.chat_model,
-            "messages": messages,
-            "max_tokens": self.chat_tokens,
-            "temperature": self.chat_temperature,
-            "stream": false,
         });
+    }
+
+    pub fn open_in_blender(&self, path: String) {
+        let api = self.api.clone();
+        self.quick(
+            async move { api.post("/v1/3d/open", &json!({"path": path})).await },
+            tr("Blender is starting").to_string(),
+            |_| {},
+        );
+    }
+
+    pub fn send_to_blender(&self, path: String) {
+        let api = self.api.clone();
+        self.quick(
+            async move { api.post("/v1/3d/send", &json!({"path": path})).await },
+            tr("The object is in Blender").to_string(),
+            |_| {},
+        );
+    }
+
+    /// Save a file of the outputs somewhere else.
+    pub fn save_output(&self, url: String, name: String, kind: &'static str) {
         let (api, remote) = (self.api.clone(), self.remote.clone());
-        self.start(|app| &mut app.chat, async move {
-            let answer = api.post("/v1/chat/completions", &body).await?;
-            let text = text_of(&answer["choices"][0]["message"]["content"])?;
-            remote.send(move |app, _| app.chat_log.push((false, text)));
-            Ok(())
+        self.spawn(async move {
+            let answer = api.get_bytes(&url).await;
+            remote.send(move |app, _| match answer {
+                Ok(bytes) => app.save_file(&bytes, &name, kind),
+                Err(problem) => app.say(tr(&problem.text).to_string()),
+            });
         });
     }
 
@@ -964,8 +1187,10 @@ impl App {
                 match result {
                     Ok(true) => {
                         let text = trf("{} is installed", &[&download.label]);
+                        let finished_key = key.clone();
                         app.downloads.remove(&key);
                         app.say(text);
+                        app.ensure_engine_for_model(&finished_key);
                     }
                     Ok(false) => {
                         app.downloads.remove(&key);
@@ -979,7 +1204,50 @@ impl App {
 
     /// Download a model of the catalogue.
     pub fn download_ready(&mut self, id: &str, name: &str) {
-        self.download(id.into(), name.into(), json!({"ready_id": id}));
+        let entry = self
+            .catalogue
+            .iter()
+            .find(|m| m["id"].as_str() == Some(id))
+            .cloned();
+        let kind = entry
+            .as_ref()
+            .and_then(|m| m["kind"].as_str())
+            .unwrap_or("custom")
+            .to_string();
+        let url = entry
+            .as_ref()
+            .and_then(|m| m["download_url"].as_str())
+            .unwrap_or("")
+            .to_string();
+        // Prefer ready_id (server knows exact files); fall back to Hugging Face repo.
+        let body = if self.is_ready_model(id) {
+            json!({"ready_id": id})
+        } else if let Some(repo) = hf_repo_id(&url) {
+            json!({"repo_id": repo, "kind": kind, "name": name})
+        } else if !url.is_empty() {
+            json!({"url": url, "kind": kind, "name": name})
+        } else {
+            json!({"ready_id": id})
+        };
+        self.download(id.into(), name.into(), body);
+    }
+
+    fn is_ready_model(&self, id: &str) -> bool {
+        // ready models came from ready.json; server accepts ready_id for them.
+        // We don't keep the ready list separately, but known ready ids are stable.
+        matches!(
+            id,
+            "whisper-large-v3-turbo"
+                | "whisper-small"
+                | "whisper-base"
+                | "stable-diffusion-1.5"
+                | "stable-diffusion-xl"
+                | "qwen3-vl-2b"
+                | "qwen3-vl-4b"
+                | "granite-docling"
+                | "realesrgan-x4plus"
+                | "realesrgan-anime"
+        )
     }
 
     /// Download from an address or a Hugging Face `owner/name`.
@@ -1038,6 +1306,33 @@ impl App {
         );
     }
 
+    /// After a model is installed, make sure its engine is installed too.
+    pub fn ensure_engine_for_model(&mut self, model_key: &str) {
+        let kind = self
+            .catalogue
+            .iter()
+            .find(|m| m["id"].as_str() == Some(model_key))
+            .and_then(|m| m["kind"].as_str())
+            .or_else(|| {
+                self.models
+                    .iter()
+                    .find(|m| m["id"].as_str() == Some(model_key))
+                    .and_then(|m| m["kind"].as_str())
+            })
+            .unwrap_or("");
+        let engine = match kind {
+            "audio" => speech_engine(model_key),
+            "image" => "sd-cpp",
+            "les" | "vlm" | "ocr" => "llama-cpp",
+            _ => return,
+        };
+        if self.has_engine(engine) || self.engine_jobs.get(engine).is_some_and(Job::busy) {
+            return;
+        }
+        self.say(trf("Installing engine {}…", &[engine_name(engine)]));
+        self.install_engine(engine, String::new());
+    }
+
     pub fn install_engine(&mut self, id: &str, variant: String) {
         let (api, remote, id) = (self.api.clone(), self.remote.clone(), id.to_string());
         let name = id.clone();
@@ -1053,7 +1348,16 @@ impl App {
                         job.result = Some(());
                         app.say(trf("{} is installed", &[engine_name(&id)]));
                     }
-                    Err(problem) => job.problem = Some(problem),
+                    // Someone else started it; its progress is shown instead.
+                    Err(problem) if problem.text == ENGINE_BUSY => {}
+                    Err(problem) => {
+                        // Also said aloud: on the Overview nothing else would
+                        // show why the row says "Needs a download" again.
+                        let name = engine_name(&id);
+                        let text = format!("{name}: {}", tr_filled(&problem.text));
+                        job.problem = Some(problem);
+                        app.say(text);
+                    }
                 }
                 app.refresh();
             });
@@ -1073,12 +1377,111 @@ impl App {
         );
     }
 
+    /// Keep the state of engines and models true while it is on the screen or
+    /// changing, also when another window or program installs something.
+    pub fn keep_current(&mut self, ctx: &egui::Context) {
+        if self.tab == Tab::Model3d && self.asked_3d.elapsed() >= Duration::from_secs(3) {
+            // What is being done now, and whether Blender was opened meanwhile.
+            self.asked_3d = Instant::now();
+            self.refresh_3d();
+        }
+        if self.tab == Tab::Model3d {
+            ctx.request_repaint_after(Duration::from_secs(3));
+        }
+        let working = self.engines.iter().any(|e| e["installing"].is_u64())
+            || self.engine_jobs.values().any(Job::busy)
+            || self.models.iter().any(model_downloading);
+        if !working && !matches!(self.tab, Tab::Overview | Tab::Models) {
+            return;
+        }
+        let pause = Duration::from_secs(if working { 2 } else { 5 });
+        let since = self.checked.elapsed();
+        if since < pause {
+            ctx.request_repaint_after(pause - since);
+            return;
+        }
+        self.checked = Instant::now();
+        ctx.request_repaint_after(pause);
+        self.load("/v1/runtime-catalog", |app, value| {
+            let engines = rows(&value, "packages");
+            let changed = installed_ids(&app.engines) != installed_ids(&engines);
+            app.engines = engines;
+            if changed {
+                app.refresh();
+            }
+        });
+        self.load("/v1/models", |app, value| {
+            let models = rows(&value, "data");
+            let changed = installed_ids(&app.models) != installed_ids(&models);
+            app.set_models(models);
+            if changed {
+                app.refresh();
+            }
+        });
+        self.load("/v1/models/resident", |app, value| {
+            app.resident = rows(&value, "resident");
+        });
+        self.refresh_outputs();
+    }
+
+    /// Percent of an engine that is being installed, whoever started it. 0 means
+    /// that nothing has arrived yet; see [`progress_text`].
+    pub fn engine_progress(&self, id: &str) -> Option<u64> {
+        self.engines
+            .iter()
+            .find(|e| e["id"] == id)
+            .and_then(|e| e["installing"].as_u64())
+            .or_else(|| self.engine_jobs.get(id).is_some_and(Job::busy).then_some(0))
+    }
+
+    /// Percent of a model that is being downloaded, whoever started it.
+    pub fn model_progress(&self, id: &str) -> Option<u64> {
+        self.models
+            .iter()
+            .find(|m| m["id"] == id && model_downloading(m))
+            .map(|m| m["install_progress"].as_u64().unwrap_or(0))
+    }
+
+    /// Whether a page can work: an engine and a model that fit each other.
+    pub fn readiness(&self, engine: &str, kinds: &[&str]) -> Readiness {
+        let engine_for = |model: &str| {
+            if kinds == AUDIO_KINDS {
+                speech_engine(model)
+            } else {
+                engine
+            }
+        };
+        let models = self.models_of(kinds);
+        let ready = if kinds.is_empty() {
+            // Needs no model of its own.
+            self.has_engine(engine)
+        } else {
+            models.iter().any(|(id, _)| self.has_engine(engine_for(id)))
+        };
+        if ready {
+            return Readiness::Ready;
+        }
+        let engine = models.first().map_or(engine, |(id, _)| engine_for(id));
+        let coming = (!self.has_engine(engine))
+            .then(|| self.engine_progress(engine))
+            .flatten();
+        let model = self
+            .models
+            .iter()
+            .filter(|m| kinds.contains(&m["kind"].as_str().unwrap_or("")))
+            .find_map(|m| self.model_progress(m["id"].as_str().unwrap_or("")));
+        coming
+            .or(model)
+            .map_or(Readiness::Missing, Readiness::Downloading)
+    }
+
     /// Whether an engine can be used, from the list or already on this PC.
     pub fn has_engine(&self, id: &str) -> bool {
         let key = match id {
             "sd-cpp" => "sd",
             "llama-cpp" => "les",
             "whisper-cpp" => "whisper",
+            "sand3d" => "sand3d",
             _ => return true,
         };
         // Unknown until the first answer: do not flash a warning.
@@ -1229,6 +1632,7 @@ impl App {
                 Ok(view) => {
                     app.set_keys(&view);
                     app.say(tr("Saved").to_string());
+                    app.find_programs();
                 }
                 Err(problem) => app.say(tr(&problem.text).to_string()),
             });
@@ -1320,9 +1724,36 @@ impl App {
     }
 
     pub fn handle_dropped(&mut self, path: PathBuf) {
+        if path.is_dir() {
+            let has_audio = !crate::screens::collect_input_files(&path, AUDIO_FILES).is_empty();
+            let has_images = !crate::screens::collect_input_files(&path, IMAGE_FILES).is_empty();
+            match self.tab {
+                Tab::Transcribe if has_audio => {
+                    self.tr_file = Some(path);
+                }
+                Tab::Caption if has_images => {
+                    self.cap_file = Some(path);
+                }
+                Tab::Upscale if has_images => {
+                    self.up_file = Some(path);
+                }
+                Tab::Edit => self.say(
+                    tr("For Edit, choose a single picture (and an optional mask).").to_string(),
+                ),
+                _ if has_audio => {
+                    self.tr_file = Some(path);
+                    self.open(Tab::Transcribe);
+                }
+                _ if has_images => {
+                    self.up_file = Some(path);
+                    self.open(Tab::Upscale);
+                }
+                _ => self.say(tr("No supported files were found in that folder.").to_string()),
+            }
+            return;
+        }
         let ext = extension(&path);
         match self.tab {
-            Tab::Chat => self.attach_document(path),
             _ if AUDIO_FILES.contains(&ext.as_str()) => {
                 self.tr_file = Some(path);
                 self.open(Tab::Transcribe);
@@ -1357,10 +1788,51 @@ impl App {
     }
 }
 
+/// What the server answers when an engine is being installed already.
+const ENGINE_BUSY: &str = "This engine is already being installed.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    /// Percent of what is being downloaded now.
+    Downloading(u64),
+    Missing,
+}
+
+fn model_downloading(model: &Value) -> bool {
+    matches!(
+        model["install_state"].as_str(),
+        Some("queued" | "downloading")
+    )
+}
+
+fn installed_ids(list: &[Value]) -> Vec<&str> {
+    let mut ids: Vec<&str> = list
+        .iter()
+        .filter(|row| row["installed"] == true)
+        .filter_map(|row| row["id"].as_str())
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
 pub const IMAGE_KINDS: &[&str] = &["image"];
 pub const VISION_KINDS: &[&str] = &["les", "vlm", "ocr"];
+/// The engine that runs a speech model.
+pub fn speech_engine(model: &str) -> &'static str {
+    if model.to_ascii_lowercase().contains("qwen3-asr") {
+        "llama-cpp"
+    } else {
+        "whisper-cpp"
+    }
+}
+
+/// Qwen3-ASR writes a language it does not know in a similar one.
+pub fn speech_model_knows(model: &str, language: &str) -> bool {
+    speech_engine(model) == "whisper-cpp" || !matches!(language, "sk" | "uk")
+}
+
 pub const AUDIO_KINDS: &[&str] = &["audio"];
-pub const CHAT_KINDS: &[&str] = &["les", "vlm", "ocr", "chat", "llm"];
 pub const AUDIO_FILES: &[&str] = &[
     "wav", "mp3", "m4a", "flac", "ogg", "opus", "aac", "mp4", "webm", "mkv", "mov",
 ];
@@ -1376,7 +1848,10 @@ async fn follow_download(
 ) -> Result<bool, Problem> {
     let added = api.post("/v1/models/add", body).await?;
     let id = added["id"].as_str().unwrap_or("").to_string();
-    if !matches!(added["state"].as_str(), Some("queued" | "downloading")) {
+    if !matches!(
+        added["state"].as_str(),
+        Some("queued" | "downloading" | "done")
+    ) {
         api.post("/v1/models/install", &json!({"id": id})).await?;
     }
     loop {
@@ -1438,8 +1913,35 @@ pub fn engine_name(id: &str) -> &'static str {
         "sd-cpp" => "stable-diffusion.cpp",
         "llama-cpp" => "llama.cpp",
         "whisper-cpp" => "whisper.cpp",
+        "sand3d" => "Sand3D",
         _ => "FFmpeg",
     }
+}
+
+/// How far a download is. Before the first bytes there is no percentage that
+/// would mean anything.
+pub fn progress_text(percent: u64) -> String {
+    if percent == 0 {
+        tr("Preparing…").to_string()
+    } else {
+        format!("{} {percent} %", tr("Downloading…"))
+    }
+}
+
+/// Extract "owner/repo" from a Hugging Face model URL.
+fn hf_repo_id(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://huggingface.co/")
+        .or_else(|| url.strip_prefix("http://huggingface.co/"))?;
+    let parts: Vec<&str> = rest.trim_matches('/').split('/').collect();
+    if parts.len() >= 2 {
+        let owner = parts[0];
+        let repo = parts[1];
+        if !owner.is_empty() && !repo.is_empty() && owner != "datasets" && owner != "spaces" {
+            return Some(format!("{owner}/{repo}"));
+        }
+    }
+    None
 }
 
 fn percent_encode(text: &str) -> String {

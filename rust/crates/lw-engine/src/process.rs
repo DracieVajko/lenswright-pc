@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tokio::process::Command;
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::process::{Child, Command};
 
 /// A command that never flashes a console window.
 ///
@@ -99,72 +100,63 @@ pub async fn run(
     let program = resolve_program(bin)
         .ok_or_else(|| anyhow::anyhow!("engine binary not found: {}", bin.display()))?;
     let mut command = Command::from(quiet(&program));
-    command.args(args).kill_on_drop(true);
-    for (key, value) in env {
-        command.env(key, value);
-    }
-    let child = command.output();
-    match tokio::time::timeout(timeout, child).await {
-        Err(_) => Ok(CommandOutput {
-            timed_out: true,
-            ..CommandOutput::default()
-        }),
-        Ok(Err(e)) => Err(e).with_context(|| format!("could not start {}", program.display())),
-        Ok(Ok(out)) => Ok(CommandOutput {
-            status: out.status.code(),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            timed_out: false,
-        }),
-    }
-}
-
-/// Like [`run`], but writes `input` to the child's stdin and closes it before
-/// waiting for the output.
-pub async fn run_with_stdin(
-    bin: &Path,
-    args: &[String],
-    env: &[(String, String)],
-    timeout: Duration,
-    input: &str,
-) -> Result<CommandOutput> {
-    use tokio::io::AsyncWriteExt;
-    let program = resolve_program(bin)
-        .ok_or_else(|| anyhow::anyhow!("engine binary not found: {}", bin.display()))?;
-    let mut command = Command::from(quiet(&program));
+    // Nothing to read: an engine that asks for more input must end instead of
+    // waiting for a keyboard that a windowed app does not have.
     command
         .args(args)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
+        .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
     for (key, value) in env {
         command.env(key, value);
     }
-    let mut child = command
+    let child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .with_context(|| format!("could not start {}", program.display()))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let bytes = input.as_bytes().to_vec();
-        let _ = async {
-            let _ = stdin.write_all(&bytes).await;
-            let _ = stdin.shutdown().await;
+    collect(child, timeout)
+        .await
+        .with_context(|| format!("could not read {}", program.display()))
+}
+
+/// Wait for the child and read what it prints. When the time runs out the
+/// child is killed, and what it printed until then is kept: an hour of
+/// transcription must not be lost with it.
+async fn collect(mut child: Child, timeout: Duration) -> std::io::Result<CommandOutput> {
+    let (out_pipe, err_pipe) = (child.stdout.take(), child.stderr.take());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let ended = tokio::time::timeout(timeout, async {
+        let (out, err, status) = tokio::join!(
+            read_all(out_pipe, &mut stdout),
+            read_all(err_pipe, &mut stderr),
+            child.wait()
+        );
+        out?;
+        err?;
+        status
+    })
+    .await;
+    let timed_out = ended.is_err();
+    let status = match ended {
+        Ok(status) => status?.code(),
+        Err(_) => {
+            let _ = child.kill().await;
+            None
         }
-        .await;
+    };
+    Ok(CommandOutput {
+        status,
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        timed_out,
+    })
+}
+
+async fn read_all(pipe: Option<impl AsyncRead + Unpin>, into: &mut Vec<u8>) -> std::io::Result<()> {
+    if let Some(mut pipe) = pipe {
+        while pipe.read_buf(into).await? > 0 {}
     }
-    match tokio::time::timeout(timeout, child.wait_with_output()).await {
-        Err(_) => Ok(CommandOutput {
-            timed_out: true,
-            ..CommandOutput::default()
-        }),
-        Ok(Err(e)) => Err(e).with_context(|| format!("could not start {}", program.display())),
-        Ok(Ok(out)) => Ok(CommandOutput {
-            status: out.status.code(),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-            timed_out: false,
-        }),
-    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -182,5 +174,24 @@ mod tests {
         .await
         .unwrap_err();
         assert!(err.to_string().contains("not found"));
+    }
+
+    #[tokio::test]
+    async fn keeps_what_was_printed_before_the_time_ran_out() {
+        #[cfg(windows)]
+        let (shell, flag, script) = ("cmd", "/C", "echo heard& ping -n 8 127.0.0.1 >NUL 2>&1");
+        #[cfg(not(windows))]
+        let (shell, flag, script) = ("sh", "-c", "echo heard; exec sleep 8");
+        let out = run(
+            Path::new(shell),
+            &[flag.to_string(), script.to_string()],
+            &[],
+            Duration::from_secs(3),
+        )
+        .await
+        .unwrap();
+        assert!(out.timed_out && !out.success());
+        assert_eq!(out.stdout.trim(), "heard");
+        assert_eq!(out.error_detail(), "engine timed out");
     }
 }

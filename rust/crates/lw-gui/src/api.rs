@@ -159,13 +159,12 @@ impl Api {
     }
 
     pub async fn transcribe(&self, file: &Path, model: &str, language: &str) -> Answer<Value> {
-        let fields = [("model", model), ("language", language)];
+        let fields = [
+            ("model", model),
+            ("language", language),
+            ("output_format", "both"),
+        ];
         self.upload("/v1/audio/transcriptions", file, &fields).await
-    }
-
-    /// Text of a document.
-    pub async fn extract(&self, file: &Path) -> Answer<Value> {
-        self.upload("/v1/documents/extract", file, &[]).await
     }
 }
 

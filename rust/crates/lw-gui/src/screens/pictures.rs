@@ -2,7 +2,7 @@
 
 use egui::Ui;
 
-use super::{file_field, picture_result, run_button, Press};
+use super::{file_field, file_or_folder_field, picture_result, run_button, Press};
 use crate::app::{App, IMAGE_FILES, IMAGE_KINDS, VISION_KINDS};
 use crate::theme;
 
@@ -189,7 +189,13 @@ impl App {
             |ui| {
                 let app = &mut **app.borrow_mut();
                 theme::section(ui, "Picture", "", |ui| {
-                    if file_field(ui, "Picture", &mut app.up_file, "Pictures", IMAGE_FILES) {
+                    if file_or_folder_field(
+                        ui,
+                        "Picture",
+                        &mut app.up_file,
+                        "Pictures",
+                        IMAGE_FILES,
+                    ) {
                         app.upscale.problem = None;
                     }
                     theme::field(ui, "How much larger");
@@ -231,7 +237,13 @@ impl App {
                         &mut app.cap_mode,
                         &[("caption", "Describe it"), ("ocr", "Read its text")],
                     );
-                    if file_field(ui, "Picture", &mut app.cap_file, "Pictures", IMAGE_FILES) {
+                    if file_or_folder_field(
+                        ui,
+                        "Picture",
+                        &mut app.cap_file,
+                        "Pictures",
+                        IMAGE_FILES,
+                    ) {
                         app.caption.problem = None;
                     }
                     theme::text_field(

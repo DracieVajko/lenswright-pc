@@ -25,5 +25,5 @@ if (-not $SkipRuntime) {
 Write-Host ""
 Write-Host "Done." -ForegroundColor Green
 Write-Host "Start the desktop app: .\Start-Lenswright.bat"
-Write-Host "Or run headless:        rust\target\x86_64-pc-windows-msvc\release\lw-native.exe --headless --models models"
+Write-Host "Or run headless:        rust\target\release\lw-native.exe --headless --models models"
 Write-Host "WebUI:                  http://127.0.0.1:8101/webui"

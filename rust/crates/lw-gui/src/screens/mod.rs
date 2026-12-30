@@ -1,6 +1,7 @@
 //! The pages, and the pieces they share.
 
 mod library;
+mod model3d;
 mod pictures;
 mod settings;
 mod sound;
@@ -10,8 +11,8 @@ use std::path::PathBuf;
 use egui::{RichText, Ui};
 
 use crate::api::Problem;
-use crate::app::{engine_name, file_name, App, Job, Picture, Tab};
-use crate::i18n::{tr, trf};
+use crate::app::{engine_name, file_name, progress_text, App, Job, Picture, Tab};
+use crate::i18n::{tr, tr_filled, trf};
 use crate::theme::{self, Icon};
 
 impl App {
@@ -24,7 +25,7 @@ impl App {
             Tab::Caption => self.caption_page(ui),
             Tab::Transcribe => self.transcribe_page(ui),
             Tab::Voice => self.voice_page(ui),
-            Tab::Chat => self.chat_page(ui),
+            Tab::Model3d => self.model3d_page(ui),
             Tab::Outputs => self.outputs_page(ui),
             Tab::Models => self.models_page(ui),
             Tab::Tasks => self.tasks_page(ui),
@@ -37,7 +38,8 @@ impl App {
     fn setup(&mut self, ui: &mut Ui, engine: &str, kinds: &[&str], what: &str) {
         let has_engine = self.has_engine(engine);
         // Before the first answer nothing is known.
-        let has_model = self.settings.is_null() || !self.models_of(kinds).is_empty();
+        let has_model =
+            kinds.is_empty() || self.settings.is_null() || !self.models_of(kinds).is_empty();
         if has_engine && has_model {
             return;
         }
@@ -48,7 +50,7 @@ impl App {
             );
             ui.add_space(4.0);
             let job = self.engine_jobs.get(engine);
-            let busy = job.is_some_and(Job::busy);
+            let progress = self.engine_progress(engine);
             let problem = job.and_then(|job| job.problem.clone());
             let mut install = false;
             step(
@@ -56,9 +58,9 @@ impl App {
                 has_engine,
                 &trf("Engine {}", &[engine_name(engine)]),
                 |ui| {
-                    if busy {
+                    if let Some(percent) = progress {
                         ui.spinner();
-                        ui.label(tr("Downloading…"));
+                        ui.label(progress_text(percent));
                     } else if theme::primary(ui, "Download the engine").clicked() {
                         install = true;
                     }
@@ -68,11 +70,13 @@ impl App {
                 self.install_engine(engine, String::new());
             }
             self.problem(ui, problem.as_ref());
-            step(ui, has_model, tr(what), |ui| {
-                if theme::secondary(ui, "Choose a model").clicked() {
-                    self.show_catalogue(kinds);
-                }
-            });
+            if !kinds.is_empty() {
+                step(ui, has_model, tr(what), |ui| {
+                    if theme::secondary(ui, "Choose a model").clicked() {
+                        self.show_catalogue(kinds);
+                    }
+                });
+            }
         });
     }
 
@@ -108,13 +112,15 @@ impl App {
                     theme::paint_icon(ui.painter(), rect, Icon::Warning, theme::err());
                     ui.vertical(|ui| {
                         ui.add(
-                            egui::Label::new(RichText::new(tr(&problem.text)).color(theme::ink()))
-                                .wrap(),
+                            egui::Label::new(
+                                RichText::new(tr_filled(&problem.text)).color(theme::ink()),
+                            )
+                            .wrap(),
                         );
                         match &problem.missing {
                             Some((kind, id)) if kind == "engine" => {
-                                let busy = self.engine_jobs.get(id).is_some_and(Job::busy);
-                                if busy {
+                                let coming = self.engine_progress(id).is_some();
+                                if coming {
                                     ui.spinner();
                                 } else if theme::secondary(ui, "Download the engine").clicked() {
                                     self.install_engine(id, String::new());
@@ -209,6 +215,28 @@ fn file_field(
     kind: &str,
     extensions: &[&str],
 ) -> bool {
+    file_input_field(ui, name, file, kind, extensions, false)
+}
+
+/// Choose a file or a whole folder (all supported files inside are processed).
+fn file_or_folder_field(
+    ui: &mut Ui,
+    name: &str,
+    file: &mut Option<PathBuf>,
+    kind: &str,
+    extensions: &[&str],
+) -> bool {
+    file_input_field(ui, name, file, kind, extensions, true)
+}
+
+fn file_input_field(
+    ui: &mut Ui,
+    name: &str,
+    file: &mut Option<PathBuf>,
+    kind: &str,
+    extensions: &[&str],
+    allow_folder: bool,
+) -> bool {
     let before = file.clone();
     theme::field(ui, name);
     ui.horizontal_wrapped(|ui| {
@@ -222,9 +250,23 @@ fn file_field(
                 *file = Some(path);
             }
         }
-        match file.as_deref().map(file_name) {
-            Some(name) => {
-                ui.add(egui::Label::new(RichText::new(&name).color(theme::ink())).truncate());
+        if allow_folder && theme::secondary(ui, "Choose a folder").clicked() {
+            let chosen = native_dialog::FileDialogBuilder::default()
+                .set_title(tr(name))
+                .open_single_dir()
+                .show();
+            if let Ok(Some(path)) = chosen {
+                *file = Some(path);
+            }
+        }
+        match file.as_deref() {
+            Some(path) => {
+                let label = if path.is_dir() {
+                    format!("{} ({})", file_name(path), tr("folder"))
+                } else {
+                    file_name(path)
+                };
+                ui.add(egui::Label::new(RichText::new(&label).color(theme::ink())).truncate());
                 if theme::icon_button(ui, Icon::Close, "Remove the file").clicked() {
                     *file = None;
                 }
@@ -233,6 +275,42 @@ fn file_field(
         }
     });
     *file != before
+}
+
+/// Collect supported files from a file or folder selection.
+pub(crate) fn collect_input_files(path: &PathBuf, extensions: &[&str]) -> Vec<PathBuf> {
+    if path.is_file() {
+        return vec![path.clone()];
+    }
+    let mut out = Vec::new();
+    collect_files_rec(path, extensions, &mut out);
+    out.sort();
+    out
+}
+
+fn collect_files_rec(dir: &PathBuf, extensions: &[&str], out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|e| e.path());
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files_rec(&path, extensions, out);
+        } else if path.is_file() && has_ext(&path, extensions) {
+            out.push(path);
+        }
+    }
+}
+
+fn has_ext(path: &std::path::Path, extensions: &[&str]) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    extensions.iter().any(|e| e.eq_ignore_ascii_case(&ext))
 }
 
 /// Choose a folder. `value` can also be typed.

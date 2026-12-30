@@ -127,6 +127,7 @@ pub async fn transcribe_pcm(
     let txt = prefix.with_extension("txt");
     let text = std::fs::read_to_string(&txt).unwrap_or_default();
     let _ = std::fs::remove_file(&txt);
+    let _ = std::fs::remove_file(prefix.with_extension("srt"));
     match result {
         Ok(out) if !out.success() => Err(out.error_detail()),
         Ok(_) => {

@@ -6,7 +6,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 /// Same layout as the Python server: `<root>/<kind>/<stamp>-<rid><ext>`.
-pub const KINDS: &[&str] = &["image", "audio", "video", "text"];
+pub const KINDS: &[&str] = &["image", "audio", "video", "text", "model"];
+
+/// Files that belong to one 3D model: `name.glb` is the one that is listed.
+const MODEL_PARTS: &[&str] = &["blend", "stl", "png", "txt"];
 
 #[derive(Clone, Debug)]
 pub struct OutputStore {
@@ -20,23 +23,6 @@ impl OutputStore {
 
     pub fn root(&self) -> &Path {
         &self.root
-    }
-
-    fn stamp() -> String {
-        // Local time is not needed for uniqueness; the Python format is
-        // yyyymmdd-HHMMSS, so use a UTC-based stamp with the same shape.
-        let secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-        let (y, m, d) = civil_from_days((secs / 86_400) as i64);
-        let rem = secs % 86_400;
-        format!(
-            "{y:04}{m:02}{d:02}-{:02}{:02}{:02}",
-            rem / 3600,
-            (rem % 3600) / 60,
-            rem % 60
-        )
     }
 
     pub fn store(&self, kind: &str, ext: &str, data: &[u8], rid: &str) -> io::Result<Value> {
@@ -71,6 +57,42 @@ impl OutputStore {
         rid: &str,
         extra: &Value,
     ) -> io::Result<Value> {
+        let safe_rid: String = rid
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .take(32)
+            .collect();
+        self.write(kind, ext, data, &safe_rid, extra)
+    }
+
+    /// Like [`Self::store_with_meta`], named after the file the result was made from.
+    pub fn store_named(
+        &self,
+        kind: &str,
+        ext: &str,
+        data: &[u8],
+        source: &str,
+        extra: &Value,
+    ) -> io::Result<Value> {
+        let name: String = source
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("_")
+            .chars()
+            .filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            .take(80)
+            .collect();
+        self.write(kind, ext, data, name.trim_matches('.'), extra)
+    }
+
+    fn write(
+        &self,
+        kind: &str,
+        ext: &str,
+        data: &[u8],
+        name: &str,
+        extra: &Value,
+    ) -> io::Result<Value> {
         let kind = if KINDS.contains(&kind) { kind } else { "text" };
         let ext = if ext.starts_with('.') {
             ext.to_string()
@@ -79,16 +101,11 @@ impl OutputStore {
         };
         let dir = self.root.join(kind);
         fs::create_dir_all(&dir)?;
-        let safe_rid: String = rid
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .take(32)
-            .collect();
-        let safe_rid = safe_rid.trim_matches(|c| c == '-' || c == '_');
-        let base = if safe_rid.is_empty() {
-            format!("{}-{:08x}", Self::stamp(), nanos() & 0xffff_ffff)
+        let name = name.trim_matches(|c| c == '-' || c == '_');
+        let base = if name.is_empty() {
+            format!("{}-{:08x}", local_stamp(), nanos() & 0xffff_ffff)
         } else {
-            format!("{}-{safe_rid}", Self::stamp())
+            format!("{}-{name}", local_stamp())
         };
         let mut name = format!("{base}{ext}");
         let mut n = 1;
@@ -156,7 +173,7 @@ impl OutputStore {
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                if !path.is_file() {
+                if !path.is_file() || (k == "model" && path.extension() != Some("glb".as_ref())) {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().to_string();
@@ -200,6 +217,11 @@ impl OutputStore {
         match self.path_for(rel) {
             Some(path) => {
                 let ok = fs::remove_file(&path).is_ok();
+                if ok && path.extension() == Some("glb".as_ref()) {
+                    for part in MODEL_PARTS {
+                        let _ = fs::remove_file(path.with_extension(part));
+                    }
+                }
                 if ok {
                     if let Some((kind, name)) = clean.split_once('/') {
                         if !name.contains('/') {
@@ -221,18 +243,10 @@ fn nanos() -> u64 {
         .unwrap_or(0)
 }
 
-/// Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
+/// Local time as `yyyymmdd-HHMMSS`, the start of a file name; the same as on
+/// Android and as the clock the user sees.
+pub(crate) fn local_stamp() -> String {
+    chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
 #[cfg(test)]
@@ -290,6 +304,22 @@ mod tests {
     }
 
     #[test]
+    fn a_3d_model_is_one_row_and_is_deleted_whole() {
+        let dir = tmp();
+        let store = OutputStore::new(&dir);
+        let row = store.store("model", ".glb", b"glTF", "stool").unwrap();
+        let rel = row["path"].as_str().unwrap();
+        let file = store.path_for(rel).unwrap();
+        for part in MODEL_PARTS {
+            fs::write(file.with_extension(part), b"x").unwrap();
+        }
+        assert_eq!(store.list(Some("model"), 10).len(), 1);
+        assert!(store.delete(rel));
+        assert_eq!(fs::read_dir(dir.join("model")).unwrap().count(), 0);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn rejects_traversal_and_absolute_paths() {
         let dir = tmp();
         let store = OutputStore::new(&dir);
@@ -309,9 +339,12 @@ mod tests {
     }
 
     #[test]
-    fn civil_dates_are_correct() {
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        // 2026-12-09 is 20_796 days after the epoch.
-        assert_eq!(civil_from_days(20_796), (2026, 12, 9));
+    fn names_start_with_the_local_time() {
+        let before = chrono::Local::now().naive_local();
+        let stamp = chrono::NaiveDateTime::parse_from_str(&local_stamp(), "%Y%m%d-%H%M%S").unwrap();
+        assert!(
+            (stamp - before).num_seconds().abs() <= 2,
+            "{stamp} {before}"
+        );
     }
 }

@@ -17,7 +17,8 @@
           "size_bytes": 574041195,
           "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
         }
-      ]
+      ],
+      "description": "Best quality in every language. Slower on an older computer."
     },
     {
       "id": "whisper-small",
@@ -34,7 +35,8 @@
           "size_bytes": 190085487,
           "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
         }
-      ]
+      ],
+      "description": "A good balance of speed and accuracy."
     },
     {
       "id": "whisper-base",
@@ -51,7 +53,152 @@
           "size_bytes": 59707625,
           "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
         }
-      ]
+      ],
+      "description": "Small and quick, best for clear English."
+    },
+    {
+      "id": "whisper-large-v3",
+      "name": "Whisper large v3",
+      "kind": "audio",
+      "license": "MIT",
+      "ram_gb": 5,
+      "recommended": false,
+      "note": "The largest Whisper. Several times slower than Turbo.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin",
+          "file": "ggml-large-v3.bin",
+          "size_bytes": 3095033483,
+          "sha256": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"
+        }
+      ],
+      "description": "The largest Whisper. Several times slower than Turbo."
+    },
+    {
+      "id": "whisper-large-v3-turbo-full",
+      "name": "Whisper large v3 turbo, full precision",
+      "kind": "audio",
+      "license": "MIT",
+      "ram_gb": 3,
+      "recommended": false,
+      "note": "Turbo without compression. Three times larger.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin",
+          "file": "ggml-large-v3-turbo.bin",
+          "size_bytes": 1624555275,
+          "sha256": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"
+        }
+      ],
+      "description": "Turbo without compression. Three times larger."
+    },
+    {
+      "id": "whisper-large-v3-turbo-q8_0",
+      "name": "Whisper large v3 turbo Q8",
+      "kind": "audio",
+      "license": "MIT",
+      "ram_gb": 2,
+      "recommended": false,
+      "note": "Between the small and the full Turbo.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q8_0.bin",
+          "file": "ggml-large-v3-turbo-q8_0.bin",
+          "size_bytes": 874188075,
+          "sha256": "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1"
+        }
+      ],
+      "description": "Between the small and the full Turbo."
+    },
+    {
+      "id": "whisper-medium-q8_0",
+      "name": "Whisper medium Q8",
+      "kind": "audio",
+      "license": "MIT",
+      "ram_gb": 2,
+      "recommended": false,
+      "note": "Older medium model.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q8_0.bin",
+          "file": "ggml-medium-q8_0.bin",
+          "size_bytes": 823369779,
+          "sha256": "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502"
+        }
+      ],
+      "description": "Older medium model."
+    },
+    {
+      "id": "qwen3-asr-1.7b",
+      "name": "Qwen3-ASR 1.7B, full precision",
+      "kind": "audio",
+      "license": "Apache-2.0",
+      "ram_gb": 8,
+      "recommended": false,
+      "note": "The largest Qwen for speech. Does not know Slovak or Ukrainian: use Whisper for them.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/main/Qwen3-ASR-1.7B-BF16.gguf",
+          "file": "Qwen3-ASR-1.7B-BF16.gguf",
+          "size_bytes": 4069675232,
+          "sha256": "c6036bc325eb012b59695500cbd439f0128b6f8cc2b845bb23a4f02f836b0196"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/main/mmproj-Qwen3-ASR-1.7B-BF16.gguf",
+          "file": "mmproj-Qwen3-ASR-1.7B-BF16.gguf",
+          "size_bytes": 641774016,
+          "sha256": "bcce9cc8214aa8b853e379df109f9c809d65857e2f20e26603d600a89f0e0ec2"
+        }
+      ],
+      "description": "The largest Qwen for speech. Does not know Slovak or Ukrainian: use Whisper for them."
+    },
+    {
+      "id": "qwen3-asr-1.7b-q8_0",
+      "name": "Qwen3-ASR 1.7B Q8",
+      "kind": "audio",
+      "license": "Apache-2.0",
+      "ram_gb": 5,
+      "recommended": false,
+      "note": "Half the size of the full 1.7B model. Does not know Slovak or Ukrainian: use Whisper for them.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/main/Qwen3-ASR-1.7B-Q8_0.gguf",
+          "file": "Qwen3-ASR-1.7B-Q8_0.gguf",
+          "size_bytes": 2165035232,
+          "sha256": "cd5f5ce9d7c9c03ff47d54d7f2726e63a39e61e3001640c5d08b6e4d3aed1e6d"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/Qwen3-ASR-1.7B-GGUF/resolve/main/mmproj-Qwen3-ASR-1.7B-BF16.gguf",
+          "file": "mmproj-Qwen3-ASR-1.7B-BF16.gguf",
+          "size_bytes": 641774016,
+          "sha256": "bcce9cc8214aa8b853e379df109f9c809d65857e2f20e26603d600a89f0e0ec2"
+        }
+      ],
+      "description": "Half the size of the full 1.7B model. Does not know Slovak or Ukrainian: use Whisper for them."
+    },
+    {
+      "id": "qwen3-asr-0.6b-q8_0",
+      "name": "Qwen3-ASR 0.6B Q8",
+      "kind": "audio",
+      "license": "Apache-2.0",
+      "ram_gb": 3,
+      "recommended": false,
+      "note": "The smallest Qwen for speech. Does not know Slovak or Ukrainian: use Whisper for them.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/Qwen3-ASR-0.6B-Q8_0.gguf",
+          "file": "Qwen3-ASR-0.6B-Q8_0.gguf",
+          "size_bytes": 804749536,
+          "sha256": "05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/main/mmproj-Qwen3-ASR-0.6B-BF16.gguf",
+          "file": "mmproj-Qwen3-ASR-0.6B-BF16.gguf",
+          "size_bytes": 378575584,
+          "sha256": "64b9f36d7696ef6bab23c57350b96eaf076b0bfac10e1d431c160f5e0be66407"
+        }
+      ],
+      "description": "The smallest Qwen for speech. Does not know Slovak or Ukrainian: use Whisper for them."
     },
     {
       "id": "stable-diffusion-1.5",
@@ -68,7 +215,8 @@
           "size_bytes": 1763578176,
           "sha256": "d0555243938c62faeefb4ac93f6c7a053ad373a4290c5256bce229aeb193bf94"
         }
-      ]
+      ],
+      "description": "Works on most computers. Best at 512 × 512."
     },
     {
       "id": "stable-diffusion-xl",
@@ -85,7 +233,8 @@
           "size_bytes": 6938078334,
           "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"
         }
-      ]
+      ],
+      "description": "More detail at 1024 × 1024. Needs a strong graphics card."
     },
     {
       "id": "qwen3-vl-2b",
@@ -94,7 +243,7 @@
       "license": "Apache-2.0",
       "ram_gb": 4,
       "recommended": true,
-      "note": "Chat, descriptions and text in pictures. Small enough for most computers.",
+      "note": "Descriptions and text in pictures. Small enough for most computers.",
       "files": [
         {
           "url": "https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/main/Qwen3VL-2B-Instruct-Q4_K_M.gguf",
@@ -108,7 +257,8 @@
           "size_bytes": 445053216,
           "sha256": "f9a68fabba69c3b81e153367b2c7521030b0fa8bb0de400c9599c8e6725f9c82"
         }
-      ]
+      ],
+      "description": "Descriptions and text in pictures. Small enough for most computers."
     },
     {
       "id": "qwen3-vl-4b",
@@ -131,7 +281,8 @@
           "size_bytes": 453974304,
           "sha256": "30ba2c7dd3127a4561b6cba9d13d0f711c91bdb38742e2f56d73c8cb596bd06d"
         }
-      ]
+      ],
+      "description": "Better answers than 2B, needs more memory."
     },
     {
       "id": "granite-docling",
@@ -154,7 +305,8 @@
           "size_bytes": 103769792,
           "sha256": "3d440e65a91e640dc0a53897ad7897700c39324802aaff2072232b6f21d0cadb"
         }
-      ]
+      ],
+      "description": "Tiny model that reads text and tables in scanned pages."
     },
     {
       "id": "realesrgan-x4plus",
@@ -171,7 +323,8 @@
           "size_bytes": 67040989,
           "sha256": "4fa0d38905f75ac06eb49a7951b426670021be3018265fd191d2125df9d682f1"
         }
-      ]
+      ],
+      "description": "Adds detail when a photo is enlarged."
     },
     {
       "id": "realesrgan-anime",
@@ -188,7 +341,8 @@
           "size_bytes": 17938799,
           "sha256": "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da"
         }
-      ]
+      ],
+      "description": "For drawings and cartoons."
     }
   ]
 }

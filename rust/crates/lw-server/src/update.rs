@@ -584,18 +584,62 @@ pub fn clean_up(data_dir: &Path) {
 mod git {
     use super::*;
 
-    fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-        let out = lw_engine::quiet("git")
-            .args(args)
+    fn is_dead_local_proxy(err: &str) -> bool {
+        let e = err.to_ascii_lowercase();
+        let proxy = e.contains("proxy");
+        let local = e.contains("127.0.0.1") || e.contains("localhost") || e.contains("[::1]");
+        // Any localhost-proxy failure (dead, refused, bad tunnel/502, etc.) is a
+        // good reason to retry once with a direct connection.
+        proxy && local
+    }
+
+    fn run_git(root: &Path, args: &[&str], no_proxy: bool) -> Result<String, String> {
+        let mut cmd = lw_engine::quiet("git");
+        cmd.args(args)
             .current_dir(root)
             // Never wait for a password in a window nobody sees.
-            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_TERMINAL_PROMPT", "0");
+        if no_proxy {
+            for k in [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "NO_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+                "no_proxy",
+            ] {
+                cmd.env_remove(k);
+            }
+            // Keep git usable on networks that need no proxy but had a dead local one.
+            cmd.env("GIT_TERMINAL_PROMPT", "0");
+        }
+        let out = cmd
             .output()
             .map_err(|e| format!("git is not available: {e}"))?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         } else {
             Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    }
+
+    fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+        match run_git(root, args, false) {
+            Ok(v) => Ok(v),
+            Err(e) if is_dead_local_proxy(&e) => {
+                run_git(root, args, true).map_err(
+                    |e2| {
+                        if is_dead_local_proxy(&e2) {
+                            e2
+                        } else {
+                            e2
+                        }
+                    },
+                )
+            }
+            Err(e) => Err(e),
         }
     }
 

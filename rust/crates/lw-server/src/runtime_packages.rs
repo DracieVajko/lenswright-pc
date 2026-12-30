@@ -194,7 +194,8 @@ pub(crate) fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String>
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if name.ends_with(".zip") {
+    // A Python wheel is a zip file.
+    if name.ends_with(".zip") || name.ends_with(".whl") {
         extract_zip(archive, dest)
     } else if name.ends_with(".tar.gz")
         || name.ends_with(".tgz")
@@ -208,6 +209,61 @@ pub(crate) fn extract_archive(archive: &Path, dest: &Path) -> Result<(), String>
         std::fs::copy(archive, &target)
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+}
+
+/// One installation of a package at a time; a second one would clear its files.
+#[derive(Debug)]
+struct Installing(PathBuf);
+
+/// Packages being installed, with the bytes each has to download.
+static INSTALLING: std::sync::Mutex<Vec<(PathBuf, u64)>> = std::sync::Mutex::new(Vec::new());
+
+fn downloads_dir(root: &Path, id: &str) -> PathBuf {
+    root.join(".staging").join(format!(".downloads-{id}"))
+}
+
+/// Percent downloaded of a package that is being installed now, whoever
+/// started it; `None` when nobody is installing it.
+pub fn progress(root: &Path, id: &str) -> Option<u64> {
+    let key = root.join(id);
+    let total = INSTALLING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, total)| *total)?;
+    let have: u64 = std::fs::read_dir(downloads_dir(root, id))
+        .into_iter()
+        .flatten()
+        .flatten()
+        // Asked by path: the folder listing of Windows keeps an old size for a
+        // file that is still being written.
+        .filter_map(|entry| std::fs::metadata(entry.path()).ok())
+        .map(|m| m.len())
+        .sum();
+    // Checking and unpacking come after the last byte.
+    Some((have * 100).checked_div(total).unwrap_or(0).min(99))
+}
+
+impl Installing {
+    fn start(root: &Path, id: &str, total: u64) -> Result<Self, String> {
+        let key = root.join(id);
+        let mut running = INSTALLING.lock().unwrap_or_else(|e| e.into_inner());
+        if running.iter().any(|(k, _)| *k == key) {
+            return Err("This engine is already being installed.".into());
+        }
+        running.push((key.clone(), total));
+        Ok(Self(key))
+    }
+}
+
+impl Drop for Installing {
+    fn drop(&mut self) {
+        INSTALLING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(key, _)| *key != self.0);
     }
 }
 
@@ -231,13 +287,16 @@ pub async fn install_bundle(
     for artifact in downloads {
         valid_artifact(artifact)?;
     }
+    let total = downloads.iter().map(|d| d.size_bytes).sum();
+    let _busy = Installing::start(root, id, total)?;
     let staging = root.join(".staging").join(id);
     let target = root.join(id);
     if staging.exists() {
         std::fs::remove_dir_all(&staging).map_err(|e| e.to_string())?;
     }
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
-    let downloads_dir = staging.join(".downloads");
+    // Outside the folder that is cleared, so the next try continues the download.
+    let downloads_dir = downloads_dir(root, id);
     std::fs::create_dir_all(&downloads_dir).map_err(|e| e.to_string())?;
     let mut verified = Vec::new();
     for (idx, artifact) in downloads.iter().enumerate() {
@@ -248,14 +307,18 @@ pub async fn install_bundle(
             https_only: true,
             ..Default::default()
         };
-        if let Err(error) = crate::net::download(&artifact.url, &temp, &options, None).await {
-            let _ = std::fs::remove_dir_all(&staging);
-            return Err(error);
+        let complete = sha256_file(&temp).is_ok_and(|have| have == sha);
+        if !complete {
+            if let Err(error) = crate::net::download(&artifact.url, &temp, &options, None).await {
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(error);
+            }
         }
         let actual = sha256_file(&temp).map_err(|e| e.to_string())?;
         let size = std::fs::metadata(&temp).map(|m| m.len()).unwrap_or(0);
         if actual != sha {
             let _ = std::fs::remove_dir_all(&staging);
+            let _ = std::fs::remove_file(&temp);
             return Err(format!("sha256 mismatch: expected {sha}, got {actual}"));
         }
         if artifact.size_bytes > 0 && size != artifact.size_bytes {
@@ -397,6 +460,36 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn progress_is_known_to_everyone_while_a_package_installs() {
+        let root = std::env::temp_dir().join(format!("lw-progress-{}", std::process::id()));
+        assert_eq!(progress(&root, "rt"), None);
+        let busy = Installing::start(&root, "rt", 200).unwrap();
+        assert_eq!(progress(&root, "rt"), Some(0));
+        std::fs::create_dir_all(downloads_dir(&root, "rt")).unwrap();
+        // Still open, like a file that curl is writing.
+        let mut open = std::fs::File::create(downloads_dir(&root, "rt").join("0-a.zip")).unwrap();
+        std::io::Write::write_all(&mut open, &[0u8; 50]).unwrap();
+        assert_eq!(progress(&root, "rt"), Some(25));
+        drop(open);
+        std::fs::write(downloads_dir(&root, "rt").join("1-b.zip"), [0u8; 150]).unwrap();
+        assert_eq!(progress(&root, "rt"), Some(99));
+        assert_eq!(progress(&root, "other"), None);
+        drop(busy);
+        assert_eq!(progress(&root, "rt"), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn one_installation_of_a_package_at_a_time() {
+        let dir = PathBuf::from("one-at-a-time");
+        let first = Installing::start(&dir, "rt", 200).unwrap();
+        assert!(Installing::start(&dir, "rt", 200).is_err());
+        assert!(Installing::start(&dir, "other", 0).is_ok());
+        drop(first);
+        assert!(Installing::start(&dir, "rt", 200).is_ok());
     }
 
     #[tokio::test]

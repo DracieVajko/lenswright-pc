@@ -254,6 +254,13 @@ pub fn restart_if_asked(exe: &Path, data_dir: &Path) {
     }
 }
 
+/// Whether the window is hidden or minimized. Known only on Windows.
+static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn hidden() -> bool {
+    HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Native window control. Windows does not repaint a minimized or hidden
 /// window, so the egui update loop never sees a close request or a tray click
 /// made in that state. These calls work without a repaint.
@@ -261,7 +268,15 @@ pub fn restart_if_asked(exe: &Path, data_dir: &Path) {
 pub mod native_window {
     use core::ffi::c_void;
 
+    use std::sync::atomic::Ordering;
+
+    const WM_SIZE: u32 = 0x05;
+    const WM_PAINT: u32 = 0x0F;
     const WM_CLOSE: u32 = 0x10;
+    const WM_SHOWWINDOW: u32 = 0x18;
+    const WM_TIMER: u32 = 0x0113;
+    const SIZE_MINIMIZED: usize = 1;
+    const TIMER_ID: usize = 0x4C58;
     const SW_HIDE: i32 = 0;
     const SW_SHOW: i32 = 5;
     const SW_SHOWMINNOACTIVE: i32 = 7;
@@ -278,6 +293,9 @@ pub mod native_window {
         fn IsIconic(hwnd: *mut c_void) -> i32;
         fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
         fn PostMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> i32;
+        fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn SetTimer(hwnd: *mut c_void, id: usize, ms: u32, f: *const c_void) -> usize;
+        fn KillTimer(hwnd: *mut c_void, id: usize) -> i32;
     }
     #[link(name = "comctl32")]
     extern "system" {
@@ -290,6 +308,25 @@ pub mod native_window {
         let hwnd =
             unsafe { FindWindowW(super::WINDOW_CLASS.as_ptr(), super::window_title().as_ptr()) };
         (!hwnd.is_null()).then_some(hwnd)
+    }
+
+    /// While the window is hidden or minimized Windows never asks it to paint,
+    /// and eframe then waits for the paint without a pause, which takes half a
+    /// processor core. So a slow timer asks for it instead.
+    unsafe fn follow_visibility(hwnd: *mut c_void, msg: u32, wparam: usize) {
+        let hidden = match msg {
+            WM_SHOWWINDOW => wparam == 0,
+            WM_SIZE => wparam == SIZE_MINIMIZED,
+            _ => return,
+        };
+        if super::HIDDEN.swap(hidden, Ordering::Relaxed) == hidden {
+            return;
+        }
+        if hidden {
+            SetTimer(hwnd, TIMER_ID, 1000, std::ptr::null());
+        } else {
+            KillTimer(hwnd, TIMER_ID);
+        }
     }
 
     /// Closing hides to the tray (`data` = 1) or minimizes, unless quitting.
@@ -312,6 +349,11 @@ pub mod native_window {
             );
             return 0;
         }
+        if msg == WM_TIMER && wparam == TIMER_ID {
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+            return 0;
+        }
+        follow_visibility(hwnd, msg, wparam);
         DefSubclassProc(hwnd, msg, wparam, lparam)
     }
 
@@ -377,7 +419,6 @@ pub mod native_window {
                 instance: *mut c_void,
                 param: *mut c_void,
             ) -> *mut c_void;
-            fn SendMessageW(hwnd: *mut c_void, msg: u32, wparam: usize, lparam: isize) -> isize;
             fn IsWindow(hwnd: *mut c_void) -> i32;
             fn IsWindowVisible(hwnd: *mut c_void) -> i32;
         }

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at": "2026-12-21",
+  "generated_at": "2026-12-30",
   "note": "Optional engine binaries are NOT bundled with Lenswright. The app detects the platform/architecture/accelerator and downloads only the matching package on demand. Every artifact is HTTPS and pinned by SHA-256.",
   "packages": [
     {
@@ -465,7 +465,7 @@
       "id": "ffmpeg",
       "label": "FFmpeg (media tools)",
       "license": "LGPL-2.1-or-later",
-      "version": "n8.1-latest",
+      "version": "n8.1.3-1018",
       "binaries": [
         "ffmpeg",
         "ffprobe"
@@ -479,10 +479,10 @@
           "label": "Windows x64 LGPL",
           "downloads": [
             {
-              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-8.1.zip",
-              "sha256": "aee0cf24bf40510e5562df1ac20ba162d88b64956454c6afefb9046aea3cdfcf",
-              "size_bytes": 170574972,
-              "label": "ffmpeg-n8.1-latest-win64-lgpl-8.1.zip"
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-8.1.zip",
+              "sha256": "a38f0e8a61686838186ac51e7b81afe3e23a5950b5e9346b38114689da8e02bc",
+              "size_bytes": 171076505,
+              "label": "ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-8.1.zip"
             }
           ]
         },
@@ -494,10 +494,10 @@
           "label": "Windows arm64 LGPL",
           "downloads": [
             {
-              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-winarm64-lgpl-8.1.zip",
-              "sha256": "0b75b521c6420334a07030547ced06a53f08739221f02dd2cdfeac8205d285a6",
-              "size_bytes": 118828786,
-              "label": "ffmpeg-n8.1-latest-winarm64-lgpl-8.1.zip"
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-winarm64-lgpl-8.1.zip",
+              "sha256": "7d0f869d152036dab6d8e5ec3ca4cf3a576a365721c7772dd282042873573e23",
+              "size_bytes": 118855294,
+              "label": "ffmpeg-n8.1.3-1018-g945159fc5b-winarm64-lgpl-8.1.zip"
             }
           ]
         },
@@ -509,10 +509,10 @@
           "label": "Linux x64 LGPL",
           "downloads": [
             {
-              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz",
-              "sha256": "ff8af85fc53d3d9132056d3245cb528e4e4fd811821870af4de0ba3997773643",
-              "size_bytes": 56552832,
-              "label": "ffmpeg-n8.1-latest-linux64-lgpl-8.1.tar.xz"
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-lgpl-8.1.tar.xz",
+              "sha256": "254dbd9798cfd2248168239121a3385f06c6d41919051ebe11a5317c2ac2af5e",
+              "size_bytes": 56481012,
+              "label": "ffmpeg-n8.1.3-1018-g945159fc5b-linux64-lgpl-8.1.tar.xz"
             }
           ]
         },
@@ -524,10 +524,109 @@
           "label": "Linux arm64 LGPL",
           "downloads": [
             {
-              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linuxarm64-lgpl-8.1.tar.xz",
-              "sha256": "6c5007e69e4729c37c093ad9959333197b4aa90eb795adf7fa40e3286030d13d",
-              "size_bytes": 48475496,
-              "label": "ffmpeg-n8.1-latest-linuxarm64-lgpl-8.1.tar.xz"
+              "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linuxarm64-lgpl-8.1.tar.xz",
+              "sha256": "7bb6b61d7b6883f65ad77a674872e2884cbac6de4537bea9d7c99c99642c207c",
+              "size_bytes": 48715608,
+              "label": "ffmpeg-n8.1.3-1018-g945159fc5b-linuxarm64-lgpl-8.1.tar.xz"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sand3d",
+      "label": "Sand3D (3D models in Blender)",
+      "license": "Apache-2.0",
+      "version": "1.7.0",
+      "binaries": [],
+      "variants": [
+        {
+          "id": "windows-x86_64-cpu",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Any computer with Blender",
+          "downloads": [
+            {
+              "url": "https://files.pythonhosted.org/packages/74/8e/ac034ef41d03aa992cf9b286f10e8a8ae91d88905c74193373da178b658b/sand3d-1.7.0-py3-none-any.whl",
+              "sha256": "8e903ad1f79d5db13f98e3baa5ee8884e41b2d2c3b7aa4532c80cf72f6c9c8f1",
+              "size_bytes": 208783,
+              "label": "sand3d-1.7.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "id": "windows-arm64-cpu",
+          "platform": "windows",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Any computer with Blender",
+          "downloads": [
+            {
+              "url": "https://files.pythonhosted.org/packages/74/8e/ac034ef41d03aa992cf9b286f10e8a8ae91d88905c74193373da178b658b/sand3d-1.7.0-py3-none-any.whl",
+              "sha256": "8e903ad1f79d5db13f98e3baa5ee8884e41b2d2c3b7aa4532c80cf72f6c9c8f1",
+              "size_bytes": 208783,
+              "label": "sand3d-1.7.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "id": "macos-arm64-cpu",
+          "platform": "macos",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Any computer with Blender",
+          "downloads": [
+            {
+              "url": "https://files.pythonhosted.org/packages/74/8e/ac034ef41d03aa992cf9b286f10e8a8ae91d88905c74193373da178b658b/sand3d-1.7.0-py3-none-any.whl",
+              "sha256": "8e903ad1f79d5db13f98e3baa5ee8884e41b2d2c3b7aa4532c80cf72f6c9c8f1",
+              "size_bytes": 208783,
+              "label": "sand3d-1.7.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "id": "macos-x86_64-cpu",
+          "platform": "macos",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Any computer with Blender",
+          "downloads": [
+            {
+              "url": "https://files.pythonhosted.org/packages/74/8e/ac034ef41d03aa992cf9b286f10e8a8ae91d88905c74193373da178b658b/sand3d-1.7.0-py3-none-any.whl",
+              "sha256": "8e903ad1f79d5db13f98e3baa5ee8884e41b2d2c3b7aa4532c80cf72f6c9c8f1",
+              "size_bytes": 208783,
+              "label": "sand3d-1.7.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "id": "linux-x86_64-cpu",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Any computer with Blender",
+          "downloads": [
+            {
+              "url": "https://files.pythonhosted.org/packages/74/8e/ac034ef41d03aa992cf9b286f10e8a8ae91d88905c74193373da178b658b/sand3d-1.7.0-py3-none-any.whl",
+              "sha256": "8e903ad1f79d5db13f98e3baa5ee8884e41b2d2c3b7aa4532c80cf72f6c9c8f1",
+              "size_bytes": 208783,
+              "label": "sand3d-1.7.0-py3-none-any.whl"
+            }
+          ]
+        },
+        {
+          "id": "linux-arm64-cpu",
+          "platform": "linux",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Any computer with Blender",
+          "downloads": [
+            {
+              "url": "https://files.pythonhosted.org/packages/74/8e/ac034ef41d03aa992cf9b286f10e8a8ae91d88905c74193373da178b658b/sand3d-1.7.0-py3-none-any.whl",
+              "sha256": "8e903ad1f79d5db13f98e3baa5ee8884e41b2d2c3b7aa4532c80cf72f6c9c8f1",
+              "size_bytes": 208783,
+              "label": "sand3d-1.7.0-py3-none-any.whl"
             }
           ]
         }
