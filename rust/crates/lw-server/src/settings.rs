@@ -140,7 +140,8 @@ impl SecretsStore {
 
     /// The stored server API token in clear text, for authentication only.
     /// Everything shown to a user goes through [`Self::public_view`].
-    pub(crate) fn api_token(&self) -> Option<String> {
+    /// Public so local agent clients on the same machine can authenticate.
+    pub fn api_token(&self) -> Option<String> {
         self.load()
             .get("api_token")
             .and_then(Value::as_str)
