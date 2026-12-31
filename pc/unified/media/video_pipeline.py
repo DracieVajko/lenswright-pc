@@ -596,7 +596,7 @@ def analyze_video(
     opt = options.normalized()
     video_path = Path(video_path)
     source_name = source_name or video_path.name
-    work = Path(tempfile.mkdtemp(prefix="lw-video-"))
+    work = Path(tempfile.mkdtemp(prefix="lenswright-video-"))
     warnings: list[str] = []
 
     def emit(**fields):

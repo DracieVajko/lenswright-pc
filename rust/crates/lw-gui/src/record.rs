@@ -376,7 +376,8 @@ mod tests {
     use super::*;
 
     fn place(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("lw-record-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("lenswright-record-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }

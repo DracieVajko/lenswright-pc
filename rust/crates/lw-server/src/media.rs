@@ -118,7 +118,7 @@ pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
             }
             up.filename = field.file_name().unwrap_or("file.bin").to_string();
             let path = std::env::temp_dir().join(format!(
-                "lw-up-{}{}",
+                "lenswright-up-{}{}",
                 nanos(),
                 safe_suffix(&up.filename)
             ));
@@ -270,7 +270,7 @@ where
 {
     let stamp = nanos();
     let input = up.file_path.clone();
-    let output = std::env::temp_dir().join(format!("lw-out-{stamp}{out_ext}"));
+    let output = std::env::temp_dir().join(format!("lenswright-out-{stamp}{out_ext}"));
     let args = match build(&input, &output) {
         Ok(args) => args,
         Err(message) => {
@@ -479,8 +479,8 @@ pub async fn compress(
         .map_err(|_| ApiError::BadRequest("bad target_size_mb".into()))?;
     let stamp = nanos();
     let input = up.file_path.clone();
-    let output = std::env::temp_dir().join(format!("lw-out-{stamp}.mp4"));
-    let passlog = std::env::temp_dir().join(format!("lw-pass-{stamp}"));
+    let output = std::env::temp_dir().join(format!("lenswright-out-{stamp}.mp4"));
+    let passlog = std::env::temp_dir().join(format!("lenswright-pass-{stamp}"));
     let info = probe(&state, &input).await;
     let duration = info["format"]["duration"]
         .as_str()
@@ -714,7 +714,7 @@ mod tests {
 
     #[test]
     fn spool_file_is_deleted_on_drop() {
-        let path = std::env::temp_dir().join(format!("lw-drop-{}", nanos()));
+        let path = std::env::temp_dir().join(format!("lenswright-drop-{}", nanos()));
         std::fs::write(&path, b"x").unwrap();
         {
             let mut up = Upload::default();

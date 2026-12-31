@@ -412,7 +412,7 @@ struct WorkFolder(PathBuf);
 
 impl WorkFolder {
     fn new() -> std::io::Result<Self> {
-        let path = std::env::temp_dir().join(format!("lw-asr-{}", stamp()));
+        let path = std::env::temp_dir().join(format!("lenswright-asr-{}", stamp()));
         std::fs::create_dir(&path)?;
         Ok(Self(path))
     }
@@ -863,14 +863,14 @@ pub async fn speech(
             })?,
     };
     let stamp = stamp();
-    let text_file = std::env::temp_dir().join(format!("lw-tts-{stamp}.txt"));
-    let out = std::env::temp_dir().join(format!("lw-tts-{stamp}.wav"));
+    let text_file = std::env::temp_dir().join(format!("lenswright-tts-{stamp}.txt"));
+    let out = std::env::temp_dir().join(format!("lenswright-tts-{stamp}.wav"));
     tokio::fs::write(&text_file, &req.input)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
 
     let result = if cfg!(windows) {
-        let script = std::env::temp_dir().join(format!("lw-tts-{stamp}.ps1"));
+        let script = std::env::temp_dir().join(format!("lenswright-tts-{stamp}.ps1"));
         let rate = ((req.speed.clamp(0.5, 2.0) - 1.0) * 5.0).round() as i32;
         // Windows PowerShell reads a script as UTF-8 only with this mark.
         let text = format!(
@@ -954,7 +954,7 @@ mod tests {
 
     #[test]
     fn the_chosen_whisper_model_is_the_one_that_runs() {
-        let dir = std::env::temp_dir().join(format!("lw-whisper-pick-{}", stamp()));
+        let dir = std::env::temp_dir().join(format!("lenswright-whisper-pick-{}", stamp()));
         for (id, file, size) in [
             ("whisper-large-v3", "ggml-large-v3.bin", 30),
             ("whisper-large-v3-turbo", "ggml-large-v3-turbo-q5_0.bin", 5),
@@ -1055,7 +1055,7 @@ mod tests {
 
     #[test]
     fn whisper_model_search_prefers_an_explicit_name() {
-        let dir = std::env::temp_dir().join(format!("lw-asr-{}", stamp()));
+        let dir = std::env::temp_dir().join(format!("lenswright-asr-{}", stamp()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("ggml-tiny.bin"), b"t").unwrap();
         std::fs::write(dir.join("ggml-large.bin"), vec![0u8; 8]).unwrap();

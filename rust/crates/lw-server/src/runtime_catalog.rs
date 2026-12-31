@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn install_requires_confirmation_before_download() {
-        let dir = std::env::temp_dir().join(format!("lw-cat-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lenswright-cat-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let err = tokio::runtime::Runtime::new()
             .unwrap()
@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn list_reports_packages_without_downloading() {
-        let dir = std::env::temp_dir().join(format!("lw-cat-list-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lenswright-cat-list-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let value = list(&dir);
         let packages = value["packages"].as_array().unwrap();

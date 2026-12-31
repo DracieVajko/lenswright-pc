@@ -550,7 +550,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("lw-moe-mmap-{stamp}.bin"));
+        let path = std::env::temp_dir().join(format!("lenswright-moe-mmap-{stamp}.bin"));
         let data: Vec<u8> = (0..4096).map(|i| (i % 253) as u8).collect();
         std::fs::write(&path, &data).unwrap();
         let reader = MappedReader::open(&path, lw_mmap::MapStrategy::LowMemory).unwrap();

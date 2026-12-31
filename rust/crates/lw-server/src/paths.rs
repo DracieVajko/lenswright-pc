@@ -41,7 +41,7 @@ mod tests {
 
     #[test]
     fn a_fresh_copy_keeps_models_in_the_data_folder() {
-        let data = std::env::temp_dir().join(format!("lw-paths-{}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("lenswright-paths-{}", std::process::id()));
         std::fs::create_dir_all(data.join("saved")).unwrap();
         if std::env::var_os("LENS_MODELS_DIR").is_none() {
             assert_eq!(models_dir(None, None, &data), data.join("models"));

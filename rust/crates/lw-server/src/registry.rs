@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn inventory_marks_missing_but_never_invents() {
-        let dir = std::env::temp_dir().join(format!("lw-runtime-{}", session_id()));
+        let dir = std::env::temp_dir().join(format!("lenswright-runtime-{}", session_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("sd.json");
         std::fs::write(&path, manifest().to_string()).unwrap();
@@ -397,7 +397,7 @@ mod tests {
         assert!(validate_benchmark(&bad)
             .iter()
             .any(|p| p.contains("hex digest")));
-        let store = std::env::temp_dir().join(format!("lw-bench-{}.jsonl", session_id()));
+        let store = std::env::temp_dir().join(format!("lenswright-bench-{}.jsonl", session_id()));
         let saved = record_benchmark(&benchmark(), &store).unwrap();
         assert_eq!(saved["validated"], false);
         assert_eq!(list_benchmarks(&store, Some("image"), 10).len(), 1);

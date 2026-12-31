@@ -112,8 +112,8 @@ pub async fn transcribe_pcm(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let wav = std::env::temp_dir().join(format!("lw-rt-{stamp}.wav"));
-    let prefix = std::env::temp_dir().join(format!("lw-rt-{stamp}"));
+    let wav = std::env::temp_dir().join(format!("lenswright-rt-{stamp}.wav"));
+    let prefix = std::env::temp_dir().join(format!("lenswright-rt-{stamp}"));
     std::fs::write(&wav, wav_bytes(&audio, TARGET_RATE)).map_err(|e| e.to_string())?;
     let language = if language.trim().is_empty() {
         "auto"

@@ -168,7 +168,7 @@ class BlenderBridge:
     def screenshot(self, max_size: int = 800) -> dict[str, Any]:
         """Ask Blender for a viewport PNG, then read it on this (same) machine."""
         size = max(64, min(int(max_size), 4096))
-        fd, tmp = tempfile.mkstemp(prefix="lw-blender-", suffix=".png")
+        fd, tmp = tempfile.mkstemp(prefix="lenswright-blender-", suffix=".png")
         os.close(fd)
         try:
             result = self._request(

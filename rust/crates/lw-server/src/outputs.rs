@@ -254,7 +254,7 @@ mod tests {
     use super::*;
 
     fn tmp() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lw-outputs-{}", nanos()));
+        let dir = std::env::temp_dir().join(format!("lenswright-outputs-{}", nanos()));
         fs::create_dir_all(&dir).unwrap();
         dir
     }

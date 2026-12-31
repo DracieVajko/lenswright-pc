@@ -181,7 +181,7 @@ mod tests {
         {
             return;
         }
-        let data = std::env::temp_dir().join(format!("lw-gui-lan-{}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("lenswright-gui-lan-{}", std::process::id()));
         std::fs::create_dir_all(&data).unwrap();
         let launch = || start(data.join("models"), data.clone(), 0, true, 30).unwrap();
 

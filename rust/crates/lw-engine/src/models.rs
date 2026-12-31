@@ -286,7 +286,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("lw-engine-{name}-{stamp}"));
+        let dir = std::env::temp_dir().join(format!("lenswright-engine-{name}-{stamp}"));
         fs::create_dir_all(&dir).unwrap();
         dir
     }

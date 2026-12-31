@@ -508,5 +508,15 @@
   "The live transcript did not start. The recording goes on; write it down afterwards.": "La trascrizione dal vivo non è partita. La registrazione continua; trascrivila dopo.",
   "Paste": "Incolla",
   "Cut": "Taglia",
-  "Hide": "Nascondi"
+  "Hide": "Nascondi",
+  "Temporary files": "File temporanei",
+  "Only Lenswright's own temporary files. Models, settings, outputs and your files stay.": "Solo i file temporanei di Lenswright. Modelli, impostazioni, risultati e i tuoi file restano.",
+  "Temporary files take {}.": "I file temporanei occupano {}.",
+  "Measuring…": "Misurazione…",
+  "Freed {}.": "Liberati {}.",
+  "Some files are in use and stayed.": "Alcuni file sono in uso e sono rimasti.",
+  "Wait until the running work ends.": "Attendi la fine del lavoro in corso.",
+  "Remove temporary files": "Rimuovi file temporanei",
+  "Remove temporary files?": "Rimuovere i file temporanei?",
+  "{} will be freed. This cannot be undone.": "Verranno liberati {}. L'operazione non può essere annullata."
 }

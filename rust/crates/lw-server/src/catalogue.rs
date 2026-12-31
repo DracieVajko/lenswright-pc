@@ -782,7 +782,7 @@ mod tests {
     }
 
     fn catalogue_json_for_test() -> Value {
-        let dir = std::env::temp_dir().join("lw-catalogue-empty-models");
+        let dir = std::env::temp_dir().join("lenswright-catalogue-empty-models");
         std::fs::create_dir_all(&dir).unwrap();
         let state = AppState::new(&dir);
         let value = catalogue_json(&state, &profile());
@@ -833,7 +833,7 @@ mod tests {
 
     #[test]
     fn find_path_rejects_traversal() {
-        let dir = std::env::temp_dir().join("lw-catalog-test");
+        let dir = std::env::temp_dir().join("lenswright-catalog-test");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.gguf"), b"x").unwrap();
         assert!(find_path(&dir, "a.gguf").is_some());
@@ -847,7 +847,7 @@ mod tests {
     #[test]
     fn for_state_marks_configured_engines_and_checks_known_runtime_ids() {
         let dir = std::env::temp_dir().join(format!(
-            "lw-catalog-profile-{}",
+            "lenswright-catalog-profile-{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_nanos())

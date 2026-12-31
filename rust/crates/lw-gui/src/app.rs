@@ -392,6 +392,16 @@ pub struct App {
     pub install: Job<Value>,
     pub test_llm: Job<String>,
     pub test_hf: Job<String>,
+    pub temp: TempFiles,
+}
+
+/// Settings > Remove temporary files: the size found, what was freed, and
+/// the answer of the thread that measures or removes.
+#[derive(Default)]
+pub struct TempFiles {
+    pub size: Option<lw_server::tempclean::Report>,
+    pub freed: Option<lw_server::tempclean::Report>,
+    pub waiting: Option<std::sync::mpsc::Receiver<(bool, lw_server::tempclean::Report)>>,
 }
 
 /// Something that needs a yes first.
@@ -521,6 +531,7 @@ impl App {
             checked: Instant::now(),
             test_llm: Job::default(),
             test_hf: Job::default(),
+            temp: TempFiles::default(),
         };
         if let Some(making) = app.native.making.clone() {
             app.image_model = making.model;

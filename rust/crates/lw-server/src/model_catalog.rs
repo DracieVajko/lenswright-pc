@@ -239,7 +239,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("lw-cat-{stamp}"));
+        let root = std::env::temp_dir().join(format!("lenswright-cat-{stamp}"));
         std::fs::create_dir_all(root.join("DreamShaper_8")).unwrap();
         std::fs::write(
             root.join("DreamShaper_8").join("model.safetensors"),

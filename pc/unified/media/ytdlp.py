@@ -62,13 +62,17 @@ def download_audio(url: str, tmpdir: str | None = None, timeout: int = 600) -> s
     validate_url(url)
     if not _have_ytdlp():
         raise YtDlpMissing("pip install yt-dlp or the yt-dlp binary (https://github.com/yt-dlp/yt-dlp)")
-    td = tmpdir or tempfile.mkdtemp(prefix="ytdlp_")
+    td = tmpdir or tempfile.mkdtemp(prefix="lenswright-ytdlp-")
     Path(td).mkdir(parents=True, exist_ok=True)
     try:
         return _run(url, td)
-    except subprocess.TimeoutExpired:
-        raise DownloadFailed("yt-dlp timeout")
-    except Exception as e:
-        if isinstance(e, (YtDlpMissing, DownloadFailed)):
+    except BaseException as e:
+        # Our own folder goes on any failure; the caller removes it on success.
+        if tmpdir is None:
+            import shutil
+            shutil.rmtree(td, ignore_errors=True)
+        if isinstance(e, subprocess.TimeoutExpired):
+            raise DownloadFailed("yt-dlp timeout")
+        if isinstance(e, (YtDlpMissing, DownloadFailed)) or not isinstance(e, Exception):
             raise
         raise DownloadFailed(str(e)[:400])

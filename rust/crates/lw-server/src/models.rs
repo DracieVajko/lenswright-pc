@@ -761,7 +761,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!("lw-models-{stamp}"));
+        let root = std::env::temp_dir().join(format!("lenswright-models-{stamp}"));
         std::fs::create_dir_all(&root).unwrap();
         (
             ModelManager::new(&root, root.join("custom_models.json")),
@@ -1016,7 +1016,7 @@ mod tests {
 
     #[test]
     fn sha256_matches_known_value() {
-        let path = std::env::temp_dir().join("lw-sha-test.bin");
+        let path = std::env::temp_dir().join("lenswright-sha-test.bin");
         std::fs::write(&path, b"abc").unwrap();
         assert_eq!(
             sha256_file(&path).unwrap(),

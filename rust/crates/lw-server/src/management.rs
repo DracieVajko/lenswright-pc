@@ -339,7 +339,7 @@ mod tests {
 
     #[test]
     fn ai_upscaling_is_offered_only_when_it_can_run() {
-        let dir = std::env::temp_dir().join(format!("lw-vendors-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lenswright-vendors-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut state = crate::AppState::with_data_dir(&dir, dir.join("data"));
         state.sd_cli = Some(dir.join("sd-cli"));
