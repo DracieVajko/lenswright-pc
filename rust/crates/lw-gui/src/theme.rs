@@ -564,13 +564,14 @@ pub fn text_field(
             ui.data_mut(|d| d.insert_temp(shown_id, !shown));
         }
     }
-    let response = ui.add(
-        edit.desired_width(f32::INFINITY)
-            .margin(Margin::symmetric(10.0, 8.0))
-            .text_color(ink())
-            .hint_text(RichText::new(tr(placeholder)).color(muted())),
-    )
-    .labelled_by(label.id);
+    let response = ui
+        .add(
+            edit.desired_width(f32::INFINITY)
+                .margin(Margin::symmetric(10.0, 8.0))
+                .text_color(ink())
+                .hint_text(RichText::new(tr(placeholder)).color(muted())),
+        )
+        .labelled_by(label.id);
     clipboard_menu(&response, secret && !shown);
     response
 }
