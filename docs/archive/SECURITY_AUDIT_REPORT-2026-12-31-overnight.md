@@ -77,7 +77,7 @@ Manuálne review (zdroj): `rust/crates/lw-server/src/auth.rs`, `origin.rs`, `out
 - `rust/crates/lw-server/src/update.rs` — retry git bez proxy pri mŕtvom localhost proxy.
 - `rust/crates/lw-gui/src/app.rs`, `screens/mod.rs`, `screens/sound.rs`, `screens/pictures.rs` — folder batch + auto-engine install.
 - `rust/crates/lw-server/src/catalogue.rs` + `data/catalogue/*` + GUI — description/languages/use_for metadata, filtrovanie nestiahnuteľných.
-- `OVERNIGHT-NOTES.md`, `SECURITY_AUDIT_REPORT.md` — záznamy.
+- `docs/archive/OVERNIGHT-NOTES-2026-12-31.md`, `docs/archive/SECURITY_AUDIT_REPORT-2026-12-31-overnight.md` — záznamy.
 
 ## F. Verifikácia
 
