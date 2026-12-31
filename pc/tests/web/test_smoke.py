@@ -12,7 +12,7 @@ pytestmark = pytest.mark.ui
 
 
 def test_all_tabs_open_without_js_errors(page):
-    """The 13 tabs must each show their panel and log no page errors."""
+    """The 12 tabs must each show their panel and log no page errors."""
     for name, sel in all_tab_selectors().items():
         page.click(sel)
         page.wait_for_timeout(120)

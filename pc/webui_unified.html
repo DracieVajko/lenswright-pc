@@ -1713,7 +1713,7 @@ const PAGES = {
 document.addEventListener('keydown', function(e){
   const tab = e.target.closest && e.target.closest('[role=tab]');
   if (!tab || e.altKey || e.ctrlKey || e.metaKey) return;
-  const all = Array.from((tab.closest('.sidebar') || tab.closest('[role=tablist]')).querySelectorAll('[role=tab]'));
+  const all = Array.from((tab.closest('.sidebar') || tab.closest('[role=tablist]')).querySelectorAll('[role=tab]')).filter(x => x.offsetParent);
   const step = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}[e.key];
   const next = step ? all[(all.indexOf(tab) + step + all.length) % all.length]
     : e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : null;
