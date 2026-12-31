@@ -435,5 +435,8 @@
   "The text model used something that is not allowed ({}). Try again or describe it differently.": "Текстова модель використала щось недозволене ({}). Спробуйте знову або опишіть інакше.",
   "No open Blender answers. Start Blender, switch on the add-on MCP for Blender and connect it.": "Жоден відкритий Blender не відповідає. Запустіть Blender, увімкніть додаток MCP for Blender і підключіть його.",
   "Blender did not take the object: {}": "Blender не прийняв предмет: {}",
-  "The connection to the download server failed: {}": "Не вдалося з'єднатися із сервером завантажень: {}"
+  "The connection to the download server failed: {}": "Не вдалося з'єднатися із сервером завантажень: {}",
+  "Paste": "Вставити",
+  "Cut": "Вирізати",
+  "Hide": "Сховати"
 }

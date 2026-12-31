@@ -435,5 +435,8 @@
   "The text model used something that is not allowed ({}). Try again or describe it differently.": "El modelo de texto usó algo que no está permitido ({}). Inténtalo de nuevo o descríbelo de otra manera.",
   "No open Blender answers. Start Blender, switch on the add-on MCP for Blender and connect it.": "Ningún Blender abierto responde. Inicia Blender, activa el complemento MCP for Blender y conéctalo.",
   "Blender did not take the object: {}": "Blender no aceptó el objeto: {}",
-  "The connection to the download server failed: {}": "Falló la conexión con el servidor de descargas: {}"
+  "The connection to the download server failed: {}": "Falló la conexión con el servidor de descargas: {}",
+  "Paste": "Pegar",
+  "Cut": "Cortar",
+  "Hide": "Ocultar"
 }

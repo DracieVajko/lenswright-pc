@@ -435,5 +435,8 @@
   "The text model used something that is not allowed ({}). Try again or describe it differently.": "A szövegmodell valami nem engedélyezettet használt ({}). Próbálja újra, vagy írja le másképp.",
   "No open Blender answers. Start Blender, switch on the add-on MCP for Blender and connect it.": "Egyetlen nyitott Blender sem válaszol. Indítsa el a Blendert, kapcsolja be az MCP for Blender bővítményt, és csatlakoztassa.",
   "Blender did not take the object: {}": "A Blender nem fogadta el a tárgyat: {}",
-  "The connection to the download server failed: {}": "Nem sikerült kapcsolódni a letöltési kiszolgálóhoz: {}"
+  "The connection to the download server failed: {}": "Nem sikerült kapcsolódni a letöltési kiszolgálóhoz: {}",
+  "Paste": "Beillesztés",
+  "Cut": "Kivágás",
+  "Hide": "Elrejtés"
 }
