@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn a_recording_is_transcribed_once() {
-        let dir = std::env::temp_dir().join(format!("lw-tasks-once-{}", nanos()));
+        let dir = std::env::temp_dir().join(format!("lenswright-tasks-once-{}", nanos()));
         std::fs::create_dir_all(&dir).unwrap();
         let recording = dir.join("talk.mp3");
         std::fs::write(&recording, b"x").unwrap();
@@ -744,7 +744,7 @@ mod tests {
     /// A saved schedule used to stay silent forever after a restart.
     #[test]
     fn a_schedule_survives_a_restart() {
-        let path = std::env::temp_dir().join(format!("lw-tasks-restart-{}.json", nanos()));
+        let path = std::env::temp_dir().join(format!("lenswright-tasks-restart-{}.json", nanos()));
         let registry = TaskRegistry::new(path.clone());
         registry
             .add(task(json!({"type": "interval", "minutes": 5})))
@@ -773,7 +773,7 @@ mod tests {
 
     #[test]
     fn registry_persists_and_deletes() {
-        let path = std::env::temp_dir().join(format!("lw-tasks-{}.json", nanos()));
+        let path = std::env::temp_dir().join(format!("lenswright-tasks-{}.json", nanos()));
         let reg = TaskRegistry::new(path.clone());
         reg.add(task(json!({"type": "manual"}))).unwrap();
         assert_eq!(reg.list().len(), 1);
@@ -786,7 +786,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_runs_check_folder_and_save_output() {
-        let dir = std::env::temp_dir().join(format!("lw-task-exec-{}", nanos()));
+        let dir = std::env::temp_dir().join(format!("lenswright-task-exec-{}", nanos()));
         std::fs::create_dir_all(dir.join("in")).unwrap();
         std::fs::write(dir.join("in").join("a.mp3"), b"a").unwrap();
         let mut state = crate::AppState::new(&dir);
@@ -812,7 +812,7 @@ mod tests {
 
     #[tokio::test]
     async fn delete_source_skips_on_error_and_only_deletes_saved_sources() {
-        let dir = std::env::temp_dir().join(format!("lw-task-del-{}", nanos()));
+        let dir = std::env::temp_dir().join(format!("lenswright-task-del-{}", nanos()));
         std::fs::create_dir_all(dir.join("in")).unwrap();
         std::fs::write(dir.join("in").join("a.mp3"), b"a").unwrap();
         std::fs::write(dir.join("in").join("b.mp3"), b"b").unwrap();
@@ -861,7 +861,7 @@ mod tests {
 
     #[test]
     fn check_folder_collects_matching_files() {
-        let dir = std::env::temp_dir().join(format!("lw-task-files-{}", nanos()));
+        let dir = std::env::temp_dir().join(format!("lenswright-task-files-{}", nanos()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.mp3"), b"a").unwrap();
         std::fs::write(dir.join("b.txt"), b"b").unwrap();

@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn a_voice_model_needs_both_files() {
-        let root = std::env::temp_dir().join(format!("lw-voices-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lenswright-voices-{}", std::process::id()));
         let folder = root.join("zonos3-mini-tts");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("ZONOS3-Mini-Q8_0.gguf"), b"model").unwrap();

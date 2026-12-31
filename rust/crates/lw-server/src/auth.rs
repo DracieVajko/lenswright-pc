@@ -195,7 +195,8 @@ mod tests {
 
     #[test]
     fn a_token_saved_in_settings_is_used_and_cannot_be_cleared_on_the_lan() {
-        let path = std::env::temp_dir().join(format!("lw-auth-{}.json", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("lenswright-auth-{}.json", std::process::id()));
         let store = SecretsStore::new(&path);
         store
             .save(&json!({"api_token": "test-token-7777"}))

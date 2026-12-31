@@ -964,7 +964,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_system_wide_start_menu_entry_counts_as_registered() {
-        let root = std::env::temp_dir().join(format!("lw-start-menu-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("lenswright-start-menu-{}", std::process::id()));
         let (system, user) = (root.join("system"), root.join("user"));
         let found = || imp::start_menu_entry(Some(&system), Some(&user)).unwrap();
         assert!(found().starts_with(&user));

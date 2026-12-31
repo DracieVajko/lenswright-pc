@@ -231,7 +231,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("lw-secrets-{stamp}.json"))
+        std::env::temp_dir().join(format!("lenswright-secrets-{stamp}.json"))
     }
 
     #[test]

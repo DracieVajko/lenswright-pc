@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn docx_zip_container_is_read() {
-        let path = std::env::temp_dir().join(format!("lw-docx-{}.docx", stamp()));
+        let path = std::env::temp_dir().join(format!("lenswright-docx-{}.docx", stamp()));
         {
             let file = std::fs::File::create(&path).unwrap();
             let mut zip = zip::ZipWriter::new(file);

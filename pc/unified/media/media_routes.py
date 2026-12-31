@@ -628,7 +628,7 @@ async def video_analyze(
             return JSONResponse(status_code=400, content={
                 "error": f"invalid transcript_file: {str(e)[:200]}"})
 
-    work_dir = Path(tempfile.mkdtemp(prefix="lw-video-upload-"))
+    work_dir = Path(tempfile.mkdtemp(prefix="lenswright-video-upload-"))
     input_path = work_dir / f"input{suffix or '.mp4'}"
     size = 0
     try:
@@ -3216,7 +3216,7 @@ async def generate_3d(req: CadRequest):
             "error": "the model did not return a CAD script",
             "reply": (reply or "")[:800]})
 
-    out = Path(tempfile.gettempdir()) / f"lw-cad-{rid}-{uuid.uuid4().hex[:6]}{cad_tools.FORMATS[fmt]}"
+    out = Path(tempfile.gettempdir()) / f"lenswright-cad-{rid}-{uuid.uuid4().hex[:6]}{cad_tools.FORMATS[fmt]}"
     try:
         ok, detail = await asyncio.to_thread(cad_tools.run_script, code, out, fmt, req.timeout)
         if not ok:

@@ -1950,7 +1950,7 @@ async fn paint(state: &AppState, req: ImageRequest, job: &str) -> Result<Value, 
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let out = std::env::temp_dir().join(format!("lw-sd-{stamp}.png"));
+    let out = std::env::temp_dir().join(format!("lenswright-sd-{stamp}.png"));
     let first = seed_or_new(req.seed);
     let mut sd = SdRequest {
         model: model.clone(),
@@ -2088,7 +2088,7 @@ async fn run_les(
     let (model, mmproj) = resolve_les_pair(state, model_id).ok_or_else(|| model_missing("text"))?;
     let _running = state.active.start("llama.cpp", &model);
     let log = std::env::temp_dir().join(format!(
-        "lw-les-{}.log",
+        "lenswright-les-{}.log",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -2155,7 +2155,7 @@ fn decode_image_to_temp(image: &str) -> Result<PathBuf, ApiError> {
         return Err(ApiError::BadRequest("image is empty".into()));
     }
     let path = std::env::temp_dir().join(format!(
-        "lw-vision-{}.png",
+        "lenswright-vision-{}.png",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -2559,7 +2559,7 @@ mod tests {
         // Parallel tests can share one clock tick; the counter keeps the
         // directories distinct so state never leaks between tests.
         let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("lw-server-{stamp}-{seq}"));
+        let dir = std::env::temp_dir().join(format!("lenswright-server-{stamp}-{seq}"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("sd15.gguf"), b"x").unwrap();
         dir

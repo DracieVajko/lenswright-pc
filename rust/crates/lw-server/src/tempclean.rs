@@ -1,8 +1,10 @@
 //! Lenswright's own temporary files.
 //!
-//! Everything the app puts in the system temp folder starts with `lw-` or
-//! `lenswright` (the Python engines keep theirs in `lenswright-tmp`). Only
-//! those top-level entries are measured or removed: never models, settings,
+//! Everything the app puts in the system temp folder starts with
+//! `lenswright` (the Python engines keep theirs in `lenswright-tmp`). Older
+//! builds used `lw-…` names; only the exact ones they made are matched, never
+//! a bare `lw-`, which other software may use too. Only those top-level
+//! entries are measured or removed: never models, settings,
 //! outputs or anything else. Links and junctions are never followed, and a
 //! file another program holds open is skipped, not an error.
 
@@ -10,8 +12,32 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// Name prefixes of entries in the temp folder that belong to Lenswright.
-pub const PREFIXES: &[&str] = &["lw-", "lenswright"];
+/// Name prefix of entries in the temp folder that belong to Lenswright.
+pub const PREFIX: &str = "lenswright";
+
+/// Exact name starts that older builds used in the temp folder, each followed
+/// by a number (time stamp or process id). Nothing else starting with `lw-`
+/// is touched.
+pub const LEGACY: &[&str] = &[
+    "lw-up-",
+    "lw-out-",
+    "lw-pass-",
+    "lw-asr-",
+    "lw-tts-",
+    "lw-sd-",
+    "lw-les-",
+    "lw-vision-",
+    "lw-img-",
+    "lw-img-out-",
+    "lw-img-x4-",
+    "lw-img-pad-",
+    "lw-mask-",
+    "lw-3d-",
+    "lw-blender-",
+    "lw-cad-",
+    "lw-video-",
+    "lw-video-upload-",
+];
 
 /// Leftovers this old are removed when the app starts.
 pub const STARTUP_AGE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -38,7 +64,13 @@ pub fn default_root() -> PathBuf {
 
 fn owned(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    PREFIXES.iter().any(|p| lower.starts_with(p))
+    if lower.starts_with(PREFIX) {
+        return true;
+    }
+    // A legacy name must go on after its start: `lw-out-123.png`, never `lw-` alone.
+    LEGACY
+        .iter()
+        .any(|p| lower.strip_prefix(p).is_some_and(|rest| !rest.is_empty()))
 }
 
 /// Own entries directly in `root` that are older than `min_age`. Links are
@@ -154,6 +186,10 @@ mod tests {
         fs::write(root.join("outputs/pic.png"), b"x").unwrap();
         fs::write(root.join("my-notes.txt"), b"x").unwrap();
         fs::write(root.join("tmp1234"), b"x").unwrap();
+        // Other software's `lw-` names, and a bare `lw-`.
+        fs::write(root.join("lw-other-tool.log"), b"x").unwrap();
+        fs::write(root.join("lw-out-"), b"x").unwrap();
+        fs::write(root.join("lw-"), b"x").unwrap();
 
         let seen = measure(&root, Duration::ZERO);
         assert_eq!(
@@ -174,6 +210,9 @@ mod tests {
             "outputs/pic.png",
             "my-notes.txt",
             "tmp1234",
+            "lw-other-tool.log",
+            "lw-out-",
+            "lw-",
         ] {
             assert!(root.join(kept).exists(), "{kept} was removed");
         }
@@ -183,9 +222,9 @@ mod tests {
     #[test]
     fn young_entries_stay() {
         let root = fake_root("young");
-        fs::write(root.join("lw-now.txt"), b"x").unwrap();
+        fs::write(root.join("lenswright-now.txt"), b"x").unwrap();
         assert_eq!(clean(&root, STARTUP_AGE).items, 0);
-        assert!(root.join("lw-now.txt").exists());
+        assert!(root.join("lenswright-now.txt").exists());
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -200,7 +239,7 @@ mod tests {
     fn file_in_use_is_skipped() {
         use std::os::windows::fs::OpenOptionsExt;
         let root = fake_root("locked");
-        let path = root.join("lw-locked.bin");
+        let path = root.join("lenswright-locked.bin");
         fs::write(&path, vec![0u8; 10]).unwrap();
         // No sharing: delete fails while this handle is open.
         let handle = fs::OpenOptions::new()
@@ -222,9 +261,9 @@ mod tests {
         let outside = fake_root("links-outside");
         fs::write(outside.join("precious.txt"), b"keep").unwrap();
         // A link inside an own folder, and an own-named link at the top.
-        fs::create_dir_all(root.join("lw-work")).unwrap();
-        let made = link_dir(&outside, &root.join("lw-work/link"))
-            && link_dir(&outside, &root.join("lw-top-link"));
+        fs::create_dir_all(root.join("lenswright-work")).unwrap();
+        let made = link_dir(&outside, &root.join("lenswright-work/link"))
+            && link_dir(&outside, &root.join("lenswright-top-link"));
         if !made {
             eprintln!("no permission to make links; skipped");
             return;

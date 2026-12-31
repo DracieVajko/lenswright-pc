@@ -454,7 +454,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "lw-pkg-{}-{stamp}-{}",
+            "lenswright-pkg-{}-{stamp}-{}",
             std::process::id(),
             SEQ.fetch_add(1, Ordering::Relaxed)
         ));
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn progress_is_known_to_everyone_while_a_package_installs() {
-        let root = std::env::temp_dir().join(format!("lw-progress-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lenswright-progress-{}", std::process::id()));
         assert_eq!(progress(&root, "rt"), None);
         let busy = Installing::start(&root, "rt", 200).unwrap();
         assert_eq!(progress(&root, "rt"), Some(0));

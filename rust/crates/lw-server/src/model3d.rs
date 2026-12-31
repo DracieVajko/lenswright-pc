@@ -396,7 +396,7 @@ pub(crate) fn work_folder() -> std::io::Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = format!("lw-3d-{}-{nanos}-{count}", std::process::id());
+    let name = format!("lenswright-3d-{}-{nanos}-{count}", std::process::id());
     let folder = std::env::temp_dir().join(name);
     // Fails when it already exists.
     std::fs::create_dir(&folder)?;
@@ -632,7 +632,7 @@ mod tests {
 
     #[test]
     fn only_finished_models_are_opened() {
-        let dir = std::env::temp_dir().join(format!("lw-3d-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("lenswright-3d-test-{}", std::process::id()));
         let state = AppState::with_data_dir(dir.join("models"), dir.join("data"));
         let row = state.outputs.store("model", ".glb", b"x", "a").unwrap();
         let rel = row["path"].as_str().unwrap();

@@ -276,8 +276,8 @@ async fn upscale_image(state: &AppState, req: &ImageOpRequest) -> Result<Value, 
     let image = decode_b64(&req.image, "image")?;
     let mut temp = Temp(Vec::new());
     let stamp = stamp();
-    let input = temp.file(format!("lw-img-{stamp}.png"));
-    let output = temp.file(format!("lw-img-out-{stamp}.png"));
+    let input = temp.file(format!("lenswright-img-{stamp}.png"));
+    let output = temp.file(format!("lenswright-img-out-{stamp}.png"));
     tokio::fs::write(&input, &image)
         .await
         .map_err(|e| ApiError::Internal(format!("cannot stage image: {e}")))?;
@@ -302,7 +302,7 @@ async fn upscale_image(state: &AppState, req: &ImageOpRequest) -> Result<Value, 
     let upscaler = wanted.or_else(|| find_upscaler(&state.models_dir));
     let (source, times, engine) = match (state.sd_cli_path(), upscaler) {
         (Some(cli), Some(model)) => {
-            let large = temp.file(format!("lw-img-x4-{stamp}.png"));
+            let large = temp.file(format!("lenswright-img-x4-{stamp}.png"));
             let args = lw_engine::sd::upscale_args(&model, &input, &large);
             let _running = state.active.start("stable-diffusion.cpp", &model);
             let result = run(&cli, &args, &[], state.timeout)
@@ -454,8 +454,8 @@ async fn diffusion_op(
     let (mut width, mut height) = req.dimensions()?;
     let stamp = stamp();
     let mut temp = Temp(Vec::new());
-    let mut input = temp.file(format!("lw-img-{stamp}.png"));
-    let output = temp.file(format!("lw-img-out-{stamp}.png"));
+    let mut input = temp.file(format!("lenswright-img-{stamp}.png"));
+    let output = temp.file(format!("lenswright-img-out-{stamp}.png"));
     tokio::fs::write(&input, &image)
         .await
         .map_err(|e| ApiError::Internal(format!("cannot stage image: {e}")))?;
@@ -491,7 +491,7 @@ async fn diffusion_op(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))??;
         (width, height) = size;
-        let mask_file = temp.file(format!("lw-mask-{stamp}.png"));
+        let mask_file = temp.file(format!("lenswright-mask-{stamp}.png"));
         for (file, bytes) in [(&input, small), (&mask_file, small_area)] {
             tokio::fs::write(file, bytes)
                 .await
@@ -500,15 +500,15 @@ async fn diffusion_op(
         mask = Some(mask_file);
         original = Some((photo, area));
     } else if op == Op::Outpaint {
-        let padded = temp.file(format!("lw-img-pad-{stamp}.png"));
-        let mask_file = temp.file(format!("lw-mask-{stamp}.png"));
+        let padded = temp.file(format!("lenswright-img-pad-{stamp}.png"));
+        let mask_file = temp.file(format!("lenswright-mask-{stamp}.png"));
         let (picture, white) = outpaint_filters(width, height);
         picture_filter(state, &input, &picture, &padded).await?;
         picture_filter(state, &input, &white, &mask_file).await?;
         input = padded;
         mask = Some(mask_file);
     } else if !req.mask.trim().is_empty() {
-        let mask_file = temp.file(format!("lw-mask-{stamp}.png"));
+        let mask_file = temp.file(format!("lenswright-mask-{stamp}.png"));
         tokio::fs::write(&mask_file, decode_b64(&req.mask, "mask")?)
             .await
             .map_err(|e| ApiError::Internal(format!("cannot stage mask: {e}")))?;
@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn an_upscaler_is_found_by_name_in_subfolders() {
-        let root = std::env::temp_dir().join(format!("lw-esrgan-{}", stamp()));
+        let root = std::env::temp_dir().join(format!("lenswright-esrgan-{}", stamp()));
         std::fs::create_dir_all(root.join("up")).unwrap();
         std::fs::write(root.join("sd15.gguf"), "x").unwrap();
         std::fs::write(root.join("up/RealESRGAN_x4plus.txt"), "x").unwrap();

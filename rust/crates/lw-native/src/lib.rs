@@ -113,7 +113,7 @@ mod tests {
     use super::*;
 
     fn config() -> Config {
-        let root = std::env::temp_dir().join(format!("lw-native-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lenswright-native-{}", std::process::id()));
         Config {
             models_dir: root.join("models"),
             data_dir: root.join("data"),

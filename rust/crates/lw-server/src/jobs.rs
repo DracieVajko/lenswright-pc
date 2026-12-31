@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn persists_and_reloads() {
-        let path = std::env::temp_dir().join(format!("lw-jobs-{}.jsonl", nanos()));
+        let path = std::env::temp_dir().join(format!("lenswright-jobs-{}.jsonl", nanos()));
         {
             let reg = JobRegistry::with_file(path.clone());
             let id = reg.start("image");

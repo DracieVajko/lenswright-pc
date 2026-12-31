@@ -169,7 +169,7 @@ mod tests {
             .unwrap()
             .as_nanos();
         let path = std::env::temp_dir().join(format!(
-            "lw-mmap-{stamp}-{}.bin",
+            "lenswright-mmap-{stamp}-{}.bin",
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         let data: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
@@ -213,7 +213,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let empty = std::env::temp_dir().join(format!("lw-mmap-empty-{stamp}.bin"));
+        let empty = std::env::temp_dir().join(format!("lenswright-mmap-empty-{stamp}.bin"));
         File::create(&empty).unwrap();
         assert!(MappedModel::open(&empty, MapStrategy::LowMemory).is_err());
         assert!(MappedModel::open(empty.with_extension("missing"), MapStrategy::Standard).is_err());

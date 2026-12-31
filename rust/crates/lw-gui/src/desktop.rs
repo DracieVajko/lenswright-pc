@@ -1013,7 +1013,8 @@ mod tests {
     fn shortcut_stamp_tracks_the_exe_path() {
         let stamp = shortcut_stamp(Path::new(r"C:\Apps\lenswright.exe"));
         assert!(stamp.contains("lenswright.exe"));
-        let dir = std::env::temp_dir().join(format!("lw-desktop-stamp-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("lenswright-desktop-stamp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let lnk = dir.join("Lenswright.lnk");
