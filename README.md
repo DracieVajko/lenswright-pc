@@ -2,7 +2,7 @@
 
 Local-first AI workbench for the PC (Windows, macOS, Linux). One
 OpenAI-compatible server, one model catalogue, one WebUI - everything runs on
-your own hardware. Version **0.9.6**.
+your own hardware. Version **0.9.7**.
 
 **Repository:** `DracieVajko/lenswright-pc` · **Android app:**
 [DracieVajko/lenswright-android](https://github.com/DracieVajko/lenswright-android).
@@ -31,11 +31,11 @@ Download a file from
 
 | System | File | How |
 |---|---|---|
-| Windows 10/11 | `Lenswright-0.9.6-windows-x64-setup.exe` | Run it. It installs for all users (asks for an administrator), adds Lenswright to the Start menu and to Settings > Apps, and can start it at sign-in or as a background service |
-| Windows, without installing | `Lenswright-0.9.6-windows-x64-portable.zip` | Unpack it anywhere and start `lenswright.exe` |
-| macOS (Apple silicon) | `Lenswright-0.9.6-macos-arm64.dmg` or `.zip` | Drag Lenswright to Applications |
-| macOS (Intel) | `Lenswright-0.9.6-macos-x64.dmg` or `.zip` | The same; see the engines below |
-| Linux x64 / arm64 | `Lenswright-0.9.6-linux-x64.tar.gz` / `-linux-arm64.tar.gz` | Unpack, run `./install-desktop.sh` once so that it appears among your applications, then start `lenswright`. `./uninstall-desktop.sh` takes it out again. Needs GTK 3, libayatana-appindicator3, libxdo and ALSA |
+| Windows 10/11 | `Lenswright-0.9.7-windows-x64-setup.exe` | Run it. It installs for all users (asks for an administrator), adds Lenswright to the Start menu and to Settings > Apps, and can start it at sign-in or as a background service |
+| Windows, without installing | `Lenswright-0.9.7-windows-x64-portable.zip` | Unpack it anywhere and start `lenswright.exe` |
+| macOS (Apple silicon) | `Lenswright-0.9.7-macos-arm64.dmg` or `.zip` | Drag Lenswright to Applications |
+| macOS (Intel) | `Lenswright-0.9.7-macos-x64.dmg` or `.zip` | The same; see the engines below |
+| Linux x64 / arm64 | `Lenswright-0.9.7-linux-x64.tar.gz` / `-linux-arm64.tar.gz` | Unpack, run `./install-desktop.sh` once so that it appears among your applications, then start `lenswright`. `./uninstall-desktop.sh` takes it out again. Needs GTK 3, libayatana-appindicator3, libxdo and ALSA |
 
 Every file has a `.sha256` file next to it. The files are not signed with a
 paid certificate, so Windows SmartScreen and macOS warn at the first start: on
@@ -73,7 +73,7 @@ cd lenswright-pc
 .\build_lw_native.ps1          # builds lw-native.exe and the native app lenswright.exe
 # optional: the full system installer (Program Files + all-users Start
 # Menu + Settings > Apps entry), needs Inno Setup 6:
-iscc /DAppVersion=0.9.6 windows\lenswright.iss
+iscc /DAppVersion=0.9.7 windows\lenswright.iss
 # or everything at once (setup.exe + portable zip in dist\out, as the release
 # workflow builds them); needs Git Bash, Python 3 and Inno Setup 6:
 #   & "C:\Program Files\Git\bin\bash.exe" scripts/release.sh
