@@ -2,6 +2,8 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+
+mod agent;
 use lw_server::AppState;
 
 /// Lenswright PC Rust engine.
@@ -36,6 +38,8 @@ enum Command {
     },
     /// Print the GGUF header summary for one file.
     Inspect { path: PathBuf },
+    /// Agent interface: doctor, setup, providers, integrate, mcp.
+    Agent(agent::AgentArgs),
 }
 
 #[tokio::main]
@@ -64,6 +68,7 @@ async fn main() -> anyhow::Result<()> {
             println!("{}", lw_server::models_json(&models));
             Ok(())
         }
+        Command::Agent(args) => agent::run(args).await,
         Command::Inspect { path } => {
             let gguf = lw_gguf::Gguf::read(&path)?;
             let value = serde_json::json!({
