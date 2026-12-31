@@ -92,6 +92,8 @@ Name: "serviceicon"; Description: "{cm:Service}"; GroupDescription: "{cm:Backgro
 [Files]
 Source: "{#ReleaseDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\{#NativeExe}"; DestDir: "{app}"; Flags: ignoreversion
+; Agent CLI and MCP server: lw.exe agent doctor|setup|providers|integrate|mcp
+Source: "{#ReleaseDir}\lw.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#IconFile}"; DestDir: "{app}"; DestName: "lenswright.ico"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 

@@ -30,7 +30,7 @@ ALLOWED_ARCHIVE_SUFFIXES = (
 )
 # Our own programs and files without an extension (Linux and macOS programs,
 # the licence, the macOS code signature).
-OUR_PROGRAMS = ("lenswright", "lw-native")
+OUR_PROGRAMS = ("lenswright", "lw-native", "lw")
 ALLOWED_PLAIN_NAMES = (*OUR_PROGRAMS, "license", "coderesources")
 
 

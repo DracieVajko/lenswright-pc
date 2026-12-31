@@ -37,7 +37,7 @@ rm -rf dist/out
 mkdir -p dist/out
 OUT="$ROOT/dist/out"
 NAME="Lenswright-$VERSION"
-(cd rust && cargo build --locked -p lw-gui -p lw-native --release)
+(cd rust && cargo build --locked -p lw-gui -p lw-native -p lw-cli --release)
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -59,7 +59,7 @@ case "$(uname -s)" in
       "$(cygpath -w "$ROOT/windows/lenswright.iss")" > "$TMP/iscc.log" \
       || { tail -20 "$TMP/iscc.log"; exit 1; }
     APP="$TMP/Lenswright"; mkdir -p "$APP"
-    cp "$TARGET_DIR/lenswright.exe" "$TARGET_DIR/lw-native.exe" "$APP/"
+    cp "$TARGET_DIR/lenswright.exe" "$TARGET_DIR/lw-native.exe" "$TARGET_DIR/lw.exe" "$APP/"
     cp assets/icon/lenswright.ico LICENSE "$APP/"
     cp packaging/README-portable.txt "$APP/README.txt"
     "$PY" - "$(cygpath -w "$TMP")" "$(cygpath -w "$OUT/$NAME-windows-x64-portable.zip")" <<'PYZIP'
@@ -76,7 +76,7 @@ PYZIP
     case "$(uname -m)" in arm64) ARCH=arm64 ;; *) ARCH=x64 ;; esac
     APP="$TMP/Lenswright.app"
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-    cp "$TARGET_DIR/lenswright" "$TARGET_DIR/lw-native" "$APP/Contents/MacOS/"
+    cp "$TARGET_DIR/lenswright" "$TARGET_DIR/lw-native" "$TARGET_DIR/lw" "$APP/Contents/MacOS/"
     cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
     # A real .icns: LaunchServices ignores a loose .png in Resources.
     "$PY" scripts/make_icns.py "$APP/Contents/Resources/Lenswright.icns"
@@ -108,14 +108,14 @@ PYZIP
     esac
     APP="$TMP/Lenswright"
     mkdir -p "$APP/share/applications"
-    cp "$TARGET_DIR/lenswright" "$TARGET_DIR/lw-native" "$APP/"
+    cp "$TARGET_DIR/lenswright" "$TARGET_DIR/lw-native" "$TARGET_DIR/lw" "$APP/"
     cp LICENSE "$APP/"
     cp packaging/README-portable.txt "$APP/README.txt"
     cp assets/icon/lenswright.256.png "$APP/icon.png"
     # Without a .desktop entry the app never appears in GNOME/KDE search.
     cp packaging/linux/eu.lenswright.app.desktop "$APP/share/applications/"
     cp packaging/linux/install-desktop.sh packaging/linux/uninstall-desktop.sh "$APP/"
-    chmod +x "$APP/install-desktop.sh" "$APP/uninstall-desktop.sh" "$APP/lenswright" "$APP/lw-native"
+    chmod +x "$APP/install-desktop.sh" "$APP/uninstall-desktop.sh" "$APP/lenswright" "$APP/lw-native" "$APP/lw"
     for s in 16 32 48 64 128 256 512; do
       d="$APP/share/icons/hicolor/${s}x${s}/apps"; mkdir -p "$d"
       cp "assets/icon/lenswright.$s.png" "$d/lenswright.png"
