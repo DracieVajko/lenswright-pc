@@ -9,9 +9,16 @@ use serde_json::{json, Map, Value};
 /// Keys whose values are never logged or returned.
 fn is_secret_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
-    ["key", "token", "secret", "password", "authorization", "bearer"]
-        .iter()
-        .any(|word| key.contains(word))
+    [
+        "key",
+        "token",
+        "secret",
+        "password",
+        "authorization",
+        "bearer",
+    ]
+    .iter()
+    .any(|word| key.contains(word))
 }
 
 /// A copy of `value` with every secret-looking field replaced.
@@ -45,7 +52,11 @@ pub fn audit(data_dir: &Path, tool: &str, args: &Value, result: &str) {
     });
     let _ = std::fs::create_dir_all(data_dir);
     let file = data_dir.join("agent-audit.log");
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&file) {
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&file)
+    {
         let _ = writeln!(f, "{line}");
     }
     lw_server::agent_discovery::restrict(&file);
@@ -55,13 +66,19 @@ pub fn audit(data_dir: &Path, tool: &str, args: &Value, result: &str) {
 /// (OS path list) replaces the default: home, the data folder and temp.
 pub fn roots(data_dir: &Path) -> Vec<PathBuf> {
     if let Some(list) = std::env::var_os("LENSWRIGHT_MCP_ROOTS").filter(|v| !v.is_empty()) {
-        return std::env::split_paths(&list).filter_map(|p| canon(&p)).collect();
+        return std::env::split_paths(&list)
+            .filter_map(|p| canon(&p))
+            .collect();
     }
-    [dirs_next::home_dir(), Some(data_dir.to_path_buf()), Some(std::env::temp_dir())]
-        .into_iter()
-        .flatten()
-        .filter_map(|p| canon(&p))
-        .collect()
+    [
+        dirs_next::home_dir(),
+        Some(data_dir.to_path_buf()),
+        Some(std::env::temp_dir()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|p| canon(&p))
+    .collect()
 }
 
 fn canon(path: &Path) -> Option<PathBuf> {
@@ -90,7 +107,11 @@ pub fn input_file(data_dir: &Path, raw: &str) -> Result<PathBuf, String> {
         Err(format!(
             "{} is outside the allowed folders ({}); set LENSWRIGHT_MCP_ROOTS to allow it",
             path.display(),
-            roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>().join(", ")
+            roots
+                .iter()
+                .map(|r| r.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         ))
     }
 }
@@ -125,7 +146,9 @@ pub fn mcp_token(data_dir: &Path) -> std::io::Result<(String, PathBuf)> {
 }
 
 /// Fields that carry whole files as base64 in REST answers.
-const BLOB_KEYS: &[&str] = &["file", "image", "images", "b64_json", "audio", "data", "mask"];
+const BLOB_KEYS: &[&str] = &[
+    "file", "image", "images", "b64_json", "audio", "data", "mask",
+];
 
 /// Replace base64 blobs with a note, and add an absolute `path` to every
 /// stored output (`{name, kind}` under `outputs`/`output`).
@@ -135,7 +158,9 @@ pub fn strip_blobs(value: &mut Value, outputs_root: &Path) {
             add_path(map, outputs_root);
             for (key, item) in map.iter_mut() {
                 match item {
-                    Value::String(text) if BLOB_KEYS.contains(&key.as_str()) && text.len() > 512 => {
+                    Value::String(text)
+                        if BLOB_KEYS.contains(&key.as_str()) && text.len() > 512 =>
+                    {
                         *item = json!(format!(
                             "<{} bytes of base64 omitted: use the output path>",
                             text.len()
@@ -176,7 +201,9 @@ mod tests {
 
     #[test]
     fn redacts_nested_secrets() {
-        let v = redact(&json!({"api_key": "sk-123", "llm": {"token": "x", "model": "m"}, "confirm": true}));
+        let v = redact(
+            &json!({"api_key": "sk-123", "llm": {"token": "x", "model": "m"}, "confirm": true}),
+        );
         assert_eq!(v["api_key"], "***");
         assert_eq!(v["llm"]["token"], "***");
         assert_eq!(v["llm"]["model"], "m");
@@ -195,7 +222,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("lw-strip-{}", std::process::id()));
         std::fs::create_dir_all(root.join("image")).unwrap();
         std::fs::write(root.join("image").join("a.png"), b"x").unwrap();
-        let mut v = json!({"image": "A".repeat(2000), "outputs": [{"name": "a.png", "kind": "image"}]});
+        let mut v =
+            json!({"image": "A".repeat(2000), "outputs": [{"name": "a.png", "kind": "image"}]});
         strip_blobs(&mut v, &root);
         assert!(v["image"].as_str().unwrap().starts_with("<2000 bytes"));
         assert!(v["outputs"][0]["path"].as_str().unwrap().ends_with("a.png"));

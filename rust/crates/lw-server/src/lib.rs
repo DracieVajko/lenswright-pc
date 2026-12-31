@@ -632,7 +632,8 @@ pub async fn serve_listener(
 /// Write `<data>/agent.json` so local agent tools find this server.
 fn announce(state: &AppState, addr: std::net::SocketAddr) {
     let auth = AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), false);
-    if let Err(e) = agent_discovery::write(&state.data_dir, addr, auth.effective_token().is_some()) {
+    if let Err(e) = agent_discovery::write(&state.data_dir, addr, auth.effective_token().is_some())
+    {
         tracing::warn!("cannot write the agent discovery file: {e}");
     }
 }

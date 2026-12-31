@@ -79,7 +79,10 @@ mod tests {
         assert_eq!(value["host"], "127.0.0.1");
         assert_eq!(value["port"], 8101);
         assert_eq!(value["token_key"], "api_token");
-        assert!(value["token_file"].as_str().unwrap().ends_with("secrets.json"));
+        assert!(value["token_file"]
+            .as_str()
+            .unwrap()
+            .ends_with("secrets.json"));
         remove_own(&dir);
         assert!(read(&dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);

@@ -32,8 +32,14 @@ pub async fn handle(tools: &Tools, message: &Value) -> Option<Value> {
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
         "initialize" => {
-            let asked = message["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL);
-            let version = if ["2024-11-05", "2025-03-26", "2025-06-18"].contains(&asked) { asked } else { PROTOCOL };
+            let asked = message["params"]["protocolVersion"]
+                .as_str()
+                .unwrap_or(PROTOCOL);
+            let version = if ["2024-11-05", "2025-03-26", "2025-06-18"].contains(&asked) {
+                asked
+            } else {
+                PROTOCOL
+            };
             json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
@@ -47,7 +53,10 @@ pub async fn handle(tools: &Tools, message: &Value) -> Option<Value> {
         "prompts/list" => json!({"prompts": []}),
         "tools/call" => {
             let name = message["params"]["name"].as_str().unwrap_or("");
-            let args = message["params"].get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let args = message["params"]
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             match tools.call(name, &args).await {
                 Ok(value) => json!({
                     "content": [{"type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default()}],
@@ -94,7 +103,10 @@ pub async fn stdio(tools: Arc<Tools>) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn write_line(out: &tokio::sync::Mutex<tokio::io::Stdout>, value: &Value) -> std::io::Result<()> {
+async fn write_line(
+    out: &tokio::sync::Mutex<tokio::io::Stdout>,
+    value: &Value,
+) -> std::io::Result<()> {
     let mut out = out.lock().await;
     out.write_all(format!("{value}\n").as_bytes()).await?;
     out.flush().await
@@ -110,12 +122,19 @@ struct HttpState {
 pub fn router(tools: Arc<Tools>, token: String, port: u16) -> Router {
     Router::new()
         .route("/mcp", post(http_post).get(http_get).delete(http_get))
-        .with_state(HttpState { tools, token: Arc::new(token), port })
+        .with_state(HttpState {
+            tools,
+            token: Arc::new(token),
+            port,
+        })
 }
 
 /// Refuse anything that is not this loopback server with the right token.
 fn check(state: &HttpState, headers: &HeaderMap) -> Result<(), (StatusCode, &'static str)> {
-    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     let allowed_hosts = [
         format!("127.0.0.1:{}", state.port),
         format!("localhost:{}", state.port),
@@ -143,7 +162,11 @@ fn check(state: &HttpState, headers: &HeaderMap) -> Result<(), (StatusCode, &'st
     Ok(())
 }
 
-async fn http_post(State(state): State<HttpState>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+async fn http_post(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
     if let Err((code, why)) = check(&state, &headers) {
         return (code, Json(json!({"error": why}))).into_response();
     }
@@ -156,7 +179,11 @@ async fn http_post(State(state): State<HttpState>, headers: HeaderMap, Json(body
                     out.push(a);
                 }
             }
-            if out.is_empty() { None } else { Some(Value::Array(out)) }
+            if out.is_empty() {
+                None
+            } else {
+                Some(Value::Array(out))
+            }
         }
         single => handle(&state.tools, single).await,
     };

@@ -64,7 +64,10 @@ impl Jobs {
                 handle: None,
             },
         );
-        let fut = work(Progress { jobs: self.clone(), id: id.clone() });
+        let fut = work(Progress {
+            jobs: self.clone(),
+            id: id.clone(),
+        });
         let jobs = self.clone();
         let job_id = id.clone();
         let task = tokio::spawn(async move {
@@ -137,7 +140,9 @@ impl Jobs {
 
     pub fn cancel(&self, id: &str) -> Result<Value, String> {
         let mut map = self.inner.lock().unwrap();
-        let job = map.get_mut(id).ok_or_else(|| format!("unknown job_id: {id}"))?;
+        let job = map
+            .get_mut(id)
+            .ok_or_else(|| format!("unknown job_id: {id}"))?;
         if job.state == "running" {
             if let Some(handle) = &job.handle {
                 handle.abort();

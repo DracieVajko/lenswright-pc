@@ -21,7 +21,10 @@ pub fn profile_items(profile: &str) -> Result<(Vec<&'static str>, Vec<String>), 
         .collect();
     Ok(match profile {
         "minimal" => (vec!["ffmpeg"], vec![]),
-        "recommended" => (vec!["ffmpeg", "whisper-cpp", "sd-cpp", "llama-cpp"], recommended),
+        "recommended" => (
+            vec!["ffmpeg", "whisper-cpp", "sd-cpp", "llama-cpp"],
+            recommended,
+        ),
         "full" => {
             let mut models = recommended;
             for extra in ["granite-docling", "kokoro-82m-tts", "realesrgan-anime"] {
@@ -29,9 +32,23 @@ pub fn profile_items(profile: &str) -> Result<(Vec<&'static str>, Vec<String>), 
                     models.push(extra.to_string());
                 }
             }
-            (vec!["ffmpeg", "whisper-cpp", "sd-cpp", "llama-cpp", "sand3d", "sculta"], models)
+            (
+                vec![
+                    "ffmpeg",
+                    "whisper-cpp",
+                    "sd-cpp",
+                    "llama-cpp",
+                    "sand3d",
+                    "sculta",
+                ],
+                models,
+            )
         }
-        other => return Err(format!("unknown profile {other}: minimal, recommended or full")),
+        other => {
+            return Err(format!(
+                "unknown profile {other}: minimal, recommended or full"
+            ))
+        }
     })
 }
 
@@ -94,9 +111,12 @@ pub async fn plan(b: &Backend, profile: &str) -> Result<Value, String> {
 }
 
 async fn install_engine(b: &Backend, id: &str) -> Result<(), String> {
-    b.post(&format!("/v1/runtime-catalog/{id}/install"), &json!({"confirm": true}))
-        .await?
-        .into_result()?;
+    b.post(
+        &format!("/v1/runtime-catalog/{id}/install"),
+        &json!({"confirm": true}),
+    )
+    .await?
+    .into_result()?;
     let mut last = String::new();
     loop {
         let catalog = b.get("/v1/runtime-catalog").await?.body;
@@ -121,9 +141,17 @@ async fn install_engine(b: &Backend, id: &str) -> Result<(), String> {
 }
 
 async fn install_model(b: &Backend, id: &str) -> Result<(), String> {
-    let started = b.post("/v1/models/add", &json!({"ready_id": id})).await?.into_result()?;
-    if !matches!(started["state"].as_str(), Some("queued" | "downloading" | "done")) {
-        b.post("/v1/models/install", &json!({"id": id})).await?.into_result()?;
+    let started = b
+        .post("/v1/models/add", &json!({"ready_id": id}))
+        .await?
+        .into_result()?;
+    if !matches!(
+        started["state"].as_str(),
+        Some("queued" | "downloading" | "done")
+    ) {
+        b.post("/v1/models/install", &json!({"id": id}))
+            .await?
+            .into_result()?;
     }
     let mut last = -1i64;
     loop {
@@ -150,10 +178,16 @@ pub async fn run(ctx: &Ctx, profile: &str, yes: bool) -> Result<Value, String> {
     let b = Backend::connect(ctx).await.map_err(|e| e.to_string())?;
     let plan = plan(&b, profile).await?;
     if !yes {
-        return Ok(json!({"dry_run": true, "plan": plan, "next": format!("lw agent setup --profile {profile} --yes")}));
+        return Ok(
+            json!({"dry_run": true, "plan": plan, "next": format!("lw agent setup --profile {profile} --yes")}),
+        );
     }
     if plan["enough_disk"] == false {
-        return Err(format!("not enough disk: need {:.1} GB, free {:.1} GB", plan["download_gb"].as_f64().unwrap_or(0.0), plan["free_disk_gb"].as_f64().unwrap_or(0.0)));
+        return Err(format!(
+            "not enough disk: need {:.1} GB, free {:.1} GB",
+            plan["download_gb"].as_f64().unwrap_or(0.0),
+            plan["free_disk_gb"].as_f64().unwrap_or(0.0)
+        ));
     }
     let mut done = Vec::new();
     let mut failed = Vec::new();
@@ -162,7 +196,11 @@ pub async fn run(ctx: &Ctx, profile: &str, yes: bool) -> Result<Value, String> {
             continue;
         }
         let id = step["id"].as_str().unwrap_or("").to_string();
-        let result = if step["kind"] == "engine" { install_engine(&b, &id).await } else { install_model(&b, &id).await };
+        let result = if step["kind"] == "engine" {
+            install_engine(&b, &id).await
+        } else {
+            install_model(&b, &id).await
+        };
         match result {
             Ok(()) => done.push(id),
             Err(e) => {
@@ -172,9 +210,16 @@ pub async fn run(ctx: &Ctx, profile: &str, yes: bool) -> Result<Value, String> {
         }
     }
     super::safety::mcp_token(&ctx.data_dir).map_err(|e| e.to_string())?;
-    super::safety::audit(&ctx.data_dir, "setup", &json!({"profile": profile}), &format!("installed {done:?}, failed {}", failed.len()));
+    super::safety::audit(
+        &ctx.data_dir,
+        "setup",
+        &json!({"profile": profile}),
+        &format!("installed {done:?}, failed {}", failed.len()),
+    );
     let doctor = super::doctor::report(ctx, Some(&b)).await;
-    Ok(json!({"ok": failed.is_empty(), "installed": done, "failed": failed, "doctor": doctor, "next": "lw agent integrate all --write"}))
+    Ok(
+        json!({"ok": failed.is_empty(), "installed": done, "failed": failed, "doctor": doctor, "next": "lw agent integrate all --write"}),
+    )
 }
 
 #[cfg(test)]

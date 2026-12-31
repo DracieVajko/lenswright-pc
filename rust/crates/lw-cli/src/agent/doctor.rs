@@ -19,7 +19,12 @@ pub async fn report(ctx: &Ctx, running: Option<&Backend>) -> Value {
     let mut problems = Vec::new();
 
     if profile.free_disk_gb > 0.0 && profile.free_disk_gb < 10.0 {
-        problems.push(problem("disk", "warning", &format!("only {:.1} GB free disk", profile.free_disk_gb), "free disk space before downloading models"));
+        problems.push(problem(
+            "disk",
+            "warning",
+            &format!("only {:.1} GB free disk", profile.free_disk_gb),
+            "free disk space before downloading models",
+        ));
     }
     let runtimes: Vec<Value> = packages["packages"]
         .as_array()
@@ -29,7 +34,9 @@ pub async fn report(ctx: &Ctx, running: Option<&Backend>) -> Value {
         .map(|p| json!({"id": p["id"], "installed": p["installed"], "label": p["label"]}))
         .collect();
     for core in ["ffmpeg", "llama-cpp", "whisper-cpp", "sd-cpp"] {
-        let installed = runtimes.iter().any(|r| r["id"] == json!(core) && r["installed"] == true);
+        let installed = runtimes
+            .iter()
+            .any(|r| r["id"] == json!(core) && r["installed"] == true);
         let on_path = core == "ffmpeg" && super::tools::which("ffmpeg");
         if !installed && !on_path {
             problems.push(problem(
@@ -40,14 +47,25 @@ pub async fn report(ctx: &Ctx, running: Option<&Backend>) -> Value {
             ));
         }
     }
-    let model_count = models["models"].as_array().map(Vec::len).or_else(|| models["data"].as_array().map(Vec::len)).unwrap_or(0);
+    let model_count = models["models"]
+        .as_array()
+        .map(Vec::len)
+        .or_else(|| models["data"].as_array().map(Vec::len))
+        .unwrap_or(0);
     if model_count == 0 {
-        problems.push(problem("models", "warning", "no models installed", "lw agent setup --profile recommended --yes"));
+        problems.push(problem(
+            "models",
+            "warning",
+            "no models installed",
+            "lw agent setup --profile recommended --yes",
+        ));
     }
     let provs = providers::list(ctx);
     let service = match running {
         Some(b) => json!({"running": true, "url": b.base, "source": b.source}),
-        None => json!({"running": false, "note": "agent tools start an embedded server when needed"}),
+        None => {
+            json!({"running": false, "note": "agent tools start an embedded server when needed"})
+        }
     };
     let home = ctx.home.clone();
     let harnesses: Vec<Value> = integrate::TARGETS
@@ -55,7 +73,12 @@ pub async fn report(ctx: &Ctx, running: Option<&Backend>) -> Value {
         .map(|t| json!({"target": t, "installed": integrate::installed(&home, t), "registered": integrate::registered(&home, t)}))
         .collect();
     if !harnesses.iter().any(|h| h["registered"] == true) {
-        problems.push(problem("integrate", "info", "Lenswright is not registered in any agent harness", "lw agent integrate all --write"));
+        problems.push(problem(
+            "integrate",
+            "info",
+            "Lenswright is not registered in any agent harness",
+            "lw agent integrate all --write",
+        ));
     }
     let ok = !problems.iter().any(|p| p["severity"] == "error");
     json!({

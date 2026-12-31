@@ -32,7 +32,10 @@ fn stdio_initialize_list_read_and_job() {
         stdin.flush().unwrap();
         loop {
             let mut line = String::new();
-            assert!(out.read_line(&mut line).unwrap() > 0, "server closed stdout");
+            assert!(
+                out.read_line(&mut line).unwrap() > 0,
+                "server closed stdout"
+            );
             let v: Value = serde_json::from_str(&line).unwrap();
             if v["id"] == json!(id) {
                 return v;
@@ -40,16 +43,38 @@ fn stdio_initialize_list_read_and_job() {
         }
     };
 
-    let init = ask(1, "initialize", json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}));
+    let init = ask(
+        1,
+        "initialize",
+        json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}),
+    );
     assert_eq!(init["result"]["serverInfo"]["name"], "lenswright");
     let tools = ask(2, "tools/list", json!({}));
     assert!(tools["result"]["tools"].as_array().unwrap().len() >= 15);
-    let status = ask(3, "tools/call", json!({"name": "lenswright_status", "arguments": {}}));
+    let status = ask(
+        3,
+        "tools/call",
+        json!({"name": "lenswright_status", "arguments": {}}),
+    );
     assert_eq!(status["result"]["isError"], false, "{status}");
-    let job = ask(4, "tools/call", json!({"name": "lenswright_image", "arguments": {"action": "generate", "prompt": "x"}}));
-    let id = job["result"]["structuredContent"]["job_id"].as_str().unwrap().to_string();
-    let waited = ask(5, "tools/call", json!({"name": "job_wait", "arguments": {"job_id": id, "timeout_s": 60}}));
-    let state = waited["result"]["structuredContent"]["state"].as_str().unwrap().to_string();
+    let job = ask(
+        4,
+        "tools/call",
+        json!({"name": "lenswright_image", "arguments": {"action": "generate", "prompt": "x"}}),
+    );
+    let id = job["result"]["structuredContent"]["job_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let waited = ask(
+        5,
+        "tools/call",
+        json!({"name": "job_wait", "arguments": {"job_id": id, "timeout_s": 60}}),
+    );
+    let state = waited["result"]["structuredContent"]["state"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert!(state == "error" || state == "done", "{waited}");
     let missing = ask(6, "nope/method", json!({}));
     assert_eq!(missing["error"]["code"], -32601);

@@ -33,7 +33,12 @@ struct Spec {
 }
 
 fn spec(name: &'static str, description: &str, schema: Value, write: bool) -> Spec {
-    Spec { name, description: description.to_string(), schema, write }
+    Spec {
+        name,
+        description: description.to_string(),
+        schema,
+        write,
+    }
 }
 
 fn obj(props: Value, required: &[&str]) -> Value {
@@ -189,7 +194,10 @@ fn specs() -> Vec<Spec> {
 }
 
 fn s<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty())
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
 }
 
 fn need<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -197,17 +205,24 @@ fn need<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 fn confirmed(args: &Value) -> bool {
-    args.get("confirm").and_then(Value::as_bool).unwrap_or(false)
+    args.get("confirm")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 fn options(args: &Value) -> Map<String, Value> {
-    args.get("options").and_then(Value::as_object).cloned().unwrap_or_default()
+    args.get("options")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
 fn enc(text: &str) -> String {
     text.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -221,7 +236,11 @@ fn b64_file(path: &PathBuf) -> Result<String, String> {
 
 impl Tools {
     pub fn new(ctx: Ctx) -> Self {
-        Self { ctx, backend: OnceCell::new(), jobs: Jobs::default() }
+        Self {
+            ctx,
+            backend: OnceCell::new(),
+            jobs: Jobs::default(),
+        }
     }
 
     /// Use this server instead of finding or starting one (tests).
@@ -234,7 +253,9 @@ impl Tools {
 
     pub async fn backend(&self) -> Result<Backend, String> {
         self.backend
-            .get_or_try_init(|| async { Backend::connect(&self.ctx).await.map_err(|e| e.to_string()) })
+            .get_or_try_init(|| async {
+                Backend::connect(&self.ctx).await.map_err(|e| e.to_string())
+            })
             .await
             .cloned()
     }
@@ -263,7 +284,11 @@ impl Tools {
         if write {
             let summary = match &result {
                 Ok(v) if v.get("dry_run") == Some(&json!(true)) => "dry_run".to_string(),
-                Ok(v) => v.get("job_id").and_then(Value::as_str).map(|j| format!("job {j}")).unwrap_or_else(|| "ok".into()),
+                Ok(v) => v
+                    .get("job_id")
+                    .and_then(Value::as_str)
+                    .map(|j| format!("job {j}"))
+                    .unwrap_or_else(|| "ok".into()),
                 Err(e) => format!("error: {e}"),
             };
             safety::audit(&self.ctx.data_dir, name, args, &summary);
@@ -306,8 +331,14 @@ impl Tools {
         match name {
             "job_status" => self.jobs.status(need(args, "job_id")?),
             "job_wait" => {
-                let secs = args.get("timeout_s").and_then(Value::as_f64).unwrap_or(60.0).clamp(0.0, 600.0);
-                self.jobs.wait(need(args, "job_id")?, Duration::from_secs_f64(secs)).await
+                let secs = args
+                    .get("timeout_s")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(60.0)
+                    .clamp(0.0, 600.0);
+                self.jobs
+                    .wait(need(args, "job_id")?, Duration::from_secs_f64(secs))
+                    .await
             }
             "job_cancel" => self.cancel_job(need(args, "job_id")?).await,
             "job_list" => {
@@ -337,7 +368,8 @@ impl Tools {
         // A download keeps going in the server unless it is told to stop.
         if let Some((tool, Some(progress))) = follow {
             if tool == "lenswright_model_install" {
-                if let (Some(model), Ok(b)) = (progress["model_id"].as_str(), self.backend().await) {
+                if let (Some(model), Ok(b)) = (progress["model_id"].as_str(), self.backend().await)
+                {
                     let _ = b.post("/v1/models/cancel", &json!({"id": model})).await;
                 }
             }
@@ -345,7 +377,12 @@ impl Tools {
         Ok(status)
     }
 
-    async fn with_backend_call(&self, b: &Backend, name: &str, args: &Value) -> Result<Value, String> {
+    async fn with_backend_call(
+        &self,
+        b: &Backend,
+        name: &str,
+        args: &Value,
+    ) -> Result<Value, String> {
         match name {
             "lenswright_status" => self.status(b).await,
             "lenswright_capabilities" => self.capabilities(b).await,
@@ -366,7 +403,10 @@ impl Tools {
                     }
                 }
                 let (b, path) = (b.clone(), format!("/v1/images/{action}"));
-                self.heavy("lenswright_vision", args, async move { b.post(&path, &body).await?.into_result() }).await
+                self.heavy("lenswright_vision", args, async move {
+                    b.post(&path, &body).await?.into_result()
+                })
+                .await
             }
             "lenswright_audio" => self.audio(b, args).await,
             "lenswright_video" => {
@@ -376,7 +416,10 @@ impl Tools {
                     .find(|(a, _)| *a == action)
                     .map(|(_, p)| p.to_string())
                     .ok_or_else(|| format!("unknown action: {action}"))?;
-                let file = FilePart { field: "file".into(), path: self.input(args, "file")? };
+                let file = FilePart {
+                    field: "file".into(),
+                    path: self.input(args, "file")?,
+                };
                 let fields = options(args);
                 let b = b.clone();
                 let work = async move { b.post_form(&path, &file, &fields).await?.into_result() };
@@ -400,32 +443,48 @@ impl Tools {
                 let mut fields = Map::new();
                 fields.insert("flags".into(), json!(flags));
                 fields.insert("output_ext".into(), json!(ext));
-                let part = FilePart { field: "file".into(), path: file };
+                let part = FilePart {
+                    field: "file".into(),
+                    path: file,
+                };
                 let b = b.clone();
                 self.heavy("lenswright_ffmpeg_run", args, async move {
-                    b.post_form("/v1/ffmpeg/run", &part, &fields).await?.into_result()
+                    b.post_form("/v1/ffmpeg/run", &part, &fields)
+                        .await?
+                        .into_result()
                 })
                 .await
             }
             "lenswright_document" => {
-                let part = FilePart { field: "file".into(), path: self.input(args, "file")? };
+                let part = FilePart {
+                    field: "file".into(),
+                    path: self.input(args, "file")?,
+                };
                 let fields = options(args);
                 let b = b.clone();
                 self.heavy("lenswright_document", args, async move {
-                    b.post_form("/v1/documents/extract", &part, &fields).await?.into_result()
+                    b.post_form("/v1/documents/extract", &part, &fields)
+                        .await?
+                        .into_result()
                 })
                 .await
             }
             "lenswright_chat" => {
                 let mut body = Value::Object(options(args));
-                body["messages"] = args.get("messages").cloned().ok_or("missing argument: messages")?;
+                body["messages"] = args
+                    .get("messages")
+                    .cloned()
+                    .ok_or("missing argument: messages")?;
                 body["stream"] = json!(false);
                 if let Some(m) = s(args, "model") {
                     body["model"] = json!(m);
                 }
                 b.post("/v1/chat/completions", &body).await?.into_result()
             }
-            "lenswright_text" => b.post("/v1/text/process", &Value::Object(options(args))).await?.into_result(),
+            "lenswright_text" => b
+                .post("/v1/text/process", &Value::Object(options(args)))
+                .await?
+                .into_result(),
             "lenswright_outputs" => match need(args, "action")? {
                 "list" => b.get("/v1/outputs").await?.into_result(),
                 "delete" => {
@@ -434,10 +493,14 @@ impl Tools {
                         return Err("rel must be kind/name inside the outputs folder".into());
                     }
                     if !confirmed(args) {
-                        return Ok(json!({"dry_run": true, "plan": format!("delete output {rel}"), "next": "call again with confirm:true"}));
+                        return Ok(
+                            json!({"dry_run": true, "plan": format!("delete output {rel}"), "next": "call again with confirm:true"}),
+                        );
                     }
                     let path: String = rel.split('/').map(enc).collect::<Vec<_>>().join("/");
-                    b.delete(&format!("/v1/outputs/{path}")).await?.into_result()
+                    b.delete(&format!("/v1/outputs/{path}"))
+                        .await?
+                        .into_result()
                 }
                 other => Err(format!("unknown action: {other}")),
             },
@@ -447,8 +510,16 @@ impl Tools {
 
     async fn status(&self, b: &Backend) -> Result<Value, String> {
         let health = b.get("/health").await?.body;
-        let device = b.get("/v1/device/profile").await.map(|a| a.body).unwrap_or(Value::Null);
-        let resident = b.get("/v1/models/resident").await.map(|a| a.body).unwrap_or(Value::Null);
+        let device = b
+            .get("/v1/device/profile")
+            .await
+            .map(|a| a.body)
+            .unwrap_or(Value::Null);
+        let resident = b
+            .get("/v1/models/resident")
+            .await
+            .map(|a| a.body)
+            .unwrap_or(Value::Null);
         Ok(json!({
             "server": b.base,
             "source": b.source,
@@ -475,7 +546,10 @@ impl Tools {
         match need(args, "action")? {
             "installed" => b.get("/v1/models").await?.into_result(),
             "resident" => b.get("/v1/models/resident").await?.into_result(),
-            "find" => b.get(&format!("/v1/models/find?q={}", enc(need(args, "query")?))).await?.into_result(),
+            "find" => b
+                .get(&format!("/v1/models/find?q={}", enc(need(args, "query")?)))
+                .await?
+                .into_result(),
             "ready" => {
                 let mut items = Vec::new();
                 for m in lw_server::models::ready_models() {
@@ -495,7 +569,9 @@ impl Tools {
                         "license": m["license"], "installed": installed,
                     }));
                 }
-                Ok(json!({"models": items, "install": "lenswright_model_install {action:install, id, confirm:true}"}))
+                Ok(
+                    json!({"models": items, "install": "lenswright_model_install {action:install, id, confirm:true}"}),
+                )
             }
             "catalog" => {
                 let all = b.get("/v1/catalogue/models").await?.into_result()?;
@@ -512,7 +588,9 @@ impl Tools {
                         "use_for": m["use_for"],
                     }))
                     .collect();
-                Ok(json!({"models": items, "note": "Catalogue entries are information; one-click installs are listed by action=ready."}))
+                Ok(
+                    json!({"models": items, "note": "Catalogue entries are information; one-click installs are listed by action=ready."}),
+                )
             }
             "runtimes" => {
                 let all = b.get("/v1/runtime-catalog").await?.into_result()?;
@@ -546,20 +624,35 @@ impl Tools {
         let runtime = s(args, "target") == Some("runtime");
         let action = need(args, "action")?;
         match (runtime, action) {
-            (false, "status") => b.get(&format!("/v1/models/progress/{}", enc(&id))).await?.into_result(),
-            (false, "verify") => b.post(&format!("/v1/models/verify/{}", enc(&id)), &json!({})).await?.into_result(),
-            (false, "cancel") => b.post("/v1/models/cancel", &json!({"id": id})).await?.into_result(),
+            (false, "status") => b
+                .get(&format!("/v1/models/progress/{}", enc(&id)))
+                .await?
+                .into_result(),
+            (false, "verify") => b
+                .post(&format!("/v1/models/verify/{}", enc(&id)), &json!({}))
+                .await?
+                .into_result(),
+            (false, "cancel") => b
+                .post("/v1/models/cancel", &json!({"id": id}))
+                .await?
+                .into_result(),
             (false, "remove") => {
                 if !confirmed(args) {
-                    return Ok(json!({"dry_run": true, "plan": format!("delete the files of model {id}"), "next": "call again with confirm:true"}));
+                    return Ok(
+                        json!({"dry_run": true, "plan": format!("delete the files of model {id}"), "next": "call again with confirm:true"}),
+                    );
                 }
-                b.post("/v1/models/uninstall", &json!({"id": id})).await?.into_result()
+                b.post("/v1/models/uninstall", &json!({"id": id}))
+                    .await?
+                    .into_result()
             }
             (false, "install") => {
                 let entry = lw_server::models::ready_models()
                     .iter()
                     .find(|m| m["id"].as_str() == Some(id.as_str()))
-                    .ok_or_else(|| format!("unknown model id {id}: use lenswright_models action=ready"))?;
+                    .ok_or_else(|| {
+                        format!("unknown model id {id}: use lenswright_models action=ready")
+                    })?;
                 let size = ready_size(entry);
                 if !confirmed(args) {
                     return Ok(json!({
@@ -586,32 +679,49 @@ impl Tools {
                         }
                     }
                 });
-                Ok(json!({"job_id": job, "state": "running", "next": "job_wait / job_status; job_cancel stops the download"}))
+                Ok(
+                    json!({"job_id": job, "state": "running", "next": "job_wait / job_status; job_cancel stops the download"}),
+                )
             }
             (true, "status") => {
                 let all = b.get("/v1/runtime-catalog").await?.into_result()?;
-                Ok(all["packages"].as_array().and_then(|ps| ps.iter().find(|p| p["id"] == json!(id)).cloned()).unwrap_or(json!({"error": "unknown runtime"})))
+                Ok(all["packages"]
+                    .as_array()
+                    .and_then(|ps| ps.iter().find(|p| p["id"] == json!(id)).cloned())
+                    .unwrap_or(json!({"error": "unknown runtime"})))
             }
             (true, "install") => {
                 if !confirmed(args) {
                     let all = b.get("/v1/runtime-catalog").await?.into_result()?;
-                    let pkg = all["packages"].as_array().and_then(|ps| ps.iter().find(|p| p["id"] == json!(id)).cloned());
-                    return Ok(json!({"dry_run": true, "plan": {"install_engine": id, "package": pkg.map(|p| json!({"label": p["label"], "recommended_variant": p["recommended_variant"]}))}, "next": "call again with confirm:true"}));
+                    let pkg = all["packages"]
+                        .as_array()
+                        .and_then(|ps| ps.iter().find(|p| p["id"] == json!(id)).cloned());
+                    return Ok(
+                        json!({"dry_run": true, "plan": {"install_engine": id, "package": pkg.map(|p| json!({"label": p["label"], "recommended_variant": p["recommended_variant"]}))}, "next": "call again with confirm:true"}),
+                    );
                 }
                 let variant = s(args, "variant_id").unwrap_or("").to_string();
                 let b = b.clone();
                 self.heavy("lenswright_model_install", &json!({}), async move {
-                    b.post(&format!("/v1/runtime-catalog/{}/install", enc(&id)), &json!({"variant_id": variant, "confirm": true}))
-                        .await?
-                        .into_result()?;
+                    b.post(
+                        &format!("/v1/runtime-catalog/{}/install", enc(&id)),
+                        &json!({"variant_id": variant, "confirm": true}),
+                    )
+                    .await?
+                    .into_result()?;
                     for _ in 0..3600 {
                         let all = b.get("/v1/runtime-catalog").await?.body;
-                        let pkg = all["packages"].as_array().and_then(|ps| ps.iter().find(|p| p["id"] == json!(id)).cloned()).unwrap_or_default();
+                        let pkg = all["packages"]
+                            .as_array()
+                            .and_then(|ps| ps.iter().find(|p| p["id"] == json!(id)).cloned())
+                            .unwrap_or_default();
                         if pkg["installed"] == true {
                             return Ok(json!({"installed": id}));
                         }
                         if pkg["installing"].is_null() {
-                            return Err(format!("engine {id} did not install; see lenswright_doctor"));
+                            return Err(format!(
+                                "engine {id} did not install; see lenswright_doctor"
+                            ));
                         }
                         tokio::time::sleep(Duration::from_secs(1)).await;
                     }
@@ -621,9 +731,13 @@ impl Tools {
             }
             (true, "remove") => {
                 if !confirmed(args) {
-                    return Ok(json!({"dry_run": true, "plan": format!("delete engine {id}"), "next": "call again with confirm:true"}));
+                    return Ok(
+                        json!({"dry_run": true, "plan": format!("delete engine {id}"), "next": "call again with confirm:true"}),
+                    );
                 }
-                b.delete(&format!("/v1/runtime-packages/{}", enc(&id))).await?.into_result()
+                b.delete(&format!("/v1/runtime-packages/{}", enc(&id)))
+                    .await?
+                    .into_result()
             }
             (_, other) => Err(format!("action {other} is not available for this target")),
         }
@@ -651,23 +765,36 @@ impl Tools {
             body["mask"] = json!(b64_file(&self.input(args, "mask")?)?);
         }
         let b = b.clone();
-        self.heavy("lenswright_image", args, async move { b.post(&path, &body).await?.into_result() }).await
+        self.heavy("lenswright_image", args, async move {
+            b.post(&path, &body).await?.into_result()
+        })
+        .await
     }
 
     async fn audio(&self, b: &Backend, args: &Value) -> Result<Value, String> {
         match need(args, "action")? {
             "voices" => b.get("/v1/audio/voices").await?.into_result(),
             action @ ("transcribe" | "translate") => {
-                let part = FilePart { field: "file".into(), path: self.input(args, "file")? };
+                let part = FilePart {
+                    field: "file".into(),
+                    path: self.input(args, "file")?,
+                };
                 let mut fields = options(args);
                 for key in ["language", "model"] {
                     if let Some(v) = s(args, key) {
                         fields.insert(key.into(), json!(v));
                     }
                 }
-                let path = if action == "transcribe" { "/v1/audio/transcriptions" } else { "/v1/audio/translations" };
+                let path = if action == "transcribe" {
+                    "/v1/audio/transcriptions"
+                } else {
+                    "/v1/audio/translations"
+                };
                 let b = b.clone();
-                self.heavy("lenswright_audio", args, async move { b.post_form(path, &part, &fields).await?.into_result() }).await
+                self.heavy("lenswright_audio", args, async move {
+                    b.post_form(path, &part, &fields).await?.into_result()
+                })
+                .await
             }
             "speech" => {
                 let mut body = Value::Object(options(args));
@@ -704,12 +831,18 @@ impl Tools {
         let installed = b.get("/v1/models").await?.body;
         let runtimes = self.models(b, &json!({"action": "runtimes"})).await?;
         let have_runtime = |id: &str| {
-            runtimes["runtimes"].as_array().is_some_and(|rs| rs.iter().any(|r| r["id"] == json!(id) && r["installed"] == true))
+            runtimes["runtimes"].as_array().is_some_and(|rs| {
+                rs.iter()
+                    .any(|r| r["id"] == json!(id) && r["installed"] == true)
+            })
         };
         let models: Vec<Value> = installed["data"].as_array().cloned().unwrap_or_default();
         let have_kind = |kinds: &[&str]| {
             models.iter().any(|m| {
-                let k = m["kind"].as_str().or_else(|| m["type"].as_str()).unwrap_or("");
+                let k = m["kind"]
+                    .as_str()
+                    .or_else(|| m["type"].as_str())
+                    .unwrap_or("");
                 kinds.contains(&k)
             })
         };
@@ -757,10 +890,14 @@ impl Tools {
 }
 
 fn ready_size(m: &Value) -> u64 {
-    m["files"].as_array().map(|fs| fs.iter().filter_map(|f| f["size_bytes"].as_u64()).sum()).unwrap_or(0)
+    m["files"]
+        .as_array()
+        .map(|fs| fs.iter().filter_map(|f| f["size_bytes"].as_u64()).sum())
+        .unwrap_or(0)
 }
 
 pub fn which(name: &str) -> bool {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).any(|d| d.join(name).is_file() || d.join(format!("{name}.exe")).is_file())
+    std::env::split_paths(&path)
+        .any(|d| d.join(name).is_file() || d.join(format!("{name}.exe")).is_file())
 }

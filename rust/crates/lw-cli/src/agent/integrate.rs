@@ -9,7 +9,14 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 pub const NAME: &str = "lenswright";
-pub const TARGETS: &[&str] = &["claude-desktop", "claude-code", "codex", "opencode", "cursor", "windsurf"];
+pub const TARGETS: &[&str] = &[
+    "claude-desktop",
+    "claude-code",
+    "codex",
+    "opencode",
+    "cursor",
+    "windsurf",
+];
 pub const SKILL: &str = include_str!("../../../../../skills/lenswright/SKILL.md");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -53,19 +60,33 @@ fn skill_path(home: &Path, target: &str) -> Option<PathBuf> {
 pub fn installed(home: &Path, target: &str) -> bool {
     match target {
         "claude-code" => home.join(".claude.json").is_file() || home.join(".claude").is_dir(),
-        _ => config_path(home, target).and_then(|p| p.parent().map(Path::is_dir)).unwrap_or(false),
+        _ => config_path(home, target)
+            .and_then(|p| p.parent().map(Path::is_dir))
+            .unwrap_or(false),
     }
 }
 
 /// Is the lenswright entry present in this harness's config?
 pub fn registered(home: &Path, target: &str) -> bool {
-    let Some(path) = config_path(home, target) else { return false };
-    let Ok(text) = std::fs::read_to_string(&path) else { return false };
+    let Some(path) = config_path(home, target) else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return false;
+    };
     if target == "codex" {
-        return text.lines().any(|l| l.trim() == format!("[mcp_servers.{NAME}]"));
+        return text
+            .lines()
+            .any(|l| l.trim() == format!("[mcp_servers.{NAME}]"));
     }
-    let Ok(value) = serde_json::from_str::<Value>(&text) else { return false };
-    let key = if target == "opencode" { "mcp" } else { "mcpServers" };
+    let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        return false;
+    };
+    let key = if target == "opencode" {
+        "mcp"
+    } else {
+        "mcpServers"
+    };
     value[key].get(NAME).is_some()
 }
 
@@ -88,7 +109,11 @@ fn toml_string(s: &str) -> String {
 
 fn codex_block(exe: &str, args: &[String]) -> String {
     let args: Vec<String> = args.iter().map(|a| toml_string(a)).collect();
-    format!("[mcp_servers.{NAME}]\ncommand = {}\nargs = [{}]\n", toml_string(exe), args.join(", "))
+    format!(
+        "[mcp_servers.{NAME}]\ncommand = {}\nargs = [{}]\n",
+        toml_string(exe),
+        args.join(", ")
+    )
 }
 
 /// Remove `[mcp_servers.lenswright]` (and its sub-tables) from TOML text.
@@ -121,7 +146,10 @@ fn backup(path: &Path) -> std::io::Result<Option<PathBuf>> {
         return Ok(None);
     }
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let name = format!("{}.bak-{NAME}-{stamp}", path.file_name().unwrap_or_default().to_string_lossy());
+    let name = format!(
+        "{}.bak-{NAME}-{stamp}",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    );
     let bak = path.with_file_name(name);
     std::fs::copy(path, &bak)?;
     Ok(Some(bak))
@@ -135,7 +163,11 @@ pub fn apply(home: &Path, target: &str, mode: Mode, exe: &str, args: &[String]) 
     let snippet = if target == "codex" {
         Value::String(codex_block(exe, args))
     } else {
-        let key = if target == "opencode" { "mcp" } else { "mcpServers" };
+        let key = if target == "opencode" {
+            "mcp"
+        } else {
+            "mcpServers"
+        };
         json!({key: {NAME: entry(target, exe, args)}})
     };
     let mut report = json!({
@@ -152,7 +184,11 @@ pub fn apply(home: &Path, target: &str, mode: Mode, exe: &str, args: &[String]) 
     match write_one(home, target, &path, mode, exe, args) {
         Ok(bak) => {
             report["ok"] = json!(true);
-            report["action"] = json!(if mode == Mode::Write { "written" } else { "removed" });
+            report["action"] = json!(if mode == Mode::Write {
+                "written"
+            } else {
+                "removed"
+            });
             report["backup"] = json!(bak.map(|b| b.display().to_string()));
         }
         Err(e) => {
@@ -163,7 +199,14 @@ pub fn apply(home: &Path, target: &str, mode: Mode, exe: &str, args: &[String]) 
     report
 }
 
-fn write_one(home: &Path, target: &str, path: &Path, mode: Mode, exe: &str, args: &[String]) -> Result<Option<PathBuf>, String> {
+fn write_one(
+    home: &Path,
+    target: &str,
+    path: &Path,
+    mode: Mode,
+    exe: &str,
+    args: &[String],
+) -> Result<Option<PathBuf>, String> {
     let existing = std::fs::read_to_string(path).ok();
     if mode == Mode::Remove && existing.is_none() {
         remove_skill(home, target);
@@ -181,13 +224,20 @@ fn write_one(home: &Path, target: &str, path: &Path, mode: Mode, exe: &str, args
         let mut root: Value = match existing.as_deref().map(str::trim) {
             None | Some("") => json!({}),
             Some(text) => serde_json::from_str(text).map_err(|e| {
-                format!("{} is not plain JSON ({e}); add the snippet by hand", path.display())
+                format!(
+                    "{} is not plain JSON ({e}); add the snippet by hand",
+                    path.display()
+                )
             })?,
         };
         if !root.is_object() {
             return Err(format!("{} does not hold a JSON object", path.display()));
         }
-        let key = if target == "opencode" { "mcp" } else { "mcpServers" };
+        let key = if target == "opencode" {
+            "mcp"
+        } else {
+            "mcpServers"
+        };
         if target == "opencode" && root.get("$schema").is_none() && existing.is_none() {
             root["$schema"] = json!("https://opencode.ai/config.json");
         }
@@ -196,7 +246,9 @@ fn write_one(home: &Path, target: &str, path: &Path, mode: Mode, exe: &str, args
             .unwrap()
             .entry(key)
             .or_insert_with(|| Value::Object(Map::new()));
-        let servers = servers.as_object_mut().ok_or_else(|| format!("{key} is not an object"))?;
+        let servers = servers
+            .as_object_mut()
+            .ok_or_else(|| format!("{key} is not an object"))?;
         if mode == Mode::Write {
             servers.insert(NAME.into(), entry(target, exe, args));
         } else {
@@ -257,7 +309,11 @@ mod tests {
         let home = home("json");
         let path = config_path(&home, "claude-desktop").unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, r#"{"mcpServers":{"other":{"command":"x"}},"theme":"dark"}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"mcpServers":{"other":{"command":"x"}},"theme":"dark"}"#,
+        )
+        .unwrap();
 
         let r = apply(&home, "claude-desktop", Mode::Write, "C:/lw.exe", &args());
         assert_eq!(r["ok"], true, "{r}");
@@ -280,10 +336,15 @@ mod tests {
         let home = home("oc");
         let r = apply(&home, "opencode", Mode::Write, "/usr/bin/lw", &args());
         assert_eq!(r["ok"], true, "{r}");
-        let v: Value = serde_json::from_str(&std::fs::read_to_string(config_path(&home, "opencode").unwrap()).unwrap()).unwrap();
+        let v: Value = serde_json::from_str(
+            &std::fs::read_to_string(config_path(&home, "opencode").unwrap()).unwrap(),
+        )
+        .unwrap();
         assert_eq!(v["mcp"]["lenswright"]["type"], "local");
         assert_eq!(v["mcp"]["lenswright"]["command"][0], "/usr/bin/lw");
-        assert!(home.join(".config/opencode/skills/lenswright/SKILL.md").is_file());
+        assert!(home
+            .join(".config/opencode/skills/lenswright/SKILL.md")
+            .is_file());
 
         apply(&home, "claude-code", Mode::Write, "/usr/bin/lw", &args());
         assert!(home.join(".claude/skills/lenswright/SKILL.md").is_file());
@@ -297,11 +358,19 @@ mod tests {
         let home = home("codex");
         let path = config_path(&home, "codex").unwrap();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "model = \"x\"\n\n[mcp_servers.other]\ncommand = \"o\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "model = \"x\"\n\n[mcp_servers.other]\ncommand = \"o\"\n",
+        )
+        .unwrap();
         apply(&home, "codex", Mode::Write, r"C:\lw\lw.exe", &args());
         apply(&home, "codex", Mode::Write, r"C:\lw\lw.exe", &args());
         let text = std::fs::read_to_string(&path).unwrap();
-        assert_eq!(text.matches("[mcp_servers.lenswright]").count(), 1, "{text}");
+        assert_eq!(
+            text.matches("[mcp_servers.lenswright]").count(),
+            1,
+            "{text}"
+        );
         assert!(text.contains("[mcp_servers.other]"));
         assert!(text.contains(r#"command = "C:\\lw\\lw.exe""#));
         apply(&home, "codex", Mode::Remove, "", &[]);

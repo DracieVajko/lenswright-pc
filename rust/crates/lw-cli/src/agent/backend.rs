@@ -43,7 +43,10 @@ impl Answer {
             .map(str::to_string)
             .unwrap_or_else(|| self.body.to_string());
         let mut text = format!("HTTP {}: {reason}", self.status);
-        if let Some(hint) = self.body["hint"].as_str().or_else(|| self.body["reason"].as_str()) {
+        if let Some(hint) = self.body["hint"]
+            .as_str()
+            .or_else(|| self.body["reason"].as_str())
+        {
             if hint != reason {
                 text.push_str(&format!(" (hint: {hint})"));
             }
@@ -72,7 +75,9 @@ fn local_token(data_dir: &Path) -> Option<String> {
         .ok()
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
-        .or_else(|| lw_server::settings::SecretsStore::new(data_dir.join("secrets.json")).api_token())
+        .or_else(|| {
+            lw_server::settings::SecretsStore::new(data_dir.join("secrets.json")).api_token()
+        })
 }
 
 impl Backend {
@@ -166,7 +171,8 @@ impl Backend {
     }
 
     pub async fn get(&self, path: &str) -> Result<Answer, String> {
-        self.finish(self.client.get(format!("{}{path}", self.base))).await
+        self.finish(self.client.get(format!("{}{path}", self.base)))
+            .await
     }
 
     pub async fn post(&self, path: &str, body: &Value) -> Result<Answer, String> {
@@ -194,8 +200,10 @@ impl Backend {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "file.bin".into());
-        let mut form = reqwest::multipart::Form::new()
-            .part(file.field.clone(), reqwest::multipart::Part::bytes(bytes).file_name(name));
+        let mut form = reqwest::multipart::Form::new().part(
+            file.field.clone(),
+            reqwest::multipart::Part::bytes(bytes).file_name(name),
+        );
         for (key, value) in fields {
             let values = match value {
                 Value::Array(items) => items.clone(),
@@ -210,14 +218,22 @@ impl Backend {
                 form = form.text(key.clone(), text);
             }
         }
-        self.finish(self.client.post(format!("{}{path}", self.base)).multipart(form))
-            .await
+        self.finish(
+            self.client
+                .post(format!("{}{path}", self.base))
+                .multipart(form),
+        )
+        .await
     }
 }
 
 impl Backend {
     /// POST JSON and keep a non-JSON answer (audio) as bytes.
-    pub async fn post_raw(&self, path: &str, body: &Value) -> Result<(u16, String, Vec<u8>), String> {
+    pub async fn post_raw(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<(u16, String, Vec<u8>), String> {
         let res = self
             .auth(self.client.post(format!("{}{path}", self.base)).json(body))
             .send()

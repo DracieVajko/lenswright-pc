@@ -44,8 +44,13 @@ pub struct SetArgs {
 fn read_key(args: &SetArgs) -> Result<Option<String>, String> {
     let key = match (&args.key_env, &args.key_file) {
         (Some(_), Some(_)) => return Err("use either --key-env or --key-file".into()),
-        (Some(var), None) => Some(std::env::var(var).map_err(|_| format!("environment variable {var} is not set"))?),
-        (None, Some(path)) => Some(std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?),
+        (Some(var), None) => {
+            Some(std::env::var(var).map_err(|_| format!("environment variable {var} is not set"))?)
+        }
+        (None, Some(path)) => Some(
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("cannot read {}: {e}", path.display()))?,
+        ),
         (None, None) => None,
     };
     let key = key.map(|k| k.trim().to_string());
@@ -59,14 +64,25 @@ pub fn set(ctx: &Ctx, args: &SetArgs) -> Result<Value, String> {
     let key = read_key(args)?;
     let name = args.name.to_ascii_lowercase();
     let payload = match name.as_str() {
-        "huggingface" | "hf" => json!({"hf_token": key.ok_or("--key-env or --key-file is required")?}),
-        "api-token" | "api_token" => json!({"api_token": key.ok_or("--key-env or --key-file is required")?}),
+        "huggingface" | "hf" => {
+            json!({"hf_token": key.ok_or("--key-env or --key-file is required")?})
+        }
+        "api-token" | "api_token" => {
+            json!({"api_token": key.ok_or("--key-env or --key-file is required")?})
+        }
         provider => {
-            let known = lw_server::llm::PROVIDERS.iter().find(|(id, _)| *id == provider);
+            let known = lw_server::llm::PROVIDERS
+                .iter()
+                .find(|(id, _)| *id == provider);
             let Some((_, default_url)) = known else {
-                return Err(format!("unknown provider {provider}; see `lw agent providers list`"));
+                return Err(format!(
+                    "unknown provider {provider}; see `lw agent providers list`"
+                ));
             };
-            let base_url = args.base_url.clone().unwrap_or_else(|| default_url.to_string());
+            let base_url = args
+                .base_url
+                .clone()
+                .unwrap_or_else(|| default_url.to_string());
             if base_url.is_empty() {
                 return Err("--base-url is required for the custom provider".into());
             }
@@ -114,7 +130,9 @@ pub fn ask(backend: &Backend) -> Value {
 
 fn open_url(url: &str) -> bool {
     let status = if cfg!(windows) {
-        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).status()
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", url])
+            .status()
     } else if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(url).status()
     } else {
@@ -136,16 +154,26 @@ mod tests {
         let file = dir.join("key.txt");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&file, secret).unwrap();
-        let out = set(&ctx, &SetArgs {
-            name: "openai".into(), key_env: None, key_file: Some(file), base_url: None, model: Some("gpt-x".into()),
-        }).unwrap();
+        let out = set(
+            &ctx,
+            &SetArgs {
+                name: "openai".into(),
+                key_env: None,
+                key_file: Some(file),
+                base_url: None,
+                model: Some("gpt-x".into()),
+            },
+        )
+        .unwrap();
         let text = out.to_string();
         assert!(!text.contains(secret));
         assert!(!text.contains("4242"), "not even the masked tail: {text}");
         assert_eq!(out["providers"]["text_model"]["key_set"], true);
         assert!(!list(&ctx).to_string().contains("4242"));
         // Stored for the app.
-        assert!(std::fs::read_to_string(ctx.data_dir.join("secrets.json")).unwrap().contains(secret));
+        assert!(std::fs::read_to_string(ctx.data_dir.join("secrets.json"))
+            .unwrap()
+            .contains(secret));
         remove(&ctx, "openai").unwrap();
         assert_eq!(list(&ctx)["text_model"]["key_set"], false);
         let _ = std::fs::remove_dir_all(&dir);
@@ -155,7 +183,13 @@ mod tests {
     fn rejects_unknown_and_empty() {
         let dir = std::env::temp_dir().join(format!("lw-prov2-{}", std::process::id()));
         let ctx = Ctx::for_test(&dir);
-        let args = |name: &str| SetArgs { name: name.into(), key_env: Some("LW_TEST_SURELY_UNSET_VAR".into()), key_file: None, base_url: None, model: None };
+        let args = |name: &str| SetArgs {
+            name: name.into(),
+            key_env: Some("LW_TEST_SURELY_UNSET_VAR".into()),
+            key_file: None,
+            base_url: None,
+            model: None,
+        };
         assert!(set(&ctx, &args("nope")).is_err());
         assert!(set(&ctx, &args("openai")).is_err());
         let _ = std::fs::remove_dir_all(&dir);

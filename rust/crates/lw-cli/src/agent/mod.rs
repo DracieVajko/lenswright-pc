@@ -34,22 +34,39 @@ pub struct Ctx {
 impl Ctx {
     pub fn resolve(data_dir: Option<PathBuf>, models_dir: Option<PathBuf>) -> Self {
         let data_dir = data_dir
-            .or_else(|| std::env::var_os("LW_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from))
-            .unwrap_or_else(|| dirs_next::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("Lenswright"));
+            .or_else(|| {
+                std::env::var_os("LW_DATA_DIR")
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+            })
+            .unwrap_or_else(|| {
+                dirs_next::data_dir()
+                    .unwrap_or_else(|| PathBuf::from("."))
+                    .join("Lenswright")
+            });
         let data_dir = lw_server::paths::absolute(&data_dir);
         let saved = saved_models_dir(&data_dir);
-        let models_dir = lw_server::paths::models_dir(models_dir.as_deref(), saved.as_deref(), &data_dir);
+        let models_dir =
+            lw_server::paths::models_dir(models_dir.as_deref(), saved.as_deref(), &data_dir);
         let home = std::env::var_os("LW_AGENT_HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(dirs_next::home_dir)
             .unwrap_or_else(|| PathBuf::from("."));
-        Self { data_dir, models_dir, home }
+        Self {
+            data_dir,
+            models_dir,
+            home,
+        }
     }
 
     #[cfg(test)]
     pub fn for_test(dir: &Path) -> Self {
-        Self { data_dir: dir.join("data"), models_dir: dir.join("models"), home: dir.join("home") }
+        Self {
+            data_dir: dir.join("data"),
+            models_dir: dir.join("models"),
+            home: dir.join("home"),
+        }
     }
 }
 
@@ -144,7 +161,10 @@ enum ProvidersCommand {
 }
 
 fn print(value: &Value) {
-    println!("{}", serde_json::to_string_pretty(value).unwrap_or_default());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(value).unwrap_or_default()
+    );
 }
 
 pub async fn run(args: AgentArgs) -> anyhow::Result<()> {
@@ -166,7 +186,14 @@ pub async fn run(args: AgentArgs) -> anyhow::Result<()> {
         AgentCommand::Providers { command } => {
             let out = match command {
                 ProvidersCommand::List => Ok(providers::list(&ctx)),
-                ProvidersCommand::Set { name, key_env, key_file, ask, base_url, model } => {
+                ProvidersCommand::Set {
+                    name,
+                    key_env,
+                    key_file,
+                    ask,
+                    base_url,
+                    model,
+                } => {
                     if ask {
                         let b = backend::Backend::connect(&ctx).await?;
                         let v = providers::ask(&b);
@@ -178,8 +205,22 @@ pub async fn run(args: AgentArgs) -> anyhow::Result<()> {
                         }
                         Ok(v)
                     } else {
-                        let r = providers::set(&ctx, &providers::SetArgs { name: name.clone(), key_env, key_file, base_url, model });
-                        safety::audit(&ctx.data_dir, "providers set", &json!({"name": name}), if r.is_ok() { "ok" } else { "error" });
+                        let r = providers::set(
+                            &ctx,
+                            &providers::SetArgs {
+                                name: name.clone(),
+                                key_env,
+                                key_file,
+                                base_url,
+                                model,
+                            },
+                        );
+                        safety::audit(
+                            &ctx.data_dir,
+                            "providers set",
+                            &json!({"name": name}),
+                            if r.is_ok() { "ok" } else { "error" },
+                        );
                         r
                     }
                 }
@@ -189,7 +230,12 @@ pub async fn run(args: AgentArgs) -> anyhow::Result<()> {
                 }
                 ProvidersCommand::Remove { name } => {
                     let r = providers::remove(&ctx, &name);
-                    safety::audit(&ctx.data_dir, "providers remove", &json!({"name": name}), if r.is_ok() { "ok" } else { "error" });
+                    safety::audit(
+                        &ctx.data_dir,
+                        "providers remove",
+                        &json!({"name": name}),
+                        if r.is_ok() { "ok" } else { "error" },
+                    );
                     r
                 }
             };
@@ -201,7 +247,11 @@ pub async fn run(args: AgentArgs) -> anyhow::Result<()> {
                 }
             }
         }
-        AgentCommand::Integrate { target, write, remove } => {
+        AgentCommand::Integrate {
+            target,
+            write,
+            remove,
+        } => {
             let mode = if remove {
                 integrate::Mode::Remove
             } else if write {
@@ -219,19 +269,36 @@ pub async fn run(args: AgentArgs) -> anyhow::Result<()> {
                 integrate::TARGETS
                     .iter()
                     .copied()
-                    .filter(|t| mode == integrate::Mode::Print || integrate::installed(&ctx.home, t) || integrate::registered(&ctx.home, t))
+                    .filter(|t| {
+                        mode == integrate::Mode::Print
+                            || integrate::installed(&ctx.home, t)
+                            || integrate::registered(&ctx.home, t)
+                    })
                     .collect()
             } else if integrate::TARGETS.contains(&target.as_str()) {
                 vec![target.as_str()]
             } else {
-                anyhow::bail!("unknown target {target}; one of {} or all", integrate::TARGETS.join(", "));
+                anyhow::bail!(
+                    "unknown target {target}; one of {} or all",
+                    integrate::TARGETS.join(", ")
+                );
             };
-            let results: Vec<Value> = targets.iter().map(|t| integrate::apply(&ctx.home, t, mode, &exe, &mcp_args)).collect();
+            let results: Vec<Value> = targets
+                .iter()
+                .map(|t| integrate::apply(&ctx.home, t, mode, &exe, &mcp_args))
+                .collect();
             if mode != integrate::Mode::Print {
-                safety::audit(&ctx.data_dir, "integrate", &json!({"target": target, "mode": format!("{mode:?}")}), &format!("{} targets", results.len()));
+                safety::audit(
+                    &ctx.data_dir,
+                    "integrate",
+                    &json!({"target": target, "mode": format!("{mode:?}")}),
+                    &format!("{} targets", results.len()),
+                );
             }
-            print(&json!({"ok": results.iter().all(|r| r["ok"] == true), "results": results,
-                "http": "for HTTP clients: lw agent mcp --http (http://127.0.0.1:8103/mcp, Bearer token in <data>/agent-token)"}));
+            print(
+                &json!({"ok": results.iter().all(|r| r["ok"] == true), "results": results,
+                "http": "for HTTP clients: lw agent mcp --http (http://127.0.0.1:8103/mcp, Bearer token in <data>/agent-token)"}),
+            );
         }
         AgentCommand::Mcp { http, bind } => {
             let tools = Arc::new(tools::Tools::new(ctx));
