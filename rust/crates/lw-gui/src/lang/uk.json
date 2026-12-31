@@ -508,5 +508,15 @@
   "The live transcript did not start. The recording goes on; write it down afterwards.": "Текст наживо не почався. Запис триває; перетворіть його на текст потім.",
   "Paste": "Вставити",
   "Cut": "Вирізати",
-  "Hide": "Сховати"
+  "Hide": "Сховати",
+  "Temporary files": "Тимчасові файли",
+  "Only Lenswright's own temporary files. Models, settings, outputs and your files stay.": "Лише власні тимчасові файли Lenswright. Моделі, налаштування, результати й ваші файли залишаться.",
+  "Temporary files take {}.": "Тимчасові файли займають {}.",
+  "Measuring…": "Вимірювання…",
+  "Freed {}.": "Звільнено {}.",
+  "Some files are in use and stayed.": "Деякі файли використовуються й залишилися.",
+  "Wait until the running work ends.": "Зачекайте, доки поточна робота завершиться.",
+  "Remove temporary files": "Видалити тимчасові файли",
+  "Remove temporary files?": "Видалити тимчасові файли?",
+  "{} will be freed. This cannot be undone.": "Буде звільнено {}. Це не можна скасувати."
 }

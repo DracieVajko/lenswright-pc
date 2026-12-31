@@ -508,5 +508,15 @@
   "The live transcript did not start. The recording goes on; write it down afterwards.": "Živý přepis se nespustil. Nahrávání pokračuje, přepište ho potom.",
   "Paste": "Vložit",
   "Cut": "Vyjmout",
-  "Hide": "Skrýt"
+  "Hide": "Skrýt",
+  "Temporary files": "Dočasné soubory",
+  "Only Lenswright's own temporary files. Models, settings, outputs and your files stay.": "Pouze vlastní dočasné soubory Lenswrightu. Modely, nastavení, výsledky a vaše soubory zůstanou.",
+  "Temporary files take {}.": "Dočasné soubory zabírají {}.",
+  "Measuring…": "Měří se…",
+  "Freed {}.": "Uvolněno {}.",
+  "Some files are in use and stayed.": "Některé soubory se používají a zůstaly.",
+  "Wait until the running work ends.": "Počkejte, až běžící práce skončí.",
+  "Remove temporary files": "Odstranit dočasné soubory",
+  "Remove temporary files?": "Odstranit dočasné soubory?",
+  "{} will be freed. This cannot be undone.": "Uvolní se {}. Nelze to vrátit zpět."
 }

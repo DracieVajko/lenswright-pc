@@ -50,6 +50,8 @@ struct Args {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    // Own temp leftovers older than a day; nothing running uses them.
+    lw_server::tempclean::sweep_at_start();
 
     let exe = std::env::current_exe()?;
     if args.restarted {

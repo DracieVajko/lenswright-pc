@@ -44,7 +44,107 @@ impl App {
         self.work_settings(ui);
         self.network_settings(ui);
         self.key_settings(ui);
+        self.temp_settings(ui);
         self.activity(ui);
+    }
+
+    /// Work that may still write to the temp folder.
+    fn work_running(&self) -> bool {
+        self.generate.busy()
+            || self.edit.busy()
+            || self.upscale.busy()
+            || self.caption.busy()
+            || self.transcribe.busy()
+            || self.convert.busy()
+            || self.voice.busy()
+            || self.object.busy()
+            || self.install.busy()
+            || self.running_task.is_some()
+            || !self.downloads.is_empty()
+            || self.engine_jobs.values().any(|j| j.busy())
+    }
+
+    /// Measure or remove in the background; the answer comes on a channel.
+    fn temp_start(&mut self, remove: bool) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use lw_server::tempclean;
+            let root = tempclean::default_root();
+            let report = if remove {
+                tempclean::clean(&root, tempclean::MANUAL_AGE)
+            } else {
+                tempclean::measure(&root, tempclean::MANUAL_AGE)
+            };
+            let _ = tx.send((remove, report));
+        });
+        self.temp.waiting = Some(rx);
+    }
+
+    fn temp_settings(&mut self, ui: &mut Ui) {
+        if let Some(rx) = &self.temp.waiting {
+            match rx.try_recv() {
+                Ok((removed, report)) => {
+                    self.temp.waiting = None;
+                    if removed {
+                        self.temp.freed = Some(report);
+                        self.temp_start(false);
+                    } else {
+                        self.temp.size = Some(report);
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ui.ctx().request_repaint(),
+                Err(_) => self.temp.waiting = None,
+            }
+        } else if self.temp.size.is_none() {
+            self.temp_start(false);
+        }
+        let busy = self.work_running();
+        theme::section(
+            ui,
+            "Temporary files",
+            "Only Lenswright's own temporary files. Models, settings, outputs and your files stay.",
+            |ui| {
+                match self.temp.size {
+                    Some(size) => theme::note(
+                        ui,
+                        &trf("Temporary files take {}.", &[&fmt_size(size.bytes)]),
+                        theme::ink_soft(),
+                    ),
+                    None => theme::note(ui, tr("Measuring…"), theme::ink_soft()),
+                }
+                if let Some(freed) = self.temp.freed {
+                    let mut text = trf("Freed {}.", &[&fmt_size(freed.bytes)]);
+                    if freed.skipped > 0 {
+                        text.push(' ');
+                        text.push_str(tr("Some files are in use and stayed."));
+                    }
+                    theme::note(ui, &text, theme::ok());
+                }
+                if busy {
+                    theme::note(
+                        ui,
+                        tr("Wait until the running work ends."),
+                        theme::ink_soft(),
+                    );
+                }
+                let ready = !busy
+                    && self.temp.waiting.is_none()
+                    && self.temp.size.is_some_and(|s| s.items > 0);
+                let pressed = ui
+                    .add_enabled_ui(ready, |ui| theme::secondary(ui, "Remove temporary files"))
+                    .inner
+                    .clicked();
+                if pressed {
+                    let size = fmt_size(self.temp.size.map_or(0, |s| s.bytes));
+                    self.ask = Some(Question {
+                        title: tr("Remove temporary files?").into(),
+                        text: trf("{} will be freed. This cannot be undone.", &[&size]),
+                        yes: "Remove",
+                        action: Box::new(|app| app.temp_start(true)),
+                    });
+                }
+            },
+        );
     }
 
     fn look_settings(&mut self, ui: &mut Ui) {

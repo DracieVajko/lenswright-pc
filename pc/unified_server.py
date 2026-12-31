@@ -1937,6 +1937,8 @@ def _load_local_settings():
 
 
 if __name__ == "__main__":
+    from unified import temp_area
+    temp_area.install()
     import uvicorn
     uvicorn.run("unified_server:app", host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8101")), workers=1)
 

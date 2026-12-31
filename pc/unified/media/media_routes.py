@@ -1786,7 +1786,12 @@ async def transcribe(req: TranscriptionRequest):
         except DownloadFailed as e:
             return JSONResponse(status_code=400, content={"error": "download failed",
                                                          "detail": str(e)[:200]})
-        content = Path(tmp_wav).read_bytes()
+        try:
+            content = Path(tmp_wav).read_bytes()
+        finally:
+            # The yt-dlp folder is ours alone; drop it once the bytes are read.
+            import shutil
+            shutil.rmtree(Path(tmp_wav).parent, ignore_errors=True)
         suffix = ".wav"
         up = None
     if up is None and not url:

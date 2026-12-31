@@ -153,23 +153,15 @@ def transcribe_with_vad(
         end_sample = int(end_sec * sample_rate)
         segment_wav = wav[:, start_sample:end_sample]
 
-        # Save segment to temp file
-        tmp_dir = tempfile.mkdtemp()
-        tmp_path = os.path.join(tmp_dir, f"segment_{start_sec}_{end_sec}.wav")
+        # Save segment to temp file; the folder goes also when saving fails.
         import torchaudio
-        torchaudio.save(tmp_path, segment_wav, sample_rate)
-
-        try:
+        with tempfile.TemporaryDirectory(prefix="lenswright-vad-") as tmp_dir:
+            tmp_path = os.path.join(tmp_dir, f"segment_{start_sec}_{end_sec}.wav")
+            torchaudio.save(tmp_path, segment_wav, sample_rate)
             text, _lang = transcribe_fn(tmp_path, language)
             if text:
                 all_text_parts.append(text)
             if _lang and not detected:
                 detected = _lang
-        finally:
-            try:
-                os.remove(tmp_path)
-                os.rmdir(tmp_dir)
-            except Exception as exc:
-                suppressed(logger, "transcribe_with_vad", exc)
 
     return " ".join(all_text_parts), detected or language or "unknown", speech_segments

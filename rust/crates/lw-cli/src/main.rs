@@ -57,6 +57,7 @@ async fn main() -> anyhow::Result<()> {
             }
             // Any address other devices can reach needs the API token.
             let listen_lan = !bind.ip().is_loopback();
+            lw_server::tempclean::sweep_at_start();
             lw_server::serve(state, bind, listen_lan).await
         }
         Command::Models { models } => {

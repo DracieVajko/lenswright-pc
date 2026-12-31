@@ -2741,6 +2741,8 @@ def webui():
 
 
 if __name__ == "__main__":
+    from unified import temp_area
+    temp_area.install()
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default="", help="Path to diffusers model. If empty (default), the server starts in LAZY mode: no model is loaded until a request asks for one via models.json registry.")
     parser.add_argument("--lazy", action="store_true", help="Force lazy mode (no model at startup) even if --model is given. Default when --model is empty.")

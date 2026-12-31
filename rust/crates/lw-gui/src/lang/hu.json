@@ -508,5 +508,15 @@
   "The live transcript did not start. The recording goes on; write it down afterwards.": "Az élő leírás nem indult el. A felvétel folytatódik; írasd le utána.",
   "Paste": "Beillesztés",
   "Cut": "Kivágás",
-  "Hide": "Elrejtés"
+  "Hide": "Elrejtés",
+  "Temporary files": "Ideiglenes fájlok",
+  "Only Lenswright's own temporary files. Models, settings, outputs and your files stay.": "Csak a Lenswright saját ideiglenes fájljai. A modellek, beállítások, eredmények és a fájljai megmaradnak.",
+  "Temporary files take {}.": "Az ideiglenes fájlok {} helyet foglalnak.",
+  "Measuring…": "Mérés…",
+  "Freed {}.": "{} felszabadítva.",
+  "Some files are in use and stayed.": "Néhány fájl használatban van, és megmaradt.",
+  "Wait until the running work ends.": "Várjon, amíg a futó munka véget ér.",
+  "Remove temporary files": "Ideiglenes fájlok eltávolítása",
+  "Remove temporary files?": "Eltávolítja az ideiglenes fájlokat?",
+  "{} will be freed. This cannot be undone.": "{} szabadul fel. Ez nem vonható vissza."
 }

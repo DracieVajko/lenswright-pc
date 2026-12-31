@@ -374,6 +374,17 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Reset the look?", "Obnoviť vzhľad?"),
     ("Theme, colour, language, text size and motion go back to the start values.", "Téma, farba, jazyk, veľkosť textu a pohyb sa vrátia na začiatočné hodnoty."),
     ("Reset", "Obnoviť"),
+    // temporary files
+    ("Temporary files", "Dočasné súbory"),
+    ("Only Lenswright's own temporary files. Models, settings, outputs and your files stay.", "Iba vlastné dočasné súbory Lenswrightu. Modely, nastavenia, výsledky a tvoje súbory zostanú."),
+    ("Temporary files take {}.", "Dočasné súbory zaberajú {}."),
+    ("Measuring…", "Meria sa…"),
+    ("Freed {}.", "Uvoľnené {}."),
+    ("Some files are in use and stayed.", "Niektoré súbory sa používajú a zostali."),
+    ("Wait until the running work ends.", "Počkaj, kým sa bežiaca práca skončí."),
+    ("Remove temporary files", "Odstrániť dočasné súbory"),
+    ("Remove temporary files?", "Odstrániť dočasné súbory?"),
+    ("{} will be freed. This cannot be undone.", "Uvoľní sa {}. Nedá sa to vrátiť späť."),
     // server
     ("Working with pictures needs the engine stable-diffusion.cpp. Download it in Models > Engines.", "Práca s obrázkami potrebuje program stable-diffusion.cpp. Stiahneš ho v Modely > Programy."),
     ("Transcription needs the engine whisper.cpp. Download it in Models > Engines.", "Prepis potrebuje program whisper.cpp. Stiahneš ho v Modely > Programy."),

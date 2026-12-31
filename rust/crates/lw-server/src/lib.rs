@@ -36,6 +36,7 @@ pub mod settings;
 mod speech;
 pub mod svg;
 pub mod tasks;
+pub mod tempclean;
 pub mod update;
 
 use std::path::{Path, PathBuf};
@@ -1031,35 +1032,22 @@ struct CleanupBody {
 }
 
 async fn cleanup_temp(Json(body): Json<CleanupBody>) -> Json<Value> {
-    let mut removed = 0u64;
-    let mut bytes = 0u64;
-    let mut skipped = 0u64;
-    let temp = std::env::temp_dir();
-    if let Ok(entries) = std::fs::read_dir(&temp) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !path.is_file() || !name.starts_with("lw-") {
-                continue;
-            }
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            if body.dry_run {
-                skipped += 1;
-                bytes += size;
-                continue;
-            }
-            if std::fs::remove_file(&path).is_ok() {
-                removed += 1;
-                bytes += size;
-            }
-        }
-    }
+    let root = tempclean::default_root();
+    let age = tempclean::MANUAL_AGE;
+    let (removed, would_remove, report) = if body.dry_run {
+        let r = tempclean::measure(&root, age);
+        (0, r.items, r)
+    } else {
+        let r = tempclean::clean(&root, age);
+        (r.items, 0, r)
+    };
     Json(json!({
         "dry_run": body.dry_run,
         "removed": removed,
-        "would_remove": skipped,
-        "bytes": bytes,
-        "scope": "lw-* temporary files only; outputs and models are untouched",
+        "would_remove": would_remove,
+        "skipped": report.skipped,
+        "bytes": report.bytes,
+        "scope": "Lenswright temporary files only; outputs and models are untouched",
     }))
 }
 
