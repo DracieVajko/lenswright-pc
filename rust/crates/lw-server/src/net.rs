@@ -193,11 +193,18 @@ fn token_for<'a>(target: &Target, options: &Options<'a>) -> Option<&'a str> {
 /// One request to one checked server, without following redirects.
 fn is_dead_local_proxy(err: &str) -> bool {
     let e = err.to_ascii_lowercase();
-    let proxy = e.contains("proxy");
-    let local = e.contains("127.0.0.1") || e.contains("localhost") || e.contains("[::1]");
-    // Any localhost-proxy failure (dead, refused, bad tunnel/502, etc.) is a
-    // good reason to retry once with a direct connection.
-    proxy && local
+    // Proxy/tunnel failures: retry once direct. Covers dead localhost proxies
+    // and broken tunnels (e.g. 502) from a misconfigured local proxy.
+    let proxyish = e.contains("proxy") || e.contains("tunnel");
+    let failed = e.contains("could not connect")
+        || e.contains("connection refused")
+        || e.contains("failed to connect")
+        || e.contains("timed out")
+        || e.contains("can't connect")
+        || e.contains("connect tunnel failed")
+        || e.contains("502")
+        || e.contains("503");
+    proxyish && failed
 }
 
 async fn hop(

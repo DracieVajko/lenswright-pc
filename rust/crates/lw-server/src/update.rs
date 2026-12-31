@@ -586,11 +586,17 @@ mod git {
 
     fn is_dead_local_proxy(err: &str) -> bool {
         let e = err.to_ascii_lowercase();
-        let proxy = e.contains("proxy");
-        let local = e.contains("127.0.0.1") || e.contains("localhost") || e.contains("[::1]");
-        // Any localhost-proxy failure (dead, refused, bad tunnel/502, etc.) is a
-        // good reason to retry once with a direct connection.
-        proxy && local
+        let proxyish = e.contains("proxy") || e.contains("tunnel");
+        let failed = e.contains("could not connect")
+            || e.contains("connection refused")
+            || e.contains("failed to connect")
+            || e.contains("timed out")
+            || e.contains("can't connect")
+            || e.contains("connect tunnel failed")
+            || e.contains("502")
+            || e.contains("503");
+        // Any proxy/tunnel failure is a good reason to retry once direct.
+        proxyish && failed
     }
 
     fn run_git(root: &Path, args: &[&str], no_proxy: bool) -> Result<String, String> {
