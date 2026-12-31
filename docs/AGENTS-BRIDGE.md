@@ -1,6 +1,8 @@
 # Agent Bridge (MCP) — spec and plan
 
-Status: proposed, not implemented. Decision log at the end.
+Status: **implemented** (Rust, `lw agent …` in `rust/crates/lw-cli/src/agent/`).
+The plan below was written for the legacy Python server; the section
+"Implementation" records what was built and where it differs.
 
 ## Problem
 
@@ -195,3 +197,55 @@ command.
    visual verification) or always return paths? Default: inline under 1 MB.
 3. Token in Phase 3 or a minimal shared-secret check in Phase 0? Default: Phase
    3, loopback-only until then.
+
+## Implementation (2026-12)
+
+The Python server is legacy; the bridge was built on the Rust server
+(`lw-server`) and the `lw` CLI, following `AGENT-INTERFACE-STANDARD.md`.
+
+| Piece | Where |
+|---|---|
+| `lw agent doctor / setup / providers / integrate / mcp` | `rust/crates/lw-cli/src/agent/` |
+| Discovery file `<data>/agent.json` (port, pid, version, token file) | `lw-server/src/agent_discovery.rs`, written by `serve`/`serve_listener` |
+| MCP tools (19) | `agent/tools.rs` |
+| Jobs (`job_status`, `job_wait`, `job_cancel`, `job_list`) | `agent/jobs.rs` |
+| Safety: redaction, audit log, roots, token | `agent/safety.rs` |
+| Skill | `skills/lenswright/SKILL.md` (installed by `integrate` for Claude Code and OpenCode) |
+| Quickstart | `docs/agent-quickstart.md` |
+
+Tools: `lenswright_capabilities`, `lenswright_status`, `lenswright_doctor`,
+`lenswright_models`, `lenswright_model_install`, `lenswright_image`,
+`lenswright_vision`, `lenswright_audio`, `lenswright_video`,
+`lenswright_ffmpeg_run`, `lenswright_document`, `lenswright_chat`,
+`lenswright_text`, `lenswright_outputs`, `lenswright_settings`, `job_status`,
+`job_wait`, `job_cancel`, `job_list`.
+
+Decisions that differ from the plan above:
+
+1. **MCP is not mounted on `:8101`.** The app server can listen on the LAN;
+   agent tools that read local files must not. stdio is the default
+   (`lw agent mcp`); `lw agent mcp --http` serves `http://127.0.0.1:8103/mcp`,
+   loopback only, always with a Bearer token (`<data>/agent-token`, 32 random
+   bytes, or `LENSWRIGHT_MCP_TOKEN`), Host and Origin checks and a
+   constant-time compare (`subtle`).
+2. **Proxy over the REST API**, like Solar Hub's `mcp.rs`: the MCP layer finds
+   the running app through `agent.json` (or `LENSWRIGHT_URL`) and otherwise
+   starts the same server in its own process on a free loopback port. The REST
+   API stays the single implementation; the MCP layer only turns paths into
+   uploads and strips base64 from answers (`outputs[].path` is added).
+3. **Hand-written JSON-RPC** (initialize, ping, tools/list, tools/call;
+   protocol 2025-03-26, also answers 2024-11-05 and 2025-06-18) instead of
+   `rmcp`, matching Solar Hub and keeping one HTTP stack (axum).
+4. **Jobs live in the MCP process.** Heavy calls return a `job_id` unless
+   `wait: true`; model downloads poll the server's own progress and
+   `job_cancel` also cancels the download in the server.
+5. **Confirm gates:** model/engine install and removal, output deletion and
+   `lenswright_ffmpeg_run` need `confirm: true`; without it the answer is a
+   dry-run plan (with the download size). Every write tool is logged to
+   `<data>/agent-audit.log` with secret-looking arguments replaced by `***`.
+6. **Roots:** file arguments must resolve inside home, temp or the data folder,
+   or inside `LENSWRIGHT_MCP_ROOTS`.
+
+Not yet exposed as tools (follow-ups): 3D generation (`/v1/3d/*`), batch,
+live/realtime sessions, scheduled tasks, benchmarks, update/autostart, custom
+model URLs/import, Blender bridge.
