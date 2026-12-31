@@ -117,6 +117,18 @@ pub fn err() -> Color32 {
     pick([255, 142, 132], [180, 38, 30])
 }
 
+/// Font sizes of the shared UI standard (docs/UI-STANDARD.md). No other sizes.
+/// Captions, badges, hints under fields.
+pub const FS_XS: f32 = 12.0;
+/// Secondary text, labels, navigation.
+pub const FS_SM: f32 = 14.0;
+/// Body text, inputs, buttons.
+pub const FS_MD: f32 = 16.0;
+/// Section headings.
+pub const FS_LG: f32 = 20.0;
+/// Page titles.
+pub const FS_XL: f32 = 24.0;
+
 pub const RADIUS_CARD: f32 = 14.0;
 pub const RADIUS_CTRL: f32 = 8.0;
 /// Height of buttons and fields.
@@ -241,11 +253,11 @@ pub fn apply(ctx: &egui::Context) {
     style.spacing.scroll.bar_width = 8.0;
     style.animation_time = if calm() { 0.0 } else { 0.16 };
     for (kind, font) in [
-        (TextStyle::Heading, FontId::new(20.0, semibold())),
-        (TextStyle::Body, FontId::proportional(14.5)),
-        (TextStyle::Button, FontId::proportional(14.0)),
-        (TextStyle::Monospace, FontId::monospace(13.0)),
-        (TextStyle::Small, FontId::proportional(13.0)),
+        (TextStyle::Heading, FontId::new(FS_LG, semibold())),
+        (TextStyle::Body, FontId::proportional(FS_MD)),
+        (TextStyle::Button, FontId::proportional(FS_MD)),
+        (TextStyle::Monospace, FontId::monospace(FS_SM)),
+        (TextStyle::Small, FontId::proportional(FS_XS)),
     ] {
         style.text_styles.insert(kind, font);
     }
@@ -275,7 +287,7 @@ pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// A card with a heading and an optional sentence under it.
 pub fn section<R>(ui: &mut Ui, name: &str, note: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     card(ui, |ui| {
-        ui.label(title(tr(name), 17.0));
+        ui.label(title(tr(name), FS_LG));
         if !note.is_empty() {
             hint(ui, note);
         }
@@ -308,7 +320,7 @@ pub fn hint(ui: &mut Ui, text: &str) {
 
 /// Small text in any colour, used as it is.
 pub fn note(ui: &mut Ui, text: &str, color: Color32) {
-    ui.add(egui::Label::new(RichText::new(text).size(13.5).color(color)).wrap());
+    ui.add(egui::Label::new(RichText::new(text).size(FS_SM).color(color)).wrap());
 }
 
 pub fn body(ui: &mut Ui, text: &str) {
@@ -318,7 +330,7 @@ pub fn body(ui: &mut Ui, text: &str) {
 /// Name above a control. Pass its `id` to `labelled_by` of the control.
 pub fn field(ui: &mut Ui, text: &str) -> Response {
     ui.add_space(4.0);
-    let label = ui.label(RichText::new(tr(text)).size(13.5).color(ink_soft()));
+    let label = ui.label(RichText::new(tr(text)).size(FS_SM).color(ink_soft()));
     ui.add_space(-3.0);
     label
 }
@@ -327,10 +339,10 @@ pub fn field(ui: &mut Ui, text: &str) -> Response {
 pub fn kv(ui: &mut Ui, name: &str, value: &str) {
     if value.chars().count() > 34 {
         note(ui, tr(name), muted());
-        ui.add(egui::Label::new(RichText::new(value).size(13.5).color(ink_soft())).wrap());
+        ui.add(egui::Label::new(RichText::new(value).size(FS_SM).color(ink_soft())).wrap());
     } else {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(tr(name)).size(13.5).color(muted()));
+            ui.label(RichText::new(tr(name)).size(FS_SM).color(muted()));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(RichText::new(value).color(ink_soft()));
             });
@@ -362,7 +374,7 @@ pub fn badge(ui: &mut Ui, text: &str, color: Color32) {
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
                 ui.painter().circle_filled(rect.center(), 3.0, color);
             };
-            let text = RichText::new(tr(text)).size(13.0).color(color);
+            let text = RichText::new(tr(text)).size(FS_SM).color(color);
             ui.horizontal(|ui| {
                 // The dot comes first also in a row that is filled from the right.
                 if ui.layout().prefer_right_to_left() {
@@ -410,7 +422,7 @@ fn styled_button(
     edge: Color32,
     color: Color32,
 ) -> Response {
-    next_line_if_needed(ui, tr(text), FontId::new(14.0, semibold()));
+    next_line_if_needed(ui, tr(text), FontId::new(FS_SM, semibold()));
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;
         for (state, amount) in [
@@ -422,7 +434,7 @@ fn styled_button(
             state.bg_stroke = Stroke::new(1.0_f32, if amount > 0.0 { color } else { edge });
         }
         let text = RichText::new(tr(text))
-            .font(FontId::new(14.0, semibold()))
+            .font(FontId::new(FS_SM, semibold()))
             .color(color);
         ui.add(
             egui::Button::new(text)
@@ -468,7 +480,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
 
 /// One of a few choices shown side by side.
 pub fn chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
-    next_line_if_needed(ui, tr(text), FontId::proportional(13.5));
+    next_line_if_needed(ui, tr(text), FontId::proportional(FS_SM));
     ui.scope(|ui| {
         let widgets = &mut ui.visuals_mut().widgets;
         let (fill, edge, color) = if selected {
@@ -481,7 +493,7 @@ pub fn chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
         widgets.hovered.weak_bg_fill = mix(fill, color, 0.08);
         let label = tr(text).to_string();
         let response = ui.add(
-            egui::Button::new(RichText::new(&label).size(13.5).color(color))
+            egui::Button::new(RichText::new(&label).size(FS_SM).color(color))
                 .min_size(vec2(0.0, 30.0))
                 // The whole choice moves to the next line, not half its text.
                 .wrap_mode(egui::TextWrapMode::Extend),
@@ -754,7 +766,7 @@ pub fn nav(ui: &mut Ui, icon: Icon, name: &str, selected: bool, wide: bool) -> R
             pos2(rect.left() + 42.0, rect.center().y),
             Align2::LEFT_CENTER,
             tr(name),
-            FontId::new(14.5, family),
+            FontId::new(FS_SM, family),
             mix(ink_soft(), ink(), on),
         );
     }

@@ -19,9 +19,11 @@
   --accent-bg: color-mix(in srgb, var(--surface), var(--accent) 14%);
   --accent-hover: color-mix(in srgb, var(--accent), var(--accent-on) 12%);
   --skeleton: var(--panel2);
-  --font-body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Noto Sans", Ubuntu, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
-  --text-xs: .8125rem; --text-sm: .9rem; --text-lg: 1.0625rem; --text-xl: 1.5rem;
+  --font-body: system-ui, "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Ubuntu, Cantarell, "Noto Sans", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  /* Size tokens of docs/UI-STANDARD.md: 12/14/16/20/24 px. No other sizes. */
+  --fs-xs: .75rem; --fs-sm: .875rem; --fs-md: 1rem; --fs-lg: 1.25rem; --fs-xl: 1.5rem;
+  --text-xs: var(--fs-xs); --text-sm: var(--fs-sm); --text-md: var(--fs-md); --text-lg: var(--fs-lg); --text-xl: var(--fs-xl);
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 18px; --space-6: 24px;
   --radius-sm: 8px; --radius-md: 14px;
   --motion: 160ms ease-out;
@@ -60,7 +62,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* side bar */
 .app-shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100vh; }
 .sidebar { background: var(--sidebar); padding: var(--space-4) 10px; position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; }
-.brand { padding: 4px 10px var(--space-3); font-size: 1.2rem; font-weight: 600; }
+.brand { padding: 4px 10px var(--space-3); font-size: var(--text-lg); font-weight: 600; }
 .nav-group { margin: var(--space-3) 10px 4px; font-size: var(--text-xs); color: var(--muted); }
 .tabs { display: flex; flex-direction: column; gap: 2px; }
 .tabs button { position: relative; display: flex; align-items: center; gap: 10px; justify-content: flex-start; width: 100%; min-height: 36px; padding: 6px 12px; text-align: left; font-weight: 400; color: var(--fg-2); background: transparent; border: 1px solid transparent; }
