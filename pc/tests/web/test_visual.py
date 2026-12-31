@@ -62,6 +62,8 @@ def test_tab_screenshots_match_baselines(browser, live_server, theme, width, hei
             #outputsDir { display: none !important; }
             * { transition: none !important; animation: none !important; }
         """)
+        # The test server gets another port every time.
+        page.evaluate("document.getElementById('serverAddress').textContent = '127.0.0.1:8101'")
         update = os.environ.get("UPDATE_BASELINES") == "1"
         missing, changed = [], []
         for name, sel in all_tab_selectors().items():
