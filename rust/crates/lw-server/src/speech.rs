@@ -217,6 +217,29 @@ pub fn whisper_lines(printed: &str) -> (String, String) {
     (texts.join("\n"), srt)
 }
 
+/// Start, end (in seconds) and text of each subtitle.
+pub fn segments(srt: &str) -> Vec<(f64, f64, String)> {
+    let seconds = |time: &str| {
+        time.trim()
+            .replace(',', ".")
+            .split(':')
+            .try_fold(0.0, |sum, part| {
+                part.parse::<f64>().ok().map(|value| sum * 60.0 + value)
+            })
+    };
+    let mut list: Vec<(f64, f64, String)> = Vec::new();
+    for block in srt.replace("\r\n", "\n").split("\n\n") {
+        let mut lines = block.lines().skip_while(|line| !line.contains(" --> "));
+        let times = lines.next().and_then(|line| line.split_once(" --> "));
+        let Some((Some(start), Some(end))) = times.map(|(a, b)| (seconds(a), seconds(b))) else {
+            continue;
+        };
+        let text = lines.map(str::trim).collect::<Vec<_>>().join(" ");
+        list.push((start, end, text.trim().to_string()));
+    }
+    list
+}
+
 /// Files a transcript is saved as; the same names as on Android.
 pub fn output_files(format: &str) -> &'static [&'static str] {
     match format {
@@ -311,6 +334,10 @@ mod tests {
             "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.500\na, b\n"
         );
         assert_eq!(output_files("both"), ["txt", "srt"]);
+        assert_eq!(
+            segments("1\n00:00:01,000 --> 00:01:02,500\na\nb\n\n2\nbroken\n"),
+            [(1.0, 62.5, "a b".to_string())]
+        );
         assert_eq!(output_files("json"), ["txt"]);
     }
 }

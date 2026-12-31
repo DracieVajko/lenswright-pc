@@ -92,11 +92,163 @@ fn parse_docx_xml(xml: &str) -> String {
 }
 
 fn unescape_xml(raw: &str) -> String {
-    raw.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    raw.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
+        // Last, so that "&amp;lt;" stays the text "&lt;".
+        .replace("&amp;", "&")
+}
+
+/// A document says itself how large it is unpacked, so the limit is counted.
+const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
+
+/// The parts of an office file whose name fits, in the order of their number.
+fn office_parts(
+    bytes: &[u8],
+    fits: impl Fn(&str) -> bool,
+) -> Result<Vec<(String, String)>, String> {
+    let mut archive =
+        ZipArchive::new(Cursor::new(bytes)).map_err(|e| format!("not an office file: {e}"))?;
+    let mut names: Vec<String> = archive
+        .file_names()
+        .flatten()
+        .filter(|name| fits(name))
+        .map(|name| name.into_owned())
+        .collect();
+    let number = |name: &str| {
+        let digits: String = name.chars().filter(char::is_ascii_digit).collect();
+        digits.parse::<u32>().unwrap_or(0)
+    };
+    names.sort_by_key(|name| number(name));
+    let (mut parts, mut left) = (Vec::new(), MAX_UNPACKED);
+    for name in names {
+        let mut data = Vec::new();
+        let file = archive.by_name(&name).map_err(|e| e.to_string())?;
+        file.take(left + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| e.to_string())?;
+        left = left
+            .checked_sub(data.len() as u64)
+            .ok_or("the document is too large unpacked")?;
+        parts.push((name, String::from_utf8_lossy(&data).into_owned()));
+    }
+    Ok(parts)
+}
+
+fn numbered(name: &str, folder: &str) -> bool {
+    name.strip_prefix(folder)
+        .and_then(|rest| rest.strip_suffix(".xml"))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn heading(name: &str) -> String {
+    let name = name.rsplit('/').next().unwrap_or(name);
+    format!("-- {} --", name.trim_end_matches(".xml"))
+}
+
+fn parsed(xml: &str) -> Result<roxmltree::Document<'_>, String> {
+    roxmltree::Document::parse(xml).map_err(|e| format!("damaged document: {e}"))
+}
+
+/// All text with the given tag name below a node.
+fn texts(node: roxmltree::Node, tag: &str) -> Vec<String> {
+    node.descendants()
+        .filter(|n| n.is_element() && n.tag_name().name() == tag)
+        .map(|n| {
+            n.descendants()
+                .filter(|t| t.is_text())
+                .filter_map(|t| t.text())
+                .collect()
+        })
+        .collect()
+}
+
+/// Slides, each with its number, one paragraph on a line.
+fn extract_pptx(bytes: &[u8]) -> Result<String, String> {
+    let slides = office_parts(bytes, |name| numbered(name, "ppt/slides/slide"))?;
+    let mut out = Vec::new();
+    for (name, xml) in &slides {
+        let slide = parsed(xml)?;
+        let lines: Vec<String> = slide
+            .descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "p")
+            .map(|p| texts(p, "t").concat())
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        out.push(format!("{}\n{}", heading(name), lines.join("\n")));
+    }
+    Ok(out.join("\n\n"))
+}
+
+/// Sheets, a row on a line and a tab between cells.
+fn extract_xlsx(bytes: &[u8]) -> Result<String, String> {
+    let shared_name = "xl/sharedStrings.xml";
+    let parts = office_parts(bytes, |name| {
+        name == shared_name || numbered(name, "xl/worksheets/sheet")
+    })?;
+    let mut shared = Vec::new();
+    for (_, xml) in parts.iter().filter(|(name, _)| name == shared_name) {
+        let list = parsed(xml)?;
+        for item in list
+            .descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "si")
+        {
+            shared.push(texts(item, "t").concat());
+        }
+    }
+    let mut out = Vec::new();
+    for (name, xml) in parts.iter().filter(|(name, _)| name != shared_name) {
+        let sheet = parsed(xml)?;
+        let mut lines = vec![heading(name)];
+        for row in sheet
+            .descendants()
+            .filter(|n| n.is_element() && n.tag_name().name() == "row")
+        {
+            let cells: Vec<String> = row
+                .children()
+                .filter(|n| n.is_element() && n.tag_name().name() == "c")
+                .map(|cell| {
+                    let value = texts(cell, "v").concat();
+                    if cell.attribute("t") == Some("s") {
+                        let at = value.parse::<usize>().ok();
+                        at.and_then(|at| shared.get(at)).cloned().unwrap_or(value)
+                    } else if value.is_empty() {
+                        texts(cell, "t").concat()
+                    } else {
+                        value
+                    }
+                })
+                .collect();
+            lines.push(cells.join("\t"));
+        }
+        out.push(lines.join("\n"));
+    }
+    Ok(out.join("\n\n"))
+}
+
+/// LibreOffice text, sheets and slides.
+fn extract_odf(bytes: &[u8]) -> Result<String, String> {
+    let parts = office_parts(bytes, |name| name == "content.xml")?;
+    let (_, xml) = parts.first().ok_or("the document has no content")?;
+    let content = parsed(xml)?;
+    let mut out = String::new();
+    for node in content.descendants() {
+        if node.is_text() {
+            let inside = |n: &roxmltree::Node| matches!(n.tag_name().name(), "p" | "h");
+            if node.ancestors().any(|n| inside(&n)) {
+                out.push_str(node.text().unwrap_or(""));
+            }
+            continue;
+        }
+        match node.tag_name().name() {
+            "p" | "h" | "line-break" if !out.is_empty() => out.push('\n'),
+            "tab" => out.push('\t'),
+            "s" => out.push(' '),
+            _ => {}
+        }
+    }
+    Ok(out)
 }
 
 pub fn extract_pdf(bytes: &[u8]) -> Result<String, String> {
@@ -128,7 +280,20 @@ pub async fn document_extract(
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let (text, method) = if suffix == "pdf" {
+    let office = match suffix.as_str() {
+        "pptx" => Some((extract_pptx(&bytes), "pptx-xml")),
+        "xlsx" => Some((extract_xlsx(&bytes), "xlsx-xml")),
+        "odt" | "ods" | "odp" => Some((extract_odf(&bytes), "odf-xml")),
+        "doc" | "xls" | "ppt" | "zip" | "exe" | "rar" | "7z" => {
+            return Err(ApiError::BadRequest(format!(
+                "unsupported file type .{suffix}"
+            )))
+        }
+        _ => None,
+    };
+    let (text, method) = if let Some((text, method)) = office {
+        (text.map_err(ApiError::BadRequest)?, method)
+    } else if suffix == "pdf" {
         match extract_pdf(&bytes) {
             Ok(text) => (text, "pdf-text"),
             Err(error) => {
@@ -205,6 +370,44 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(extract_docx(&bytes), "Zip works");
         std::fs::remove_file(path).unwrap();
+    }
+
+    fn office_file(parts: &[(&str, &str)]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, text) in parts {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn slides_sheets_and_libreoffice_are_read() {
+        let slide = |text: &str| {
+            format!("<p:sld xmlns:p='p' xmlns:a='a'><a:p><a:r><a:t>{text}</a:t></a:r><a:r><a:t>!</a:t></a:r></a:p></p:sld>")
+        };
+        let file = office_file(&[
+            ("ppt/slides/slide10.xml", &slide("ten")),
+            ("ppt/slides/slide2.xml", &slide("A &amp; B")),
+            ("ppt/slides/_rels/slide2.xml.rels", "<x/>"),
+        ]);
+        assert_eq!(
+            extract_pptx(&file).unwrap(),
+            "-- slide2 --\nA & B!\n\n-- slide10 --\nten!"
+        );
+        let file = office_file(&[
+            ("xl/sharedStrings.xml", "<sst xmlns='s'><si><t>name</t></si></sst>"),
+            ("xl/worksheets/sheet1.xml", "<worksheet xmlns='s'><sheetData><row><c t='s'><v>0</v></c><c><v>4.5</v></c><c t='inlineStr'><is><t>x</t></is></c></row></sheetData></worksheet>"),
+        ]);
+        assert_eq!(extract_xlsx(&file).unwrap(), "-- sheet1 --\nname\t4.5\tx");
+        let file = office_file(&[(
+            "content.xml",
+            "<o:doc xmlns:o='o' xmlns:text='t'>\n <text:h>Title</text:h>\n <text:p>a<text:tab/>b</text:p></o:doc>",
+        )]);
+        assert_eq!(extract_odf(&file).unwrap(), "Title\na\tb");
+        assert!(extract_odf(b"nothing").is_err());
+        assert_eq!(unescape_xml("&amp;lt;"), "&lt;");
     }
 
     #[test]

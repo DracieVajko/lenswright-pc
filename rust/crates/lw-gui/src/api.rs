@@ -4,6 +4,9 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::Duration;
 
+pub type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
 /// Why something did not work, in words for the user.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Problem {
@@ -127,6 +130,27 @@ impl Api {
         self.send(self.client.post(self.url(path)).json(body)).await
     }
 
+    /// Connection for a live transcript.
+    pub async fn realtime(&self) -> Answer<Socket> {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let failed = |error: &dyn std::fmt::Display| {
+            tracing::warn!("live transcript: {error}");
+            Problem::new("The live transcript did not start. The recording goes on; write it down afterwards.")
+        };
+        let address = self.url("/v1/realtime").replacen("http", "ws", 1);
+        let mut request = address.into_client_request().map_err(|e| failed(&e))?;
+        if let Some(token) = self.auth.effective_token() {
+            let value = format!("Bearer {token}")
+                .parse()
+                .map_err(|_| failed(&"token"))?;
+            request.headers_mut().insert("Authorization", value);
+        }
+        let (socket, _) = tokio_tungstenite::connect_async(request)
+            .await
+            .map_err(|e| failed(&e))?;
+        Ok(socket)
+    }
+
     pub async fn put(&self, path: &str, body: &Value) -> Answer<Value> {
         self.send_json(self.client.put(self.url(path)).json(body))
             .await
@@ -136,7 +160,7 @@ impl Api {
         self.send_json(self.client.delete(self.url(path))).await
     }
 
-    async fn upload(
+    pub async fn upload(
         &self,
         path: &str,
         file: &Path,
@@ -156,15 +180,6 @@ impl Api {
         }
         self.send_json(self.client.post(self.url(path)).multipart(form))
             .await
-    }
-
-    pub async fn transcribe(&self, file: &Path, model: &str, language: &str) -> Answer<Value> {
-        let fields = [
-            ("model", model),
-            ("language", language),
-            ("output_format", "both"),
-        ];
-        self.upload("/v1/audio/transcriptions", file, &fields).await
     }
 }
 

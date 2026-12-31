@@ -307,14 +307,43 @@ fn every_text_has_a_slovak_translation() {
         paint(s, [1200.0, 6000.0]);
         paint(s, [480.0, 6000.0]);
     });
-    for mode in ["inpaint", "outpaint", "restore", "colorize"] {
+    for mode in [
+        "inpaint", "remove", "color", "outpaint", "restore", "colorize",
+    ] {
         screen.app.tab = Tab::Edit;
         screen.app.edit_mode = mode.into();
         paint(&mut screen, [1200.0, 3000.0]);
     }
-    // Names of the examples, and texts that were already put together in
+    for mode in ["video", "image", "extract", "trim", "info"] {
+        screen.app.tab = Tab::Convert;
+        screen.app.conv_mode = mode.into();
+        paint(&mut screen, [1200.0, 3000.0]);
+    }
+    screen.app.tab = Tab::Transcribe;
+    for ended in [None, Some(Duration::from_secs(65))] {
+        screen.app.recording = Some(crate::app::Recording {
+            sources: vec![Default::default()],
+            since: std::time::Instant::now(),
+            ended,
+            live: true,
+            text: String::new(),
+        });
+        paint(&mut screen, [1200.0, 3000.0]);
+        paint(&mut screen, [480.0, 6000.0]);
+    }
+    screen.app.recording = None;
+    screen.app.audio_model = "qwen3-asr".into();
+    paint(&mut screen, [1200.0, 3000.0]);
+    // Names of the examples and programs, and texts that were already put together in
     // Slovak before a widget got them.
-    let known = ["Example", "Example 2", "Example 3", "whisper.cpp"];
+    let known = [
+        "Example",
+        "Example 2",
+        "Example 3",
+        "whisper.cpp",
+        "Blender",
+        "Sculta",
+    ];
     let done = |text: &str| {
         text.contains("  ·  ")
             || crate::slovak::TEXTS.iter().any(|(_, sk)| {
@@ -329,6 +358,100 @@ fn every_text_has_a_slovak_translation() {
     let _ = std::fs::remove_dir_all(&screen.dir);
 }
 
+/// The live transcript reaches the server; without an engine it says why.
+#[test]
+fn a_live_transcript_talks_to_the_server() {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let screen = screen("live", |_| {});
+    let api = screen.app.api.clone();
+    let (tx, sound) = tokio::sync::mpsc::unbounded_channel();
+    tx.send(vec![0; 16_000]).unwrap();
+    drop(tx);
+    let (tx, loud) = tokio::sync::mpsc::unbounded_channel();
+    tx.send(vec![9_000; 16_000]).unwrap();
+    drop(tx);
+    let problems = std::sync::Mutex::new(Vec::new());
+    screen._rt.block_on(async {
+        for sound in [sound, loud] {
+            crate::record::write_down(
+                &api,
+                "none",
+                crate::record::Source::Microphone,
+                ("whisper-small", "sk"),
+                sound,
+                |line| panic!("{line}"),
+                |problem| problems.lock().unwrap().push(problem.text),
+            )
+            .await
+            .unwrap();
+        }
+    });
+    let problems = problems.into_inner().unwrap();
+    // Silence is not sent at all.
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("whisper"), "{problems:?}");
+    let _ = std::fs::remove_dir_all(&screen.dir);
+}
+
+/// Needs sound devices: `LW_RECORD=mic` or `computer`, and a stand-in for
+/// whisper.cpp in `LW_WHISPER_CLI`.
+#[test]
+#[ignore]
+fn a_real_recording() {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut screen = screen("real", |_| {});
+    let which = std::env::var("LW_RECORD").unwrap();
+    let model = screen.dir.join("models/whisper-small");
+    std::fs::create_dir_all(&model).unwrap();
+    std::fs::write(model.join("ggml-small.bin"), vec![0; 2_000_000]).unwrap();
+    // Another one, so that the text shows whether the chosen one was used.
+    std::fs::write(screen.dir.join("models/ggml-turbo.bin"), vec![0; 3_000_000]).unwrap();
+    screen.app.rec_microphone = which.contains("mic");
+    screen.app.rec_computer = which.contains("computer");
+    screen.app.start_recording();
+    let (mut top, begun) = (0, std::time::Instant::now());
+    while screen.app.recording.is_some() && begun.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_millis(50));
+        let ctx = screen.ctx.clone();
+        screen.app.handle_events(&ctx);
+        if let Some(recording) = &screen.app.recording {
+            for shared in &recording.sources {
+                top = top.max(shared.level.load(std::sync::atomic::Ordering::Relaxed));
+            }
+            if recording.ended.is_none() && begun.elapsed() > Duration::from_secs(8) {
+                screen.app.stop_recording();
+            }
+        }
+    }
+    println!("loudest {top}, problem {:?}", screen.app.rec_problem);
+    println!("text {:?}", screen.app.transcribe.result);
+    for kind in ["audio", "text"] {
+        let files = std::fs::read_dir(screen.dir.join("outputs").join(kind));
+        for file in files.into_iter().flatten().flatten() {
+            println!("{:?} {}", file.path(), file.metadata().unwrap().len());
+            if kind == "text" {
+                println!("{}", std::fs::read_to_string(file.path()).unwrap());
+            }
+        }
+    }
+    assert!(screen.app.recording.is_none(), "did not end");
+    assert!(screen.app.tr_file.is_some());
+    std::fs::remove_dir_all(&screen.dir).unwrap();
+}
+
+#[test]
+fn a_dropped_file_stays_on_the_convert_page() {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut screen = screen("dropped", |_| {});
+    for file in ["a.mp3", "b.png"] {
+        screen.app.tab = Tab::Convert;
+        screen.app.handle_dropped(PathBuf::from(file));
+        assert!(screen.app.tab == Tab::Convert);
+        assert_eq!(screen.app.conv_file, Some(PathBuf::from(file)));
+    }
+    let _ = std::fs::remove_dir_all(&screen.dir);
+}
+
 /// Texts of rare messages are not painted above, so look into the code.
 #[test]
 fn fixed_messages_in_the_code_are_translated() {
@@ -338,10 +461,12 @@ fn fixed_messages_in_the_code_are_translated() {
     for source in [
         include_str!("app.rs"),
         include_str!("api.rs"),
+        include_str!("record.rs"),
         include_str!("shell.rs"),
         include_str!("tray.rs"),
         include_str!("screens/mod.rs"),
         include_str!("screens/library.rs"),
+        include_str!("screens/convert.rs"),
         include_str!("screens/model3d.rs"),
         include_str!("screens/pictures.rs"),
         include_str!("screens/settings.rs"),

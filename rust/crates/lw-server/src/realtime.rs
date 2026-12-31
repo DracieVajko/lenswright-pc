@@ -101,8 +101,7 @@ pub async fn transcribe_pcm(
     let cli = state
         .whisper_cli_path()
         .ok_or_else(|| crate::engine_missing("whisper-cpp").message())?;
-    let wanted = normalize_model(requested);
-    let model = find_whisper_model(&state.models_dir, &wanted)
+    let model = find_whisper_model(&state.models_dir, requested)
         .ok_or_else(|| crate::model_missing("audio").message())?;
     let _running = state.active.start("whisper.cpp", &model);
     let audio = resample_pcm16(pcm, rate);
@@ -131,12 +130,8 @@ pub async fn transcribe_pcm(
     match result {
         Ok(out) if !out.success() => Err(out.error_detail()),
         Ok(_) => {
-            let clean = text.trim().to_string();
-            if clean.is_empty() {
-                Err("engine returned no text".into())
-            } else {
-                Ok(clean)
-            }
+            // Nobody spoke: that is not a failure.
+            Ok(text.trim().to_string())
         }
         Err(e) => Err(e.to_string()),
     }
@@ -202,7 +197,13 @@ async fn handle(mut socket: WebSocket, state: AppState) {
                     .and_then(|t| t.get("model"))
                     .and_then(|m| m.as_str())
                 {
-                    model = normalize_model(name);
+                    // An installed model by its own name, otherwise an alias.
+                    let own = crate::catalogue::find_inside(&state.models_dir, name.trim());
+                    model = if own.is_some() {
+                        name.trim().to_string()
+                    } else {
+                        normalize_model(name)
+                    };
                 }
                 if let Some(lang) = transcription
                     .and_then(|t| t.get("language"))

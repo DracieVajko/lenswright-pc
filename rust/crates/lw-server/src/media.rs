@@ -110,7 +110,12 @@ pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
         .map_err(|e| ApiError::BadRequest(format!("bad multipart: {e}")))?
     {
         let name = field.name().unwrap_or("").to_string();
-        if name == "file" {
+        let is_file = field.file_name().is_some();
+        // OpenAI clients call a recording "file" or "audio" and a picture "image".
+        if name == "file" || (is_file && matches!(name.as_str(), "audio" | "image")) {
+            if up.has_file() {
+                return Err(ApiError::BadRequest("Send one file at a time.".into()));
+            }
             up.filename = field.file_name().unwrap_or("file.bin").to_string();
             let path = std::env::temp_dir().join(format!(
                 "lw-up-{}{}",
@@ -144,6 +149,15 @@ pub(crate) async fn read_upload(mut mp: Multipart) -> Result<Upload, ApiError> {
                 .map_err(|e| ApiError::Internal(format!("cannot stage upload: {e}")))?;
             up.file_path = path;
             up.file_len = total;
+        } else if is_file && name == "mask" {
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|e| ApiError::BadRequest(format!("cannot read mask: {e}")))?;
+            up.fields.insert(
+                name,
+                base64::engine::general_purpose::STANDARD.encode(bytes),
+            );
         } else {
             let value = field.text().await.unwrap_or_default();
             if name == "arg" {
@@ -185,8 +199,8 @@ fn nanos() -> u128 {
 fn kind_for_ext(ext: &str) -> &'static str {
     match ext.to_ascii_lowercase().as_str() {
         ".jpg" | ".jpeg" | ".png" | ".webp" | ".avif" => "image",
-        ".mp3" | ".m4a" | ".aac" | ".wav" | ".opus" | ".flac" => "audio",
-        ".txt" | ".md" | ".json" => "text",
+        ".mp3" | ".m4a" | ".aac" | ".wav" | ".opus" | ".ogg" | ".flac" => "audio",
+        ".txt" | ".md" | ".json" | ".srt" | ".vtt" => "text",
         _ => "video",
     }
 }
@@ -215,6 +229,36 @@ fn summary(info: &Value) -> Value {
     })
 }
 
+/// Run FFmpeg; when it was built without x264 or x265, use what it has.
+async fn run_ffmpeg(state: &AppState, args: &[String]) -> Result<(), ApiError> {
+    let start = |args: Vec<String>| async move {
+        run(&state.ffmpeg_path(), &args, &[], state.timeout)
+            .await
+            .map_err(|e| ApiError::Internal(e.to_string()))
+    };
+    let result = start(args.to_vec()).await?;
+    if result.success() {
+        return Ok(());
+    }
+    if no_x26x(&result.stderr) {
+        for other in ffmpeg::without_x26x(args) {
+            if start(other).await?.success() {
+                return Ok(());
+            }
+        }
+        if args.iter().any(|a| a == "libx265") {
+            return Err(ApiError::Unavailable(
+                "H.265 needs a supported graphics card with this FFmpeg. Choose H.264.".into(),
+            ));
+        }
+    }
+    Err(ApiError::Internal(result.error_detail()))
+}
+
+fn no_x26x(stderr: &str) -> bool {
+    stderr.contains("Unknown encoder 'libx26")
+}
+
 async fn run_transform<F>(
     state: &AppState,
     up: &Upload,
@@ -235,12 +279,9 @@ where
         }
     };
     let started = std::time::Instant::now();
-    let result = run(&state.ffmpeg_path(), &args, &[], state.timeout)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
-    if !result.success() {
+    if let Err(problem) = run_ffmpeg(state, &args).await {
         let _ = tokio::fs::remove_file(&output).await;
-        return Err(ApiError::Internal(result.error_detail()));
+        return Err(problem);
     }
     let data = tokio::fs::read(&output)
         .await
@@ -335,6 +376,22 @@ pub async fn extract_audio(
     mp: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
+    // The presets of the phone: the same ones as for converting sound.
+    let preset = up.field("preset", "");
+    if !preset.is_empty() {
+        let ext = ffmpeg::AUDIO_PRESETS
+            .iter()
+            .find(|p| p.id == preset)
+            .map(|p| p.ext)
+            .ok_or_else(|| ApiError::BadRequest(format!("Unknown preset: {preset}")))?;
+        let out = run_transform(&state, &up, ext, |input, output| {
+            let mut args = ffmpeg::convert_audio_args(input, output, &preset, None, None)?;
+            args.insert(args.len() - 1, "-vn".into());
+            Ok(args)
+        })
+        .await?;
+        return Ok(Json(out));
+    }
     let format = up.field("format", "wav");
     let ext = match format.as_str() {
         "mp3" => ".mp3",
@@ -398,6 +455,24 @@ pub async fn compress(
 ) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
     let started = std::time::Instant::now();
+    // The phone compresses to a quality, not to a size.
+    let preset = up.field("preset", "");
+    if !preset.is_empty() && up.field("target_size_mb", "").is_empty() {
+        let (id, resize) = match preset.as_str() {
+            "web-720p" => ("mp4-h264", "720p"),
+            other => (other, ""),
+        };
+        let ext = ffmpeg::VIDEO_PRESETS
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.ext)
+            .ok_or_else(|| ApiError::BadRequest(format!("Unknown preset: {preset}")))?;
+        let out = run_transform(&state, &up, ext, |input, output| {
+            ffmpeg::convert_video_args(input, output, id, resize, None, None)
+        })
+        .await?;
+        return Ok(Json(out));
+    }
     let target: f64 = up
         .field("target_size_mb", "10")
         .parse()
@@ -413,24 +488,22 @@ pub async fn compress(
         .unwrap_or(0.0);
     let bitrate = ffmpeg::target_video_bitrate(duration, target).map_err(ApiError::BadRequest)?;
     let devnull = if cfg!(windows) { "NUL" } else { "/dev/null" };
-    let mut failed = None;
-    for args in [
-        ffmpeg::compress_pass1(&input, &passlog, bitrate, devnull),
-        ffmpeg::compress_pass2(&input, &output, &passlog, bitrate),
-    ] {
-        let result = run(&state.ffmpeg_path(), &args, &[], state.timeout)
-            .await
-            .map_err(|e| ApiError::Internal(e.to_string()))?;
-        if !result.success() {
-            failed = Some(result.error_detail());
-            break;
-        }
-    }
-    let _ = tokio::fs::remove_file(format!("{}.0.log", passlog.display())).await;
-    let _ = tokio::fs::remove_file(format!("{}.mbtree", passlog.display())).await;
-    if let Some(detail) = failed {
+    let first = ffmpeg::compress_pass1(&input, &passlog, bitrate, devnull);
+    let second = ffmpeg::compress_pass2(&input, &output, &passlog, bitrate);
+    let result = run(&state.ffmpeg_path(), &first, &[], state.timeout)
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    // Without x264 the second pass is changed to a single one.
+    let failed = if result.success() || no_x26x(&result.stderr) {
+        run_ffmpeg(&state, &second).await.err()
+    } else {
+        Some(ApiError::Internal(result.error_detail()))
+    };
+    let _ = tokio::fs::remove_file(format!("{}-0.log", passlog.display())).await;
+    let _ = tokio::fs::remove_file(format!("{}-0.log.mbtree", passlog.display())).await;
+    if let Some(problem) = failed {
         let _ = tokio::fs::remove_file(&output).await;
-        return Err(ApiError::Internal(detail));
+        return Err(problem);
     }
     let data = tokio::fs::read(&output)
         .await
@@ -452,7 +525,24 @@ pub async fn compress(
 
 pub async fn info(State(state): State<AppState>, mp: Multipart) -> Result<Json<Value>, ApiError> {
     let up = read_upload(mp).await?;
-    let value = probe(&state, &up.file_path).await;
+    let mut value = probe(&state, &up.file_path).await;
+    if value["format"].is_null() {
+        return Err(ApiError::BadRequest("This file cannot be read.".into()));
+    }
+    // The short names of the phone, next to what ffprobe says.
+    let number = |key: &str| {
+        let text = value["format"][key].as_str().unwrap_or("");
+        text.parse::<f64>().unwrap_or(0.0)
+    };
+    let short = json!({
+        "duration_s": number("duration"),
+        "bitrate": number("bit_rate") as u64,
+        "size_bytes": up.file_len,
+        "format_name": value["format"]["format_name"],
+    });
+    if let (Some(all), Some(short)) = (value.as_object_mut(), short.as_object()) {
+        all.extend(short.clone());
+    }
     Ok(Json(json!({"info": value, "request_id": up.rid()})))
 }
 
@@ -523,8 +613,27 @@ fn raw_args(up: &Upload, input: &Path, output: &Path) -> Result<Vec<String>, Str
         args.push(output.display().to_string());
         Ok(args)
     } else {
-        validate_raw_args(&up.args)?;
-        Ok(up.args.iter().map(|a| fill(a)).collect())
+        // "-i {input}" is the uploaded file, any other input is refused.
+        let mut own = Vec::new();
+        let mut at = 0;
+        while at < up.args.len() {
+            if up.args[at] == "-i" && up.args.get(at + 1).is_some_and(|a| a == "{input}") {
+                at += 2;
+                continue;
+            }
+            own.push(up.args[at].clone());
+            at += 1;
+        }
+        validate_raw_args(&own)?;
+        let mut args = vec!["-y".to_string()];
+        if own.len() == up.args.len() {
+            args.extend(["-i".into(), input.display().to_string()]);
+        }
+        args.extend(up.args.iter().map(|a| fill(a)));
+        if !up.args.iter().any(|a| a.contains("{output}")) {
+            args.push(output.display().to_string());
+        }
+        Ok(args)
     }
 }
 
@@ -584,6 +693,23 @@ mod tests {
         ] {
             assert!(validate_raw_args(&good).is_ok(), "{good:?}");
         }
+    }
+
+    #[test]
+    fn the_uploaded_file_may_be_named_as_input() {
+        let args = |list: &[&str]| {
+            let mut up = Upload::default();
+            up.args = list.iter().map(|a| a.to_string()).collect();
+            raw_args(&up, Path::new("in.wav"), Path::new("out.mp3"))
+        };
+        let whole = ["-y", "-i", "in.wav", "-b:a", "96k", "out.mp3"];
+        assert_eq!(
+            args(&["-i", "{input}", "-b:a", "96k", "{output}"]).unwrap(),
+            whole
+        );
+        assert_eq!(args(&["-b:a", "96k"]).unwrap(), whole);
+        assert!(args(&["-i", "{input}", "-i", "secret.wav", "{output}"]).is_err());
+        assert!(args(&["-i", "secret.wav"]).is_err());
     }
 
     #[test]

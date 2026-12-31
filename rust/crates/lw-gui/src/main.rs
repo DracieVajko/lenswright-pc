@@ -10,6 +10,7 @@ mod app;
 mod desktop;
 mod i18n;
 mod native_settings;
+mod record;
 mod screens;
 mod server;
 mod shell;

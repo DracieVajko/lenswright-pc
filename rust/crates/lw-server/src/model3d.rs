@@ -10,6 +10,8 @@
 //! without this program's environment and with a time limit. That is not a
 //! sandbox: the process has the rights of the user, so a flaw in Blender or
 //! Sand3D could still be used.
+//!
+//! `sculta.rs` is the second way, without Blender.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -28,6 +30,8 @@ const BUILD: &str = include_str!("blender/build.py");
 const BUILD_LIMIT: Duration = Duration::from_secs(300);
 /// Where the Blender add-on "MCP for Blender" listens.
 const ADDON: &str = "127.0.0.1:9876";
+/// How often the text model may correct a program that Sculta refuses.
+const CORRECTIONS: usize = 2;
 const NO_BLENDER: &str = "Blender is not installed. Get it from blender.org and try again.";
 
 /// One model at a time: each needs a Blender of its own.
@@ -134,11 +138,30 @@ pub struct Generate {
     /// Another model of the connected program.
     #[serde(default)]
     model: String,
+    #[serde(default)]
+    engine: Engine,
+    /// The file the caller wants to get: "glb" (default) or "stl".
+    #[serde(default)]
+    format: String,
+}
+
+/// What turns the program of the text model into an object.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Engine {
+    #[default]
+    Blender,
+    Sculta,
+}
+
+/// Dust Research is trained to write Sand3D and nothing else.
+fn only_sand3d(model: &str) -> bool {
+    model.to_ascii_lowercase().contains("dust")
 }
 
 /// The question in the form the model expects: system and user text.
 fn question(model: &str, prompt: &str, largest_mm: Option<u32>) -> (String, String) {
-    if model.to_ascii_lowercase().contains("dust") {
+    if only_sand3d(model) {
         // Its model card fixes the order of the keys and forbids spaces.
         let size = largest_mm.map_or(String::new(), |mm| format!(",\"largest_dimension\":{mm}"));
         let head = format!(
@@ -187,12 +210,30 @@ pub async fn generate(
     if prompt.is_empty() {
         return Err(ApiError::BadRequest("Describe the object first.".into()));
     }
+    let format = match request.format.trim().to_ascii_lowercase().as_str() {
+        "" | "glb" => "glb",
+        "stl" => "stl",
+        other => {
+            return Err(ApiError::BadRequest(format!(
+                "\"{other}\" cannot be made. Choose GLB or STL."
+            )))
+        }
+    };
     let mut provider = crate::text_model(&state)?;
     if !request.model.trim().is_empty() {
         provider.model = request.model.trim().to_string();
     }
-    let library = library(&state).ok_or_else(|| crate::engine_missing("sand3d"))?;
-    let blender = blender().ok_or_else(|| ApiError::Unavailable(NO_BLENDER.into()))?;
+    let builder = match request.engine {
+        Engine::Sculta => Builder::Sculta(
+            state
+                .sculta_path()
+                .ok_or_else(|| crate::engine_missing("sculta"))?,
+        ),
+        Engine::Blender => Builder::Blender {
+            library: library(&state).ok_or_else(|| crate::engine_missing("sand3d"))?,
+            blender: blender().ok_or_else(|| ApiError::Unavailable(NO_BLENDER.into()))?,
+        },
+    };
     let job = state.jobs.start("3d");
     let largest = request.largest_mm.filter(|mm| *mm > 0);
     let result = crate::job_work(&state, &job, async {
@@ -203,20 +244,11 @@ pub async fn generate(
             let models = provider.models().await.map_err(ApiError::Unavailable)?;
             provider.model = models.into_iter().next().unwrap_or_default();
         }
-        stage("The text model writes the object");
-        let (system, user) = question(&provider.model, &prompt, largest);
-        let settings = json!({"temperature": 0, "max_tokens": 15000});
-        let answer = provider
-            .ask_with(&system, &user, settings)
-            .await
-            .map_err(ApiError::Unavailable)?;
-        let program = program_in(&answer);
-        stage("Blender builds the object");
-        let built = build(&blender, &library, &program, largest).await?;
+        let (program, built) = builder.make(&provider, &prompt, largest).await?;
         let facts = json!({
             "prompt": prompt,
             "model": provider.model,
-            "engine": "Sand3D + Blender",
+            "engine": builder.name(),
             "elapsed": started.elapsed().as_secs_f64(),
             "size_mm": built.facts["size_mm"],
             "parts": built.facts["parts"],
@@ -225,17 +257,97 @@ pub async fn generate(
         let row = built
             .keep(&state, &prompt, &program, &facts)
             .map_err(|e| ApiError::Internal(format!("The model could not be saved: {e}")))?;
-        Ok(json!({"output": row, "program": program}))
+        let part = |key: &str| {
+            let glb = row[key].as_str().unwrap_or("");
+            format!("{}{format}", glb.trim_end_matches("glb"))
+        };
+        let artifact = json!({
+            "path": part("path"), "url": part("url"), "name": part("name"), "format": format,
+        });
+        Ok(json!({"output": row, "artifact": artifact, "program": program}))
     })
     .await;
     crate::finish_job(&state, &job, &result);
     result.map(Json)
 }
 
+enum Builder {
+    Blender { library: PathBuf, blender: PathBuf },
+    Sculta(PathBuf),
+}
+
+impl Builder {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Blender { .. } => "Sand3D + Blender",
+            Self::Sculta(_) => "Sculta",
+        }
+    }
+
+    /// The program of the text model and what was built from it.
+    async fn make(
+        &self,
+        provider: &crate::llm::Provider,
+        prompt: &str,
+        largest: Option<u32>,
+    ) -> Result<(String, Built), ApiError> {
+        let ask = |system: String, user: String| async move {
+            let settings = json!({"temperature": 0, "max_tokens": 15000});
+            let answer = provider.ask_with(&system, &user, settings).await;
+            answer
+                .map(|text| program_in(&text))
+                .map_err(ApiError::Unavailable)
+        };
+        match self {
+            Self::Blender { library, blender } => {
+                stage("The text model writes the object");
+                let (system, user) = question(&provider.model, prompt, largest);
+                let program = ask(system, user).await?;
+                stage("Blender builds the object");
+                let built = build(blender, library, &program, largest).await?;
+                Ok((program, built))
+            }
+            Self::Sculta(cli) => {
+                if only_sand3d(&provider.model) {
+                    return Err(ApiError::BadRequest(
+                        "Dust Research can write only for Blender. Choose Blender or another text model.".into(),
+                    ));
+                }
+                stage("The text model writes the object");
+                let (system, user) = crate::sculta::question(cli, prompt, largest).await?;
+                let mut program = ask(system.clone(), user.clone()).await?;
+                let mut corrections = 0;
+                loop {
+                    stage("Sculta builds the object");
+                    let why = match crate::sculta::build(cli, &program, largest).await? {
+                        Ok(built) => return Ok((program, built)),
+                        Err(why) => why,
+                    };
+                    if corrections == CORRECTIONS {
+                        return Err(cannot_build(&why));
+                    }
+                    corrections += 1;
+                    stage("The text model corrects the object");
+                    let again = format!(
+                        "{user}\n\nYour last program:\n{program}\nSculta refused it: {why}\nWrite the whole corrected program."
+                    );
+                    program = ask(system.clone(), again).await?;
+                }
+            }
+        }
+    }
+}
+
+fn cannot_build(why: &str) -> ApiError {
+    ApiError::Unavailable(format!(
+        "The object could not be built ({why}). Try again or describe it more simply."
+    ))
+}
+
 /// The finished files in a folder that is removed with this value.
-struct Built {
-    folder: PathBuf,
-    facts: Value,
+pub(crate) struct Built {
+    pub folder: PathBuf,
+    pub facts: Value,
 }
 
 impl Drop for Built {
@@ -263,10 +375,11 @@ impl Built {
             .path_for(&rel)
             .ok_or(std::io::ErrorKind::NotFound)?;
         for part in ["blend", "stl", "png"] {
-            std::fs::copy(
-                self.folder.join(format!("model.{part}")),
-                target.with_extension(part),
-            )?;
+            let file = self.folder.join(format!("model.{part}"));
+            // Sculta makes no Blender file.
+            if part != "blend" || file.is_file() {
+                std::fs::copy(file, target.with_extension(part))?;
+            }
         }
         // As text: a .py file would run when somebody opens it.
         std::fs::write(target.with_extension("txt"), program)?;
@@ -277,7 +390,7 @@ impl Built {
 }
 
 /// A new folder that nobody else can guess or have prepared.
-fn work_folder() -> std::io::Result<PathBuf> {
+pub(crate) fn work_folder() -> std::io::Result<PathBuf> {
     static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -290,38 +403,9 @@ fn work_folder() -> std::io::Result<PathBuf> {
     Ok(folder)
 }
 
-async fn build(
-    blender: &Path,
-    library: &Path,
-    program: &str,
-    largest_mm: Option<u32>,
-) -> Result<Built, ApiError> {
-    let internal = |e: std::io::Error| ApiError::Internal(e.to_string());
-    let folder = work_folder().map_err(internal)?;
-    let mut built = Built {
-        folder: folder.clone(),
-        facts: Value::Null,
-    };
-    let script = folder.join("build.py");
-    let source = folder.join("program.txt");
-    std::fs::write(&script, BUILD).map_err(internal)?;
-    std::fs::write(&source, program).map_err(internal)?;
-    let mut command = tokio::process::Command::from(lw_engine::quiet(blender));
-    command
-        .args(["-b", "--factory-startup", "-Y", "--offline-mode", "-P"])
-        .arg(&script)
-        .arg("--")
-        .arg(library)
-        .arg(&source)
-        .arg(folder.join("model"))
-        .arg(largest_mm.unwrap_or(0).to_string())
-        .current_dir(&folder)
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    // Keys and tokens in the environment are none of its business.
+/// Keys and tokens in the environment are none of its business.
+pub(crate) fn only_needed_environment(command: &mut tokio::process::Command) {
+    command.env_clear();
     for name in [
         "SystemRoot",
         "SystemDrive",
@@ -345,6 +429,39 @@ async fn build(
             command.env(name, value);
         }
     }
+}
+
+async fn build(
+    blender: &Path,
+    library: &Path,
+    program: &str,
+    largest_mm: Option<u32>,
+) -> Result<Built, ApiError> {
+    let internal = |e: std::io::Error| ApiError::Internal(e.to_string());
+    let folder = work_folder().map_err(internal)?;
+    let mut built = Built {
+        folder: folder.clone(),
+        facts: Value::Null,
+    };
+    let script = folder.join("build.py");
+    let source = folder.join("program.txt");
+    std::fs::write(&script, BUILD).map_err(internal)?;
+    std::fs::write(&source, program).map_err(internal)?;
+    let mut command = tokio::process::Command::from(lw_engine::quiet(blender));
+    only_needed_environment(&mut command);
+    command
+        .args(["-b", "--factory-startup", "-Y", "--offline-mode", "-P"])
+        .arg(&script)
+        .arg("--")
+        .arg(library)
+        .arg(&source)
+        .arg(folder.join("model"))
+        .arg(largest_mm.unwrap_or(0).to_string())
+        .current_dir(&folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     let run = command.output();
     let done = tokio::time::timeout(BUILD_LIMIT, run)
         .await
@@ -360,10 +477,9 @@ async fn build(
         )));
     }
     if answer["ok"] != true {
-        return Err(ApiError::Unavailable(format!(
-            "The object could not be built ({}). Try again or describe it more simply.",
-            answer["error"].as_str().unwrap_or("unknown reason")
-        )));
+        return Err(cannot_build(
+            answer["error"].as_str().unwrap_or("unknown reason"),
+        ));
     }
     built.facts = answer;
     Ok(built)
@@ -391,11 +507,15 @@ pub async fn open_in_blender(
     State(state): State<AppState>,
     Json(which): Json<Which>,
 ) -> Result<Json<Value>, ApiError> {
-    let file = finished(&state, &which.path, "blend")?;
+    let glb = finished(&state, &which.path, "glb")?;
     let program = blender().ok_or_else(|| ApiError::Unavailable(NO_BLENDER.into()))?;
-    lw_engine::quiet(&program)
-        .arg("-Y")
-        .arg(file)
+    let mut command = lw_engine::quiet(&program);
+    command.arg("-Y");
+    match finished(&state, &which.path, "blend") {
+        Ok(file) => command.arg(file),
+        Err(_) => command.arg("--python-expr").arg(import_alone(&glb)),
+    };
+    command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -414,11 +534,24 @@ pub async fn send_to_blender(
     Ok(Json(json!({"sent": true})))
 }
 
-async fn send(address: &str, file: &Path) -> Result<(), String> {
-    const CLOSED: &str = "No open Blender answers. Start Blender, switch on the add-on MCP for Blender and connect it.";
+/// Python that adds a file to the scene.
+fn import(file: &Path) -> String {
     // A JSON string is also a Python string. The path is the only thing in it.
     let path = json!(file.display().to_string());
-    let code = format!("bpy.ops.import_scene.gltf(filepath={path})");
+    format!("bpy.ops.import_scene.gltf(filepath={path})")
+}
+
+/// The same in a new Blender, without the cube it starts with.
+fn import_alone(file: &Path) -> String {
+    format!(
+        "import bpy\nfor thing in list(bpy.data.objects): bpy.data.objects.remove(thing)\n{}",
+        import(file)
+    )
+}
+
+async fn send(address: &str, file: &Path) -> Result<(), String> {
+    const CLOSED: &str = "No open Blender answers. Start Blender, switch on the add-on MCP for Blender and connect it.";
+    let code = import(file);
     let request = json!({"type": "execute_code", "params": {"code": code}}).to_string();
     let connect = tokio::net::TcpStream::connect(address);
     let mut stream = tokio::time::timeout(Duration::from_secs(3), connect)
@@ -470,6 +603,15 @@ mod tests {
         assert_eq!(user, "{\"task\":\"generate\",\"lang\":\"sand3d\",\"version\":\"1.x.x\",\"form\":\"parts\",\"joints\":false,\"largest_dimension\":90}\n\na cup");
         let (system, user) = question("qwen3", "a cup", Some(90));
         assert!(system.contains("import sand3d") && user.contains("90 mm"));
+    }
+
+    #[test]
+    fn blender_stays_the_choice_when_none_is_given() {
+        let of = |body: Value| serde_json::from_value::<Generate>(body).map(|r| r.engine);
+        assert_eq!(of(json!({"prompt": "a"})).unwrap(), Engine::Blender);
+        let sculta = json!({"prompt": "a", "engine": "sculta"});
+        assert_eq!(of(sculta).unwrap(), Engine::Sculta);
+        assert!(of(json!({"prompt": "a", "engine": "x"})).is_err());
     }
 
     #[test]

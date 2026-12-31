@@ -8,6 +8,7 @@ pub mod audio;
 pub mod auth;
 pub mod autostart;
 pub mod batch;
+mod canvas;
 pub mod catalogue;
 mod doctags;
 pub mod documents;
@@ -30,6 +31,7 @@ pub mod realtime;
 pub mod registry;
 pub mod runtime_catalog;
 pub mod runtime_packages;
+mod sculta;
 pub mod settings;
 mod speech;
 pub mod svg;
@@ -192,6 +194,10 @@ impl AppState {
             .or_else(|| self.managed_binary(&["whisper-cli"]))
     }
 
+    pub fn sculta_path(&self) -> Option<PathBuf> {
+        self.managed_binary(&["sculta"])
+    }
+
     pub fn ffmpeg_path(&self) -> PathBuf {
         if self.ffmpeg != *"ffmpeg" {
             self.ffmpeg.clone()
@@ -251,6 +257,54 @@ where
 {
     let limit = usize::try_from(media::max_upload_bytes()).unwrap_or(usize::MAX);
     post(handler).layer(axum::extract::DefaultBodyLimit::max(limit))
+}
+
+/// JSON requests carry whole pictures as base64. The same limit as the one of
+/// the phone for a request it passes on.
+const MAX_JSON_BYTES: usize = 128 * 1024 * 1024;
+
+/// Requests that axum itself refuses (broken JSON, missing field) get the
+/// same kind of answer as all other errors.
+async fn json_errors(req: Request<axum::body::Body>, next: Next) -> Response {
+    let res = next.run(req).await;
+    let plain = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_none_or(|kind| kind.starts_with("text/plain"));
+    if !res.status().is_client_error() || !plain {
+        return res;
+    }
+    let status = match res.status() {
+        StatusCode::UNPROCESSABLE_ENTITY | StatusCode::UNSUPPORTED_MEDIA_TYPE => {
+            StatusCode::BAD_REQUEST
+        }
+        status => status,
+    };
+    let allow = res.headers().get(header::ALLOW).cloned();
+    let body = axum::body::to_bytes(res.into_body(), 64 * 1024)
+        .await
+        .unwrap_or_default();
+    let reason = String::from_utf8_lossy(&body).trim().to_string();
+    let reason = if reason.is_empty() {
+        status.canonical_reason().unwrap_or("error").to_string()
+    } else {
+        reason
+    };
+    let answer = Json(json!({"error": reason, "detail": reason}));
+    let mut res = (status, answer).into_response();
+    if let Some(allow) = allow {
+        res.headers_mut().insert(header::ALLOW, allow);
+    }
+    res
+}
+
+pub(crate) fn is_form(request: &axum::extract::Request) -> bool {
+    request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|kind| kind.to_ascii_lowercase().starts_with("multipart/form-data"))
 }
 
 pub fn router(state: AppState, listen_lan: bool) -> Router {
@@ -395,6 +449,7 @@ pub fn router(state: AppState, listen_lan: bool) -> Router {
         .route("/v1/outputs/open-file", post(open_output_file))
         .route("/v1/outputs/{*rel}", get(get_output).delete(delete_output))
         .fallback(parity::fallback)
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_JSON_BYTES))
         .layer(axum::Extension(auth.clone()))
         .layer(axum::middleware::from_fn(
             origin::reject_cross_origin_writes,
@@ -404,6 +459,7 @@ pub fn router(state: AppState, listen_lan: bool) -> Router {
             auth.clone(),
             auth::auth_middleware,
         ))
+        .layer(axum::middleware::from_fn(json_errors))
         .layer(axum::middleware::from_fn(security_headers))
         .with_state(state)
 }
@@ -623,10 +679,61 @@ async fn healthz() -> Json<Value> {
     Json(json!({"status": "ok", "engine": "lw-server"}))
 }
 
-async fn image_progress(AxumPath(id): AxumPath<String>) -> Json<Value> {
-    // Generation is synchronous in this server, so there is no live step
-    // counter to report. Unknown is honest; the final response carries timing.
-    Json(json!({"id": id, "status": "unknown", "step": 0, "total": 0, "percent": 0}))
+/// The job with the request id of the picture.
+async fn image_progress(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Json<Value> {
+    let Some(job) = state.jobs.get(&id) else {
+        return Json(json!({"id": id, "status": "unknown", "step": 0, "total": 0, "percent": 0}));
+    };
+    let mut numbers = job
+        .message
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|part| part.parse::<u64>().ok());
+    let (step, total) = (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0));
+    Json(json!({
+        "id": id, "status": job.state, "step": step, "total": total,
+        "percent": job.percent, "error": job.error,
+    }))
+}
+
+/// Read "5/20" from the progress bar of sd-cli and tell the job. The bar of
+/// loading the model looks the same but counts something else than `steps`.
+pub(crate) fn painting_progress(
+    state: &AppState,
+    job: &str,
+    printed: &[u8],
+    steps: u32,
+    index: u32,
+    count: u32,
+) {
+    let tail = &printed[printed.len().saturating_sub(400)..];
+    let Some(step) = painted_steps(&String::from_utf8_lossy(tail), steps) else {
+        return;
+    };
+    let (all, done) = (u64::from(steps * count), u64::from(steps * index + step));
+    state.jobs.update(job, |job| {
+        job.percent = (done * 100 / all.max(1)).min(99);
+        job.message = format!("step {done} of {all}");
+    });
+}
+
+fn painted_steps(printed: &str, steps: u32) -> Option<u32> {
+    let after = printed.rsplit('|').next()?;
+    let (step, rest) = after.trim_start().split_once('/')?;
+    let total: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (total.parse() == Ok(steps)).then(|| step.parse().ok())?
+}
+
+/// The wanted seed, or a new one: the same text gives another picture then.
+pub(crate) fn seed_or_new(wanted: Option<i64>) -> i64 {
+    wanted.filter(|seed| *seed >= 0).unwrap_or_else(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        (nanos / 100 % 2_147_483_647) as i64
+    })
 }
 
 async fn update_check(State(state): State<AppState>) -> Json<Value> {
@@ -1666,6 +1773,9 @@ pub(crate) struct ImageRequest {
     /// Optional client request id; stored with the output.
     #[serde(default)]
     pub(crate) request_id: String,
+    /// How many pictures, 1 to 4, each with the next seed.
+    #[serde(default = "one")]
+    pub(crate) n: u32,
     /// Model id (relative path) or a directory under the models root.
     #[serde(default)]
     model: String,
@@ -1673,6 +1783,10 @@ pub(crate) struct ImageRequest {
 
 fn default_size() -> String {
     "512x512".into()
+}
+
+fn one() -> u32 {
+    1
 }
 
 #[derive(Debug, Serialize)]
@@ -1704,6 +1818,7 @@ pub(crate) fn engine_missing(id: &'static str) -> ApiError {
         "llama-cpp" => ("llama.cpp", "Describing pictures and reading their text"),
         "whisper-cpp" => ("whisper.cpp", "Transcription"),
         "sand3d" => ("Sand3D", "Making 3D models"),
+        "sculta" => ("Sculta", "Making 3D models"),
         _ => ("FFmpeg", "Working with audio and video"),
     };
     ApiError::Missing {
@@ -1813,6 +1928,13 @@ pub(crate) async fn generate_image_value(
     state: &AppState,
     req: ImageRequest,
 ) -> Result<Value, ApiError> {
+    let job = state.jobs.start_as("image", &req.request_id);
+    let result = job_work(state, &job, paint(state, req, &job)).await;
+    finish_job(state, &job, &result);
+    result
+}
+
+async fn paint(state: &AppState, req: ImageRequest, job: &str) -> Result<Value, ApiError> {
     let _permit = state
         .engine_gate
         .acquire()
@@ -1820,6 +1942,9 @@ pub(crate) async fn generate_image_value(
         .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
     if req.prompt.trim().is_empty() {
         return Err(ApiError::BadRequest("prompt is required".into()));
+    }
+    if !(1..=4).contains(&req.n) {
+        return Err(ApiError::BadRequest("n must be 1 to 4".into()));
     }
     let cli = state
         .sd_cli_path()
@@ -1832,7 +1957,8 @@ pub(crate) async fn generate_image_value(
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let out = std::env::temp_dir().join(format!("lw-sd-{stamp}.png"));
-    let sd = SdRequest {
+    let first = seed_or_new(req.seed);
+    let mut sd = SdRequest {
         model: model.clone(),
         prompt: req.prompt.clone(),
         negative: req.negative_prompt.clone(),
@@ -1841,56 +1967,66 @@ pub(crate) async fn generate_image_value(
         height,
         steps: req.steps.unwrap_or(20).clamp(1, 50),
         cfg: req.cfg_scale.unwrap_or(7.0).clamp(1.0, 20.0),
-        seed: req.seed.unwrap_or(42).max(0),
+        seed: first,
         init_image: None,
         mask: None,
         strength: 0.75,
     };
-    let started = Instant::now();
-    let result = run(&cli, &sd.args(), &[], state.timeout)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
-    if !result.success() {
-        let _ = tokio::fs::remove_file(&out).await;
-        return Err(ApiError::Unavailable(result.error_detail()));
-    }
-    let bytes = tokio::fs::read(&out)
-        .await
-        .map_err(|e| ApiError::Internal(format!("sd-cli wrote no image: {e}")))?;
-    let _ = tokio::fs::remove_file(&out).await;
-    let elapsed = started.elapsed().as_secs_f64();
     let model_name = model
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_string();
-    let extra = json!({
-        "elapsed": elapsed,
-        "prompt": sd.prompt,
-        "model": model_name,
-        "seed": sd.seed,
-        "steps": sd.steps,
-        "engine": "sd.cpp",
-        "dims": format!("{width}x{height}"),
-    });
     let rid = req.request_id.trim().to_string();
-    let stored = state
-        .outputs
-        .store_with_meta("image", ".png", &bytes, &rid, &extra)
+    let started = Instant::now();
+    let (mut data, mut outputs, mut seeds) = (Vec::new(), Vec::new(), Vec::new());
+    for index in 0..req.n {
+        sd.seed = first.saturating_add(i64::from(index));
+        let begun = Instant::now();
+        let result = lw_engine::run_watched(&cli, &sd.args(), &[], state.timeout, |printed| {
+            painting_progress(state, job, printed, sd.steps, index, req.n);
+        })
+        .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        if !result.success() {
+            let _ = tokio::fs::remove_file(&out).await;
+            return Err(ApiError::Unavailable(result.error_detail()));
+        }
+        let bytes = tokio::fs::read(&out)
+            .await
+            .map_err(|e| ApiError::Internal(format!("sd-cli wrote no image: {e}")))?;
+        let _ = tokio::fs::remove_file(&out).await;
+        let extra = json!({
+            "elapsed": begun.elapsed().as_secs_f64(),
+            "prompt": sd.prompt,
+            "model": model_name,
+            "seed": sd.seed,
+            "steps": sd.steps,
+            "engine": "sd.cpp",
+            "dims": format!("{width}x{height}"),
+        });
+        outputs.push(
+            state
+                .outputs
+                .store_with_meta("image", ".png", &bytes, &rid, &extra)
+                .map_err(|e| ApiError::Internal(e.to_string()))?,
+        );
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        data.push(json!({"b64_json": b64}));
+        seeds.push(sd.seed);
+    }
     Ok(json!({
-        "created": std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
-        "data": [{"b64_json": b64}],
+        "created": now_secs(),
+        "data": data,
         "request_id": rid,
-        "outputs": [stored],
+        "outputs": outputs,
         "engine": "sd.cpp",
         "model": model_name,
         "size": format!("{width}x{height}"),
         "steps": sd.steps,
-        "seed": sd.seed,
-        "elapsed": elapsed,
+        "seed": first,
+        "seeds": seeds,
+        "elapsed": started.elapsed().as_secs_f64(),
     }))
 }
 
@@ -2003,6 +2139,9 @@ struct VisionRequest {
     language: String,
     #[serde(default)]
     model: String,
+    /// "ocr" or "describe", for the address that can do both.
+    #[serde(default)]
+    task: String,
 }
 
 fn decode_image_to_temp(image: &str) -> Result<PathBuf, ApiError> {
@@ -2048,7 +2187,7 @@ async fn vision_generate(
     } else {
         req.prompt
     };
-    if !docling && !req.language.trim().is_empty() {
+    if !docling && !matches!(req.language.trim(), "" | "auto") {
         prompt.push_str(&format!(" Language hint: {}.", req.language.trim()));
     }
     // A full page of text is longer than a description.
@@ -2089,26 +2228,64 @@ async fn vision_generate(
         .outputs
         .store_with_meta("text", ".txt", outcome.text.as_bytes(), "", &extra)
         .map_err(|e| ApiError::Internal(e.to_string()))?;
-    Ok(Json(json!({
+    let mut answer = json!({
         "text": outcome.text,
         "engine": "llama.cpp-omni-les",
+        "model": outcome.model_name,
         "kind": kind,
         "elapsed": outcome.elapsed,
         "outputs": [stored],
-    })))
+    });
+    if kind == "caption" {
+        answer["caption"] = json!(outcome.text);
+    }
+    Ok(Json(answer))
+}
+
+/// A picture as JSON or as a file in a form, and whether to describe it.
+async fn vision_request(
+    request: axum::extract::Request,
+    state: &AppState,
+) -> Result<VisionRequest, ApiError> {
+    use axum::extract::FromRequest as _;
+    if !is_form(&request) {
+        return Json::<VisionRequest>::from_request(request, state)
+            .await
+            .map(|Json(request)| request)
+            .map_err(|e| ApiError::BadRequest(e.body_text()));
+    }
+    let form = axum::extract::Multipart::from_request(request, state)
+        .await
+        .map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let up = media::read_upload(form).await?;
+    let bytes = tokio::fs::read(&up.file_path)
+        .await
+        .map_err(|e| ApiError::Internal(format!("cannot read upload: {e}")))?;
+    Ok(VisionRequest {
+        image: base64::engine::general_purpose::STANDARD.encode(bytes),
+        prompt: up.field("prompt", ""),
+        language: up.field("language", ""),
+        model: up.field("model", ""),
+        task: up.field("task", ""),
+    })
 }
 
 async fn vision_caption(
     State(state): State<AppState>,
-    Json(req): Json<VisionRequest>,
+    request: axum::extract::Request,
 ) -> Result<Json<Value>, ApiError> {
+    let req = vision_request(request, &state).await?;
     vision_generate(&state, req, "caption", "Describe the image in detail.").await
 }
 
 async fn vision_ocr(
     State(state): State<AppState>,
-    Json(req): Json<VisionRequest>,
+    request: axum::extract::Request,
 ) -> Result<Json<Value>, ApiError> {
+    let req = vision_request(request, &state).await?;
+    if req.task == "describe" {
+        return vision_generate(&state, req, "caption", "Describe the image in detail.").await;
+    }
     vision_generate(
         &state,
         req,
@@ -2205,7 +2382,7 @@ async fn get_job(
     state
         .jobs
         .get(&rid)
-        .map(|job| Json(job.to_json()))
+        .map(|job| Json(job.detail()))
         .ok_or_else(|| ApiError::NotFound(format!("unknown job: {rid}")))
 }
 
@@ -2217,7 +2394,10 @@ async fn cancel_job(
         return Err(ApiError::NotFound(format!("unknown job: {rid}")));
     }
     let cancelled = state.jobs.cancel(&rid);
-    Ok(Json(json!({"id": rid, "cancelled": cancelled})))
+    let now = state.jobs.get(&rid).map(|job| job.state);
+    Ok(Json(
+        json!({"id": rid, "state": now, "cancelled": cancelled}),
+    ))
 }
 
 async fn get_settings(
@@ -2269,6 +2449,7 @@ async fn get_settings(
             "ytdlp": "",
             "sd": {"available": state.sd_cli_path().is_some(), "cli": path(&state.sd_cli_path())},
             "sand3d": {"available": model3d::library(&state).is_some()},
+            "sculta": {"available": state.sculta_path().is_some(), "cli": path(&state.sculta_path())},
             "les": {"available": state.les_cli_path().is_some(), "cli": path(&state.les_cli_path())},
             "whisper": {"available": state.whisper_cli_path().is_some(), "cli": path(&state.whisper_cli_path())},
         },
@@ -2603,7 +2784,6 @@ mod tests {
         std::fs::set_permissions(path, perms).unwrap();
     }
 
-    #[cfg(unix)]
     fn multipart_body(fields: &[(&str, &str)], file_name: &str, file: &[u8]) -> (String, Vec<u8>) {
         let boundary = "----lwtest";
         let mut body = Vec::new();
@@ -2947,5 +3127,122 @@ mod tests {
         assert_eq!(body["engine"], "sd.cpp");
         assert!(!body["data"][0]["b64_json"].as_str().unwrap().is_empty());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    async fn post_json(app: &Router, path: &str, body: Value) -> (StatusCode, Value) {
+        let request = Request::post(path)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = app.clone().oneshot(request).await.unwrap();
+        (res.status(), body_json(res).await)
+    }
+
+    fn encoded(picture: &image::RgbaImage) -> String {
+        base64::engine::general_purpose::STANDARD.encode(canvas::png(picture).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_colour_is_changed_without_any_model() {
+        let dir = temp_models();
+        let mut state = test_state(&dir);
+        state.outputs = OutputStore::new(dir.join("outputs"));
+        let app = router(state, false);
+        let red = image::Rgba([200, 20, 20, 255]);
+        // Larger than 2 MB as base64: a photo must fit into a request.
+        let photo = image::RgbaImage::from_fn(1100, 1000, |x, y| {
+            image::Rgba([
+                (x * y % 251) as u8,
+                (x * 7 % 253) as u8,
+                (y * 13 % 255) as u8,
+                255,
+            ])
+        });
+        let mask = image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 0, 0, 255]));
+        let big = encoded(&photo);
+        assert!(big.len() > 2 * 1024 * 1024, "{}", big.len());
+        let body =
+            json!({"image": big, "mask": encoded(&mask), "mode": "color", "color": "#0066FF"});
+        let (status, answer) = post_json(&app, "/v1/images/inpaint", body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let done = base64::engine::general_purpose::STANDARD
+            .decode(answer["image"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(canvas::open(&done, "picture").unwrap(), photo);
+
+        let small = image::RgbaImage::from_pixel(8, 8, red);
+        let body = json!({"image": encoded(&small), "mask": encoded(&mask), "mode": "color", "color": "blue"});
+        let (status, answer) = post_json(&app, "/v1/images/inpaint", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(answer["error"].as_str().unwrap().contains("blue"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn every_refused_request_is_answered_in_json() {
+        let dir = temp_models();
+        let app = router(test_state(&dir), false);
+        let (status, answer) = post_json(&app, "/v1/images/generations", json!({"n": "x"})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!answer["error"].as_str().unwrap().is_empty());
+        let (status, answer) = post_json(
+            &app,
+            "/v1/images/generations",
+            json!({"prompt": "a", "n": 9}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(answer["error"], "n must be 1 to 4");
+        let res = app
+            .clone()
+            .oneshot(
+                Request::get("/v1/images/edits")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert!(body_json(res).await["error"].is_string());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_picture_may_come_as_a_file_in_a_form() {
+        let dir = temp_models();
+        let app = router(test_state(&dir), false);
+        for path in ["/v1/images/edits", "/v1/images/ocr", "/v1/images/caption"] {
+            let (boundary, body) = multipart_body(&[("prompt", "snow")], "a.png", b"picture");
+            let res = app
+                .clone()
+                .oneshot(
+                    Request::post(path)
+                        .header(
+                            "content-type",
+                            format!("multipart/form-data; boundary={boundary}"),
+                        )
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            // Understood; only the engine is not there.
+            assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE, "{path}");
+            assert_eq!(body_json(res).await["missing"]["kind"], "engine", "{path}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn steps_are_read_from_the_bar_of_the_engine() {
+        assert_eq!(painted_steps("|==>   | 5/20 - 1.23s/it", 20), Some(5));
+        assert_eq!(
+            painted_steps("|==| 4/20 - 1s/it\r|===| 6/20 - 1s/it", 20),
+            Some(6)
+        );
+        assert_eq!(painted_steps("|==| 900/1131 - 99it/s", 20), None);
+        assert_eq!(painted_steps("nothing", 20), None);
+        assert_eq!(seed_or_new(Some(7)), 7);
+        assert!(seed_or_new(Some(-1)) >= 0);
     }
 }

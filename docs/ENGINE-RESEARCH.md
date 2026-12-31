@@ -392,7 +392,7 @@ Text-to-3D is a new capability next to the image engines:
 |---|---|---|
 | **text-to-cad** (earthtojake, MIT) | Agent toolkit that writes CAD models as Python (build123d) and shows them in a viewer; ships the `cad` package and skills. https://github.com/earthtojake/text-to-cad | The script-writing model + the build123d execution model that `/v1/3d/generate` follows |
 | **build123d / OCP** (Apache-2.0) | Python CAD kernel (OCCT). Exports GLB, STL, STEP, OBJ. | Runs the generated script in a separate process and exports the mesh |
-| **Forma (Sculta)** | Headless pure-Rust 3D modeller (Sculta-Pipe language, MCP/CLI). https://github.com/wrong-nebula/sculta | Agent-side alternative for fast watertight modelling; not wired into the server |
+| **Forma (Sculta)** | Headless pure-Rust 3D modeller (Sculta-Pipe language, MCP/CLI). https://github.com/wrong-nebula/sculta | Second way to make 3D models in the native app, without Blender (`engine: "sculta"`) |
 | **dust-research-v1-9b** (Sandflow, CC-BY-NC-4.0) | 9B Qwen3.5 VLM fine-tune, safetensors, vLLM/Transformers ready. https://huggingface.co/Sandflow/dust-research-v1-9b | Optional LLM for writing CAD scripts; registered in the PC catalogue (non-commercial licence) |
 
 - The CAD stack is **optional** (`pc/requirements-cad.txt`), exactly like

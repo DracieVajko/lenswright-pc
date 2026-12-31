@@ -40,14 +40,22 @@ impl App {
             1..=50,
             1.0,
         );
-        theme::number(
+        theme::toggle(
             ui,
-            "Seed",
-            "The same number and text give the same picture.",
-            &mut self.seed,
-            0..=2_147_483_647,
-            1.0,
+            "A different picture each time",
+            "Switch it off to repeat a picture with its number.",
+            &mut self.seed_new,
         );
+        if !self.seed_new {
+            theme::number(
+                ui,
+                "Seed",
+                "The same number and text give the same picture.",
+                &mut self.seed,
+                0..=2_147_483_647,
+                1.0,
+            );
+        }
     }
 
     pub fn generate_page(&mut self, ui: &mut Ui) {
@@ -93,6 +101,7 @@ impl App {
                 });
                 theme::section(ui, "Options", "", |ui| {
                     app.painting_options(ui);
+                    theme::number(ui, "Number of pictures", "", &mut app.count, 1..=4, 1.0);
                     theme::number(
                         ui,
                         "Guidance",
@@ -111,7 +120,10 @@ impl App {
     }
 
     pub fn edit_page(&mut self, ui: &mut Ui) {
-        self.setup(ui, "sd-cpp", IMAGE_KINDS, "Image model");
+        // Another colour needs no model.
+        if self.edit_mode != "color" {
+            self.setup(ui, "sd-cpp", IMAGE_KINDS, "Image model");
+        }
         let mut save = false;
         let app = std::cell::RefCell::new(&mut *self);
         theme::two_columns(
@@ -125,6 +137,8 @@ impl App {
                         &[
                             ("edits", "Change"),
                             ("inpaint", "Fill a part"),
+                            ("remove", "Remove a thing"),
+                            ("color", "Change a colour"),
                             ("outpaint", "Extend the edges"),
                             ("restore", "Repair an old photo"),
                             ("colorize", "Add colour"),
@@ -134,6 +148,8 @@ impl App {
                         ui,
                         match app.edit_mode.as_str() {
                             "inpaint" => "Only the part that is white in the mask is painted again.",
+                            "remove" => "What is white in the mask disappears and the surroundings continue there.",
+                            "color" => "What is white in the mask gets another colour, light and shadow stay.",
                             "outpaint" => "The picture moves to the middle and the space around it is painted.",
                             "restore" => "Removes scratches, stains and fading. The model repaints the photo, so check faces.",
                             "colorize" => "Guesses natural colours for a black and white photo.",
@@ -143,17 +159,33 @@ impl App {
                     if file_field(ui, "Picture", &mut app.edit_file, "Pictures", IMAGE_FILES) {
                         app.edit.problem = None;
                     }
-                    if app.edit_mode == "inpaint" {
+                    if matches!(app.edit_mode.as_str(), "inpaint" | "remove" | "color") {
                         file_field(ui, "Mask", &mut app.edit_mask, "Pictures", IMAGE_FILES);
                     }
-                    theme::text_field(
-                        ui,
-                        "What should be there",
-                        &mut app.edit_prompt,
-                        "the same garden in autumn, golden leaves",
-                        3,
-                        false,
-                    );
+                    if app.edit_mode == "outpaint" {
+                        theme::number(
+                            ui,
+                            "Added on each side (%)",
+                            "",
+                            &mut app.edit_margin,
+                            5..=100,
+                            5.0,
+                        );
+                    }
+                    if app.edit_mode == "color" {
+                        let name = theme::field(ui, "New colour");
+                        ui.color_edit_button_srgb(&mut app.edit_colour)
+                            .labelled_by(name.id);
+                    } else {
+                        theme::text_field(
+                            ui,
+                            "What should be there",
+                            &mut app.edit_prompt,
+                            "the same garden in autumn, golden leaves",
+                            3,
+                            false,
+                        );
+                    }
                     match run_button(ui, "Start", &app.edit) {
                         Press::Start => app.run_edit(),
                         Press::Stop => app.edit.cancel(),
@@ -162,6 +194,9 @@ impl App {
                     let problem = app.edit.problem.clone();
                     app.problem(ui, problem.as_ref());
                 });
+                if app.edit_mode == "color" {
+                    return;
+                }
                 theme::section(ui, "Options", "", |ui| {
                     app.painting_options(ui);
                     theme::number(

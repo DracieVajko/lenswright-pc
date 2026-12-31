@@ -20,6 +20,10 @@
       "action": "503",
       "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
     },
+    "/v1/les/generate": {
+      "action": "503",
+      "reason": "Own text generation was removed from the PC version; use a connected program."
+    },
     "/v1/les/models": {
       "action": "503",
       "reason": "Android-specific endpoint; the PC server answers 503 with this reason."
@@ -58,9 +62,9 @@
       "action": "503",
       "reason": "Not implemented on Android; the Android server answers 503 with this reason."
     },
-    "/v1/3d/generate": {
+    "/v1/3d/formats": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
     },
     "/v1/audio/transcribe-batch": {
       "action": "503",
@@ -74,6 +78,34 @@
       "action": "503",
       "reason": "Not implemented on Android; the Android server answers 503 with this reason."
     },
+    "/v1/blender/execute": {
+      "action": "503",
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
+    },
+    "/v1/blender/export": {
+      "action": "503",
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
+    },
+    "/v1/blender/import": {
+      "action": "503",
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
+    },
+    "/v1/blender/objects": {
+      "action": "503",
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
+    },
+    "/v1/blender/scene": {
+      "action": "503",
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
+    },
+    "/v1/blender/screenshot": {
+      "action": "503",
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
+    },
+    "/v1/blender/status": {
+      "action": "503",
+      "reason": "Only in the old Python server of the PC version; both apps use /v1/3d/*."
+    },
     "/v1/catalogue/categories": {
       "action": "503",
       "reason": "Not implemented on Android; the Android server answers 503 with this reason."
@@ -85,6 +117,10 @@
     "/v1/cleanup": {
       "action": "503",
       "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+    },
+    "/v1/connections": {
+      "action": "503",
+      "reason": "Finds programs with text models that run on this PC; on a phone enter their address in Settings."
     },
     "/v1/context/estimate": {
       "action": "503",
@@ -100,35 +136,35 @@
     },
     "/v1/ffmpeg/compress": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/ffmpeg/convert-audio": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/ffmpeg/convert-image": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/ffmpeg/convert-video": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/ffmpeg/extract-audio": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/ffmpeg/info": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/ffmpeg/run": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/ffmpeg/trim": {
       "action": "503",
-      "reason": "Not implemented on Android; the Android server answers 503 with this reason."
+      "reason": "Android has the same work under /v1/ffmpeg/{op}; what its codecs cannot do is answered with 503."
     },
     "/v1/images/face-restore": {
       "action": "503",

@@ -18,7 +18,7 @@ Your settings, models and results are kept outside this folder:
 
 Update: Settings > Updates. Replacing this folder by hand works as well.
 
-Linux needs GTK 3, libayatana-appindicator3 and libxdo (Debian/Ubuntu:
-  sudo apt install libgtk-3-0 libayatana-appindicator3-1 libxdo3).
+Linux needs GTK 3, libayatana-appindicator3, libxdo and ALSA (Debian/Ubuntu:
+  sudo apt install libgtk-3-0 libayatana-appindicator3-1 libxdo3 libasound2).
 
 Help: https://github.com/DracieVajko/lenswright-pc
