@@ -70,7 +70,10 @@ cd lenswright-pc
 .\build_lw_native.ps1          # builds lw-native.exe and the native app lenswright.exe
 # optional: the full system installer (Program Files + all-users Start
 # Menu + Settings > Apps entry), needs Inno Setup 6:
-iscc /DAppVersion=0.9.6 windows\lenswright.iss   # or everything at once: scripts/release.sh
+iscc /DAppVersion=0.9.6 windows\lenswright.iss
+# or everything at once (setup.exe + portable zip in dist\out, as the release
+# workflow builds them); needs Git Bash, Python 3 and Inno Setup 6:
+#   & "C:\Program Files\Git\bin\bash.exe" scripts/release.sh
 ```
 
 ### Linux / macOS
