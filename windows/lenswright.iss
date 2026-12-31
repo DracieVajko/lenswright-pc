@@ -1,7 +1,7 @@
 ﻿; Lenswright for Windows - Inno Setup script
 ;
 ; Build:  scripts\release.sh (builds the programs first), or by hand:
-;         iscc /DAppVersion=0.9.6 windows\lenswright.iss
+;         iscc /DAppVersion=0.9.7 windows\lenswright.iss
 ; Payload: lenswright.exe (desktop app) and lw-native.exe (server without a
 ;          window, also the optional background service).
 ;
@@ -13,7 +13,7 @@
 
 #define AppName "Lenswright"
 #ifndef AppVersion
-  #define AppVersion "0.9.6"
+  #define AppVersion "0.9.7"
 #endif
 #define AppPublisher "DracieVajko"
 #define AppPublisherURL "https://github.com/DracieVajko/lenswright-pc"
