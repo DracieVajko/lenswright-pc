@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::media::read_upload;
-use crate::{ApiError, AppState};
+use crate::{speech, ApiError, AppState};
 
 fn stamp() -> u128 {
     std::time::SystemTime::now()
@@ -183,15 +183,30 @@ async fn system_voices() -> Vec<(String, String)> {
     }
 }
 
-pub async fn voices() -> Json<Value> {
+pub async fn voices(State(state): State<AppState>) -> Json<Value> {
     let mut voices = vec![json!({"id": "system", "label": "System voice", "source": "device"})];
     voices.extend(system_voices().await.into_iter().map(|(name, language)| {
         json!({"id": name, "label": name, "language": language, "source": "device"})
     }));
+    if state.voice_cli_path().is_some() {
+        voices.extend(
+            speech::voice_models(&state.models_dir)
+                .into_iter()
+                .map(|id| {
+                    let ready = crate::models::ready_models();
+                    let label = ready
+                        .iter()
+                        .find(|m| m["id"] == id.as_str())
+                        .and_then(|m| m["name"].as_str())
+                        .unwrap_or(&id);
+                    json!({"id": id, "label": label, "source": "model"})
+                }),
+        );
+    }
     Json(json!({
         "voices": voices,
         "supports_clone": false,
-        "reason": "The voices installed in this system are used. Copying a voice is not supported.",
+        "reason": "The voices of this system and downloaded voice models are used. Copying a voice is not supported.",
         "emotions": [],
         "engine": "system-tts",
     }))
@@ -420,7 +435,6 @@ async fn qwen_transcript(
     work: &Path,
     job: Option<&str>,
 ) -> Result<(String, String, Option<String>), ApiError> {
-    use crate::speech;
     let samples = std::fs::read(wav)
         .ok()
         .and_then(|bytes| speech::wav_samples(&bytes))
@@ -695,6 +709,9 @@ pub struct SpeechRequest {
     pub input: String,
     #[serde(default)]
     pub voice: String,
+    /// A voice model can be named here too, as OpenAI clients do.
+    #[serde(default)]
+    pub model: String,
     #[serde(default)]
     pub language: String,
     #[serde(default = "default_speed")]
@@ -753,12 +770,85 @@ pub fn espeak_args(text_file: &Path, out: &Path, speed: f32, voice: &str) -> Vec
     args
 }
 
+/// The voice model a request names, or `None` for a voice of the system.
+fn wanted_voice_model(state: &AppState, req: &SpeechRequest) -> Result<Option<String>, ApiError> {
+    for name in [req.voice.trim(), req.model.trim()] {
+        if speech::voice_pair(&state.models_dir, name).is_some() {
+            return Ok(Some(name.to_string()));
+        }
+        let known = |m: &&Value| m["id"] == name && m["kind"] == "tts";
+        if crate::models::ready_models().iter().any(|m| known(&m)) {
+            return Err(crate::model_missing("tts"));
+        }
+    }
+    Ok(None)
+}
+
+/// Read a text with a voice model, one part after another.
+async fn model_speech(
+    state: &AppState,
+    id: &str,
+    req: &SpeechRequest,
+) -> Result<Vec<u8>, ApiError> {
+    let internal = |e: std::io::Error| ApiError::Internal(e.to_string());
+    let cli = state
+        .voice_cli_path()
+        .ok_or_else(|| crate::engine_missing("llama-cpp"))?;
+    let pair =
+        speech::voice_pair(&state.models_dir, id).ok_or_else(|| crate::model_missing("tts"))?;
+    let _permit = state
+        .engine_gate
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
+    let _running = state.active.start("llama.cpp", &pair.0);
+    let work = WorkFolder::new().map_err(internal)?;
+    let texts = speech::mark_speakers(&pair.0, speech::voice_parts(&req.input));
+    let mut sounds: Vec<PathBuf> = Vec::new();
+    for (index, text) in texts.iter().enumerate() {
+        let text_file = work.0.join(format!("{index}.txt"));
+        let out = work.0.join(format!("{index}.wav"));
+        tokio::fs::write(&text_file, text).await.map_err(internal)?;
+        let like = sounds
+            .first()
+            .filter(|_| speech::voice_changes(&pair.0))
+            .map(|sound| (sound.as_path(), texts[0].as_str()));
+        let args = speech::voice_args(&pair, &text_file, &out, like);
+        let result = run(&cli, &args, &[], state.timeout)
+            .await
+            .map_err(|e| ApiError::Internal(e.to_string()))?;
+        if !result.success() || !out.is_file() {
+            return Err(ApiError::Unavailable(format!(
+                "The voice model did not finish. {}",
+                result.error_detail()
+            )));
+        }
+        sounds.push(out);
+    }
+    let mut out = sounds[0].clone();
+    if sounds.len() > 1 || (req.speed - 1.0).abs() > 0.01 {
+        out = work.0.join("whole.wav");
+        let args = speech::join_args(&sounds, req.speed, &out);
+        let result = run(&state.ffmpeg_path(), &args, &[], state.timeout)
+            .await
+            .map_err(|_| crate::engine_missing("ffmpeg"))?;
+        if !result.success() {
+            return Err(ApiError::Unavailable(result.error_detail()));
+        }
+    }
+    tokio::fs::read(&out).await.map_err(internal)
+}
+
 pub async fn speech(
     State(state): State<AppState>,
     Json(req): Json<SpeechRequest>,
 ) -> Result<Response, ApiError> {
     if req.input.trim().is_empty() {
         return Err(ApiError::BadRequest("input is required".into()));
+    }
+    if let Some(id) = wanted_voice_model(&state, &req)? {
+        let bytes = model_speech(&state, &id, &req).await?;
+        return Ok(([(header::CONTENT_TYPE, "audio/wav")], bytes).into_response());
     }
     // Only a voice that is really installed; the name goes to a program.
     let voice = match req.voice.trim() {

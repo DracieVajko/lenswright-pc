@@ -673,6 +673,8 @@ fn pictures() {
             n.theme = if dark { "dark" } else { "light" }.into();
             n.reduce_motion = true;
         });
+        screen.app.server.open_to_lan = true;
+        screen.app.server.refresh_addresses();
         let black = image::Rgba([0, 0, 0, 255]);
         let mut painter = Painter {
             pixels: image::RgbaImage::from_pixel(size[0] as u32, size[1] as u32, black),

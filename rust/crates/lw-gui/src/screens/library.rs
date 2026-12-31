@@ -12,9 +12,10 @@ use crate::i18n::{tr, trf};
 use crate::theme::{self, Icon};
 
 /// Kinds of the ready models, as shown in the filter.
-const KINDS: [(&str, &str); 6] = [
+const KINDS: [(&str, &str); 7] = [
     ("", "All"),
     ("audio", "Speech to text"),
+    ("tts", "Text to speech"),
     ("image", "Making pictures"),
     ("vlm", "Describing pictures"),
     ("ocr", "Reading text"),
@@ -440,7 +441,8 @@ impl App {
                     let description = row["description"].as_str().unwrap_or("").trim();
                     let use_for = row["use_for"].as_str().unwrap_or("").trim();
                     let languages = row["languages"].as_str().unwrap_or("").trim();
-                    if !description.is_empty() {
+                    // The built-in list says the same in both; the note is translated.
+                    if !description.is_empty() && row["note"] != description {
                         ui.label(
                             egui::RichText::new(description)
                                 .size(12.0)

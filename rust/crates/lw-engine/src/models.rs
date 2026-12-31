@@ -42,6 +42,15 @@ pub struct ModelFile {
     pub size_bytes: u64,
 }
 
+/// A model that reads text aloud, by the names of its file and folders.
+pub fn is_voice_model(path: &Path) -> bool {
+    const VOICES: &[&str] = &[
+        "drama3", "drama-3", "s2-pro", "zonos", "voxcpm", "kokoro", "-tts",
+    ];
+    let path = path.to_string_lossy().to_ascii_lowercase();
+    VOICES.iter().any(|name| path.contains(name))
+}
+
 pub fn classify(path: &Path) -> ModelKind {
     let name = path
         .file_name()
@@ -56,7 +65,7 @@ pub fn classify(path: &Path) -> ModelKind {
         .to_ascii_lowercase();
     let whole = path.to_string_lossy().to_ascii_lowercase();
     // Speech models are listed by their own entry, never as a chat model.
-    if whole.contains("qwen3-asr") {
+    if whole.contains("qwen3-asr") || is_voice_model(path) {
         return ModelKind::Other;
     }
     if name.contains("mmproj")
@@ -323,6 +332,20 @@ mod tests {
         let ids: Vec<&str> = found.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, vec!["a.gguf", "nested/b.onnx"]);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn voice_models_are_not_offered_for_pictures() {
+        for file in [
+            "fish-drama-3-small-tts/drama3-2bpw-k192.gguf",
+            "fish-drama-3-small-tts/mmproj-drama3-q8_0.gguf",
+            "zonos3-mini-tts/ZONOS3-Mini-Q8_0.gguf",
+            "kokoro-82m-tts/mmproj-Kokoro-82M-F16.gguf",
+        ] {
+            assert!(is_voice_model(Path::new(file)));
+            assert_eq!(classify(Path::new(file)), ModelKind::Other, "{file}");
+        }
+        assert!(!is_voice_model(Path::new("qwen3-vl-2b/Qwen3-VL.gguf")));
     }
 
     #[test]

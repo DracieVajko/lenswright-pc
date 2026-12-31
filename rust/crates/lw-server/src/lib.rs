@@ -188,6 +188,10 @@ impl AppState {
             .or_else(|| self.managed_binary(&["llama-mtmd-cli"]))
     }
 
+    pub fn voice_cli_path(&self) -> Option<PathBuf> {
+        self.managed_binary(&["llama-tts"])
+    }
+
     pub fn whisper_cli_path(&self) -> Option<PathBuf> {
         self.whisper_cli
             .clone()
@@ -1426,6 +1430,7 @@ async fn add_custom_model(
         match info["pipeline_tag"].as_str().unwrap_or("") {
             "text-to-image" | "image-to-image" | "unconditional-image-generation" => "image",
             "automatic-speech-recognition" | "audio-classification" => "audio",
+            "text-to-speech" => "tts",
             "image-text-to-text" => "vlm",
             _ => "custom",
         }
@@ -1833,6 +1838,7 @@ pub(crate) fn model_missing(id: &'static str) -> ApiError {
     let what = match id {
         "image" => "There is no image model yet.",
         "audio" => "There is no Whisper model yet.",
+        "tts" => "This voice is not downloaded yet.",
         _ => "There is no model that sees pictures yet.",
     };
     ApiError::Missing {
@@ -2033,7 +2039,7 @@ async fn paint(state: &AppState, req: ImageRequest, job: &str) -> Result<Value, 
 fn resolve_les_pair(state: &AppState, requested: &str) -> Option<(PathBuf, PathBuf)> {
     if let Some(dir) = catalogue::find_inside(&state.models_dir, requested) {
         if dir.is_dir() {
-            if let Some(pair) = find_les_pair(&dir) {
+            if let Some(pair) = find_les_pair(&dir).filter(|(model, _)| answers_pictures(model)) {
                 return Some(pair);
             }
         }
@@ -2045,7 +2051,7 @@ fn resolve_les_pair(state: &AppState, requested: &str) -> Option<(PathBuf, PathB
         .map(|entry| entry.path())
         .filter(|path| path.is_dir())
         // A speech model answers only to sound.
-        .filter(|path| !path.to_string_lossy().to_lowercase().contains("qwen3-asr"))
+        .filter(|path| answers_pictures(path))
         .collect();
     folders.sort();
     let pairs: Vec<_> = folders
@@ -2059,6 +2065,12 @@ fn resolve_les_pair(state: &AppState, requested: &str) -> Option<(PathBuf, PathB
         .or(pairs.first())
         .cloned()
         .or_else(|| find_les_pair(&state.models_dir))
+        .filter(|(model, _)| answers_pictures(model))
+}
+
+/// Models that hear or speak come in the same two files as those that see.
+fn answers_pictures(path: &Path) -> bool {
+    !path.to_string_lossy().to_lowercase().contains("qwen3-asr") && !lw_engine::is_voice_model(path)
 }
 
 struct LesOutcome {

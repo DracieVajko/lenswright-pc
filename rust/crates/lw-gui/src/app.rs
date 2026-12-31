@@ -605,9 +605,11 @@ impl App {
         match tab {
             Tab::Outputs => self.refresh_outputs(),
             Tab::Tasks => self.refresh_tasks(),
-            Tab::Voice if self.voices.is_empty() => self.load_voices(),
+            // A voice model may have been downloaded or deleted since.
+            Tab::Voice => self.load_voices(),
             Tab::Overview | Tab::Models => self.refresh(),
             Tab::Settings => {
+                self.server.refresh_addresses();
                 self.refresh_settings();
                 self.find_programs();
             }
@@ -1737,7 +1739,7 @@ impl App {
         let engine = match kind {
             "audio" => speech_engine(model_key),
             "image" => "sd-cpp",
-            "les" | "vlm" | "ocr" => "llama-cpp",
+            "les" | "vlm" | "ocr" | "tts" => "llama-cpp",
             _ => return,
         };
         if self.has_engine(engine) || self.engine_jobs.get(engine).is_some_and(Job::busy) {

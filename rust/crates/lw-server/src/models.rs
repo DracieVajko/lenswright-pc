@@ -809,6 +809,7 @@ mod tests {
             }
             // Pictures and chat need the model and its projector.
             let pair = matches!(model["kind"].as_str(), Some("vlm" | "ocr"))
+                || model["kind"] == "tts"
                 || id.starts_with("qwen3-asr");
             assert_eq!(files.len(), if pair { 2 } else { 1 }, "{id}");
         }

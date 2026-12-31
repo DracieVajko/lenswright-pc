@@ -133,6 +133,7 @@ impl App {
                                     let kinds: &[&str] = match id.as_str() {
                                         "image" => &["image"],
                                         "audio" => &["audio"],
+                                        "tts" => &["tts"],
                                         _ => &["vlm"],
                                     };
                                     self.show_catalogue(kinds);

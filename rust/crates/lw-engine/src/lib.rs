@@ -14,7 +14,7 @@ pub mod process;
 pub mod sd;
 
 pub use les::LesRequest;
-pub use models::{discover, find_les_pair, find_sd_weights, ModelFile, ModelKind};
+pub use models::{discover, find_les_pair, find_sd_weights, is_voice_model, ModelFile, ModelKind};
 pub use process::{quiet, run, run_watched, CommandOutput};
 pub use sd::SdRequest;
 

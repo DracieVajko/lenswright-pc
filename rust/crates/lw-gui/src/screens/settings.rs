@@ -293,7 +293,20 @@ impl App {
     fn network_settings(&mut self, ui: &mut Ui) {
         let before = self.native.clone();
         theme::section(ui, "Other devices", "", |ui| {
-            theme::kv(ui, "Address", &format!("http://{}", self.server.address));
+            for (address, card) in &self.server.addresses {
+                let card = if card.is_empty() {
+                    String::new()
+                } else {
+                    format!("  ({card})")
+                };
+                theme::kv(ui, "Address", &format!("http://{address}{card}"));
+            }
+            if self.server.addresses.len() > 1 {
+                theme::hint(
+                    ui,
+                    "This computer is in more networks. Use the address of the one the other device is in.",
+                );
+            }
             if theme::secondary(ui, "Open in the browser").clicked() {
                 // The password is not put into the address, it would stay in
                 // the browser history.

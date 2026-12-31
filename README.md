@@ -223,7 +223,7 @@ OpenAI-shaped, on port `8101`:
 | `POST /v1/images/*` | edits, inpaint, outpaint, upscale, restore, colorize |
 | `POST /v1/audio/transcriptions` | speech to text |
 | `POST /v1/audio/translations` | translate to English |
-| `POST /v1/audio/speech` | text to speech (Voice tab) |
+| `POST /v1/audio/speech` | text to speech (Voice tab): a voice of the system, or a downloaded voice model by its id |
 | `GET /v1/audio/voices` | available TTS voices |
 | `POST /v1/documents/extract` | text from txt/md/csv/docx/PDF |
 | `POST /v1/3d/generate` | text → 3D model (Sand3D in Blender, or Sculta; GLB, STL, with Blender also BLEND) |

@@ -275,7 +275,7 @@ impl App {
         theme::section(
             ui,
             "Text",
-            "The voices of your system are used. Add more in the system settings.",
+            "The voices of your system work at once. More natural ones can be downloaded.",
             |ui| {
                 theme::text_field(
                     ui,
@@ -291,6 +291,9 @@ impl App {
                     .map(|(id, label)| (id.clone(), tr(label).to_string()))
                     .collect();
                 theme::dropdown(ui, "Voice", &mut self.voice_name, "System voice", &voices);
+                if theme::secondary(ui, "Get more voices").clicked() {
+                    self.show_catalogue(&["tts"]);
+                }
                 ui.add_space(6.0);
                 theme::number(
                     ui,

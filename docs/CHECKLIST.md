@@ -1371,3 +1371,11 @@ Disk note (2026-12-06): drive D: reached 0 GB free during this work. Known contr
 - [x] A real phone (V2415) worked against the installed PC version over USB: every conversion, documents, colour change, 3D with Sculta, a 150 MB upload, the PC key, and the PC switched off in both modes. Without models.
 - [ ] Recording was not tried on Linux and macOS.
 - [ ] Still only on Android: video analysis, neural voices and cloning, other kinds of tasks than transcription.
+
+## Voice models and networks (2026-12-31)
+
+- [x] Models > Catalogue has voice models: ZONOS3 Mini, Fish Audio S2 Pro, Fish Audio Drama 3 (two sizes), VoxCPM2 and Kokoro. A downloaded one is a further voice on the page Voice and in `/v1/audio/voices`, so a phone connected to the PC sees it too.
+- [x] Long texts are read in parts after whole sentences; models without a fixed voice hear their first part again, so the voice stays the same. The speed is changed with FFmpeg.
+- [ ] The voice models were only tried with a stand-in for `llama-tts`, not with real models: sound, speed and memory are not known.
+- [x] Settings > Address lists every network of the PC with its network card, not only one.
+- [x] The phone stops sending to the PC when the caller cancels, and deletes its temporary file. Checked on a real phone (V2415).
