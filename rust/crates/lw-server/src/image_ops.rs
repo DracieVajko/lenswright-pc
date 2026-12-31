@@ -1,18 +1,18 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use axum::extract::State;
+use axum::extract::{FromRequest, Multipart, Request, State};
 use axum::Json;
 use base64::Engine as _;
-use lw_engine::{run, SdRequest};
+use lw_engine::{run, run_watched, SdRequest};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{ApiError, AppState};
+use crate::{canvas, ApiError, AppState};
 
 /// Body shared by edits/inpaint/outpaint/harmonize/restore. `image` and
 /// `mask` are base64 PNG bytes, matching the Python server contract.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct ImageOpRequest {
     #[serde(default)]
     pub image: String,
@@ -39,6 +39,48 @@ pub struct ImageOpRequest {
     /// Upscaling only: how many times larger, 2 to 4.
     #[serde(default)]
     pub scale: Option<u32>,
+    /// Inpainting: "add" and "remove" paint, "color" only changes the colour.
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub color: String,
+    /// The same as `size`.
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+    /// Outpainting: a share of the shorter side, or pixels for each side.
+    #[serde(default)]
+    pub margin: f64,
+    #[serde(default)]
+    pub left: i64,
+    #[serde(default)]
+    pub right: i64,
+    #[serde(default)]
+    pub top: i64,
+    #[serde(default)]
+    pub bottom: i64,
+}
+
+impl ImageOpRequest {
+    fn dimensions(&self) -> Result<(u32, u32), ApiError> {
+        match (self.width, self.height) {
+            (Some(w), Some(h)) => Ok((w.clamp(256, 1024), h.clamp(256, 1024))),
+            _ if self.size.trim().is_empty() || self.size == "auto" => Ok((512, 512)),
+            _ => parse_size(&self.size),
+        }
+    }
+
+    fn edges(&self) -> Option<canvas::Edges> {
+        let pixels = |size: i64| u32::try_from(size.max(0)).unwrap_or(u32::MAX);
+        let edges = canvas::Edges {
+            left: pixels(self.left),
+            right: pixels(self.right),
+            top: pixels(self.top),
+            bottom: pixels(self.bottom),
+        };
+        (edges != canvas::Edges::default() || self.margin > 0.0).then_some(edges)
+    }
 }
 
 fn default_size() -> String {
@@ -203,23 +245,28 @@ pub(crate) fn find_upscaler(root: &Path) -> Option<PathBuf> {
             .map(|e| e.path())
             .collect();
         entries.sort();
-        let is_model = |path: &PathBuf| {
-            let lower = |part: Option<&std::ffi::OsStr>| {
-                part.map(|p| p.to_string_lossy().to_ascii_lowercase())
-                    .unwrap_or_default()
-            };
-            path.is_file()
-                && lower(path.file_name()).contains("esrgan")
-                && ["pth", "gguf", "safetensors"].contains(&lower(path.extension()).as_str())
-        };
-        entries.iter().find(|p| is_model(p)).cloned().or_else(|| {
-            entries
-                .iter()
-                .filter(|p| depth > 0 && p.is_dir())
-                .find_map(|p| walk(p, depth - 1))
-        })
+        entries
+            .iter()
+            .find(|p| is_upscaler(p))
+            .cloned()
+            .or_else(|| {
+                entries
+                    .iter()
+                    .filter(|p| depth > 0 && p.is_dir())
+                    .find_map(|p| walk(p, depth - 1))
+            })
     }
     walk(root, 4)
+}
+
+fn is_upscaler(path: &Path) -> bool {
+    let lower = |part: Option<&std::ffi::OsStr>| {
+        part.map(|p| p.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default()
+    };
+    path.is_file()
+        && lower(path.file_name()).contains("esrgan")
+        && ["pth", "gguf", "safetensors"].contains(&lower(path.extension()).as_str())
 }
 
 /// Make a picture larger: with an ESRGAN model when there is one, otherwise
@@ -242,7 +289,18 @@ async fn upscale_image(state: &AppState, req: &ImageOpRequest) -> Result<Value, 
         .map_err(|_| ApiError::Internal("engine gate closed".into()))?;
 
     // `times` is how much larger the engine already made it.
-    let (source, times, engine) = match (state.sd_cli_path(), find_upscaler(&state.models_dir)) {
+    let wanted = Some(req.model.trim())
+        .filter(|id| !id.is_empty())
+        .and_then(|id| crate::catalogue::find_inside(&state.models_dir, id))
+        .and_then(|found| {
+            if is_upscaler(&found) {
+                Some(found)
+            } else {
+                find_upscaler(&found)
+            }
+        });
+    let upscaler = wanted.or_else(|| find_upscaler(&state.models_dir));
+    let (source, times, engine) = match (state.sd_cli_path(), upscaler) {
         (Some(cli), Some(model)) => {
             let large = temp.file(format!("lw-img-x4-{stamp}.png"));
             let args = lw_engine::sd::upscale_args(&model, &input, &large);
@@ -312,12 +370,14 @@ pub(crate) async fn run_image_op(
     op: Op,
     req: ImageOpRequest,
 ) -> Result<Value, ApiError> {
-    let job = state.jobs.start(op.name());
+    let job = state.jobs.start_as(op.name(), &req.request_id);
     let result = crate::job_work(state, &job, async {
         if op == Op::Upscale {
             upscale_image(state, &req).await
+        } else if op == Op::Inpaint && req.mode == "color" {
+            change_colour(state, req).await
         } else {
-            diffusion_op(state, op, req).await
+            diffusion_op(state, op, req, &job).await
         }
     })
     .await;
@@ -325,7 +385,54 @@ pub(crate) async fn run_image_op(
     result
 }
 
-async fn diffusion_op(state: &AppState, op: Op, req: ImageOpRequest) -> Result<Value, ApiError> {
+/// Another colour for the masked part; no model is needed.
+async fn change_colour(state: &AppState, req: ImageOpRequest) -> Result<Value, ApiError> {
+    let started = Instant::now();
+    let colour = canvas::colour(if req.color.is_empty() {
+        "#0066FF"
+    } else {
+        &req.color
+    })?;
+    let (image, mask) = (
+        decode_b64(&req.image, "image")?,
+        decode_b64(&req.mask, "mask")?,
+    );
+    let bytes = tokio::task::spawn_blocking(move || {
+        let photo = canvas::open(&image, "picture")?;
+        let mask = canvas::open(&mask, "mask")?;
+        canvas::png(&canvas::recolour(&photo, &mask, colour))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))??;
+    let elapsed = started.elapsed().as_secs_f64();
+    let rid = rid_of(&req);
+    let extra = json!({"elapsed": elapsed, "engine": "recolor", "operation": "inpaint"});
+    let meta = state
+        .outputs
+        .store_with_meta("image", ".png", &bytes, &rid, &extra)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(json!({
+        "created": crate::now_secs(),
+        "image": encoded,
+        "data": [{"b64_json": encoded}],
+        "outputs": [meta],
+        "request_id": rid,
+        "engine": "recolor",
+        "operation": "inpaint",
+        "elapsed": elapsed,
+    }))
+}
+
+async fn diffusion_op(
+    state: &AppState,
+    op: Op,
+    mut req: ImageOpRequest,
+    job: &str,
+) -> Result<Value, ApiError> {
+    if op == Op::Inpaint && req.mode == "remove" && req.prompt.trim().is_empty() {
+        req.prompt = "clean natural background that continues the surroundings".into();
+    }
     let _permit = state
         .engine_gate
         .acquire()
@@ -344,7 +451,7 @@ async fn diffusion_op(state: &AppState, op: Op, req: ImageOpRequest) -> Result<V
         .ok_or_else(|| crate::engine_missing("sd-cpp"))?;
     let model =
         crate::resolve_sd_model(state, &req.model).ok_or_else(|| crate::model_missing("image"))?;
-    let (width, height) = parse_size(&req.size)?;
+    let (mut width, mut height) = req.dimensions()?;
     let stamp = stamp();
     let mut temp = Temp(Vec::new());
     let mut input = temp.file(format!("lw-img-{stamp}.png"));
@@ -353,7 +460,46 @@ async fn diffusion_op(state: &AppState, op: Op, req: ImageOpRequest) -> Result<V
         .await
         .map_err(|e| ApiError::Internal(format!("cannot stage image: {e}")))?;
     let mut mask = None;
-    if op == Op::Outpaint {
+    // The original and its mask, to put the painted part back into.
+    let mut original = None;
+    let edges = req.edges().filter(|_| op == Op::Outpaint);
+    if edges.is_some() || op == Op::Inpaint {
+        let drawn = if op == Op::Inpaint {
+            decode_b64(&req.mask, "mask")?
+        } else {
+            Vec::new()
+        };
+        let (margin, most) = (req.margin, (width, height));
+        let (photo, area, small, small_area, size) = tokio::task::spawn_blocking(move || {
+            let photo = canvas::open(&image, "picture")?;
+            let (photo, area) = match edges {
+                Some(edges) => {
+                    let edges = edges_with(edges, margin, photo.dimensions());
+                    canvas::extended(&photo, edges)?
+                }
+                None => {
+                    let area = canvas::open(&drawn, "mask")?;
+                    let area = canvas::scaled(&area, photo.dimensions());
+                    (photo, area)
+                }
+            };
+            let size = canvas::work_size(photo.dimensions(), most);
+            let small = canvas::png(&canvas::scaled(&photo, size))?;
+            let small_area = canvas::png(&canvas::scaled(&area, size))?;
+            Ok::<_, ApiError>((photo, area, small, small_area, size))
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))??;
+        (width, height) = size;
+        let mask_file = temp.file(format!("lw-mask-{stamp}.png"));
+        for (file, bytes) in [(&input, small), (&mask_file, small_area)] {
+            tokio::fs::write(file, bytes)
+                .await
+                .map_err(|e| ApiError::Internal(format!("cannot stage image: {e}")))?;
+        }
+        mask = Some(mask_file);
+        original = Some((photo, area));
+    } else if op == Op::Outpaint {
         let padded = temp.file(format!("lw-img-pad-{stamp}.png"));
         let mask_file = temp.file(format!("lw-mask-{stamp}.png"));
         let (picture, white) = outpaint_filters(width, height);
@@ -382,16 +528,22 @@ async fn diffusion_op(state: &AppState, op: Op, req: ImageOpRequest) -> Result<V
         height,
         steps: req.steps.unwrap_or(20).clamp(1, 50),
         cfg: req.guidance.unwrap_or(7.0).clamp(1.0, 20.0),
-        seed: req.seed.unwrap_or(42).max(0),
+        seed: crate::seed_or_new(req.seed),
         init_image: Some(input.clone()),
         mask,
-        strength: req.strength.unwrap_or(0.75).clamp(0.05, 1.0) as f32,
+        // New edges have nothing worth keeping.
+        strength: req
+            .strength
+            .unwrap_or(if edges.is_some() { 0.99 } else { 0.75 })
+            .clamp(0.05, 1.0) as f32,
     };
     let started = Instant::now();
     let running = state.active.start("stable-diffusion.cpp", &sd.model);
-    let result = run(&cli, &sd.args(), &[], state.timeout)
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let result = run_watched(&cli, &sd.args(), &[], state.timeout, |printed| {
+        crate::painting_progress(state, job, printed, sd.steps, 0, 1);
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?;
     drop(running);
     if !result.success() {
         return Err(ApiError::Unavailable(result.error_detail()));
@@ -399,6 +551,18 @@ async fn diffusion_op(state: &AppState, op: Op, req: ImageOpRequest) -> Result<V
     let bytes = tokio::fs::read(&output)
         .await
         .map_err(|e| ApiError::Internal(format!("the engine wrote no picture: {e}")))?;
+    let bytes = match original {
+        Some((photo, area)) => {
+            (width, height) = photo.dimensions();
+            tokio::task::spawn_blocking(move || {
+                let painted = canvas::open(&bytes, "painted picture")?;
+                canvas::png(&canvas::paste(&photo, &painted, &area))
+            })
+            .await
+            .map_err(|e| ApiError::Internal(e.to_string()))??
+        }
+        None => bytes,
+    };
     let elapsed = started.elapsed().as_secs_f64();
     let model_name = sd
         .model
@@ -429,9 +593,66 @@ async fn diffusion_op(state: &AppState, op: Op, req: ImageOpRequest) -> Result<V
         "outputs": [meta],
         "request_id": rid,
         "engine": "sd.cpp",
+        "model": model_name,
+        "seed": sd.seed,
+        "steps": sd.steps,
+        "size": format!("{width}x{height}"),
         "operation": op.name(),
         "elapsed": elapsed,
     }))
+}
+
+fn edges_with(edges: canvas::Edges, margin: f64, size: (u32, u32)) -> canvas::Edges {
+    if margin > 0.0 {
+        edges.with_margin(margin, size)
+    } else {
+        edges
+    }
+}
+
+/// JSON, or a form with the picture as a file as OpenAI clients send it.
+async fn op_request(request: Request, state: &AppState) -> Result<ImageOpRequest, ApiError> {
+    if !crate::is_form(&request) {
+        let Json(request) = Json::<ImageOpRequest>::from_request(request, state)
+            .await
+            .map_err(|e| ApiError::BadRequest(e.body_text()))?;
+        return Ok(request);
+    }
+    let form = Multipart::from_request(request, state)
+        .await
+        .map_err(|e| ApiError::BadRequest(e.body_text()))?;
+    let up = crate::media::read_upload(form).await?;
+    if up.field("n", "1") != "1" {
+        return Err(ApiError::BadRequest(
+            "edits supports n=1; use /v1/images/generations for variations".into(),
+        ));
+    }
+    let bytes = tokio::fs::read(&up.file_path)
+        .await
+        .map_err(|e| ApiError::Internal(format!("cannot read upload: {e}")))?;
+    let whole = |key: &str| up.opt_f64(key).map(|v| v.map(|v| v as i64));
+    Ok(ImageOpRequest {
+        image: base64::engine::general_purpose::STANDARD.encode(bytes),
+        mask: up.field("mask", ""),
+        prompt: up.field("prompt", ""),
+        negative_prompt: up.field("negative_prompt", ""),
+        size: up.field("size", ""),
+        steps: whole("steps")?.map(|v| v.clamp(1, 50) as u32),
+        strength: up.opt_f64("strength")?,
+        guidance: up.opt_f64("guidance")?.map(|v| v as f32),
+        seed: whole("seed")?,
+        model: up.field("model", ""),
+        request_id: up.field("request_id", ""),
+        ..ImageOpRequest::default()
+    })
+}
+
+pub async fn edits(
+    State(state): State<AppState>,
+    request: Request,
+) -> Result<Json<Value>, ApiError> {
+    let request = op_request(request, &state).await?;
+    run_image_op(&state, Op::Edits, request).await.map(Json)
 }
 
 macro_rules! op_handler {
@@ -445,7 +666,6 @@ macro_rules! op_handler {
     };
 }
 
-op_handler!(edits, Op::Edits);
 op_handler!(inpaint, Op::Inpaint);
 op_handler!(outpaint, Op::Outpaint);
 op_handler!(harmonize, Op::Harmonize);
@@ -534,18 +754,11 @@ mod tests {
     fn mask_is_required_except_for_outpaint_placeholder() {
         let req = ImageOpRequest {
             image: "eA==".into(),
-            mask: String::new(),
             prompt: "x".into(),
-            negative_prompt: String::new(),
-            size: "512x512".into(),
-            steps: None,
-            strength: None,
-            guidance: None,
-            seed: None,
-            model: String::new(),
-            request_id: String::new(),
-            scale: None,
+            ..ImageOpRequest::default()
         };
+        assert_eq!(req.dimensions().unwrap(), (512, 512));
+        assert!(req.edges().is_none());
         assert!(decode_b64(&req.mask, "mask").is_err());
         assert!(decode_b64(&req.image, "image").is_ok());
     }

@@ -1,5 +1,5 @@
 //! 3D models from a description: another program writes the object, Blender
-//! builds it.
+//! or Sculta builds it.
 
 use egui::Ui;
 use serde_json::Value;
@@ -19,8 +19,9 @@ const EXAMPLES: [&str; 4] = [
 
 impl App {
     pub fn model3d_page(&mut self, ui: &mut Ui) {
-        self.setup(ui, "sand3d", &[], "");
-        if self.state3d["blender"].is_null() && !self.state3d.is_null() {
+        let blender = self.obj_engine == "blender";
+        self.setup(ui, if blender { "sand3d" } else { "sculta" }, &[], "");
+        if blender && self.state3d["blender"].is_null() && !self.state3d.is_null() {
             theme::section(ui, "Blender is missing", "", |ui| {
                 theme::hint(
                     ui,
@@ -67,6 +68,22 @@ impl App {
                         0..=10_000,
                         5.0,
                     );
+                    theme::field(ui, "How it is built");
+                    let ways = [("blender", "Blender"), ("sculta", "Sculta")];
+                    theme::choice(ui, &mut app.obj_engine, &ways);
+                    theme::hint(
+                        ui,
+                        "Blender also gives a Blender file. Sculta is small and fast and needs no Blender.",
+                    );
+                    let dust = app.saved_keys.model.to_ascii_lowercase().contains("dust");
+                    if app.obj_engine == "sculta" && dust {
+                        theme::note(
+                            ui,
+                            tr("Dust Research can write only for Blender. Choose Blender or another text model."),
+                            theme::ink(),
+                        );
+                    }
+                    ui.add_space(4.0);
                     match run_button(ui, "Make the 3D model", &app.object) {
                         Press::Start => app.run_3d(),
                         Press::Stop => app.object.cancel(),
@@ -150,6 +167,7 @@ impl App {
             return;
         };
         let (path, program) = (object.path.clone(), object.program.clone());
+        let blend = object.blend;
         theme::section(ui, "Result", "", |ui| {
             let size = object.picture.texture.size_vec2();
             let scale = (ui.available_width() / size.x).min(560.0 / size.y).min(1.0);
@@ -158,11 +176,16 @@ impl App {
             theme::note(ui, &object.picture.info, theme::muted());
             theme::hint(
                 ui,
-                "It is already kept in Outputs, also as STL and Blender files.",
+                if blend {
+                    "It is already kept in Outputs, also as STL and Blender files."
+                } else {
+                    "It is already kept in Outputs, also as an STL file."
+                },
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                if theme::primary(ui, "Open in Blender").clicked() {
+                let blender = !self.state3d["blender"].is_null();
+                if blender && theme::primary(ui, "Open in Blender").clicked() {
                     self.open_in_blender(path.clone());
                 }
                 // Only an open Blender with the add-on can take it.

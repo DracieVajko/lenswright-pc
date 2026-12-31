@@ -8,6 +8,17 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+/// What a picture was last made with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Making {
+    pub model: String,
+    pub size: String,
+    pub steps: u32,
+    pub guidance: f32,
+    pub seed_new: bool,
+    pub count: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NativeSettings {
@@ -36,6 +47,7 @@ pub struct NativeSettings {
     /// Text size in percent.
     pub text_size: u32,
     pub reduce_motion: bool,
+    pub making: Option<Making>,
 }
 
 impl Default for NativeSettings {
@@ -54,6 +66,7 @@ impl Default for NativeSettings {
             language: "en".into(),
             text_size: 100,
             reduce_motion: false,
+            making: None,
         }
     }
 }
@@ -105,6 +118,14 @@ mod tests {
         let dir = folder("round");
         assert_eq!(NativeSettings::load(&dir), NativeSettings::default());
         let changed = NativeSettings {
+            making: Some(Making {
+                model: "sd".into(),
+                size: "512x768".into(),
+                steps: 6,
+                guidance: 1.5,
+                seed_new: false,
+                count: 2,
+            }),
             listen_lan: true,
             port: 9000,
             start_minimized: true,

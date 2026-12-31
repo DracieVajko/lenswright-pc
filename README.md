@@ -13,6 +13,8 @@ your own hardware. Version **0.9.6**.
 - **Image generation & editing** (stable-diffusion.cpp)
 - **Audio transcription & translation** (whisper.cpp; Qwen3-ASR through
   llama.cpp), saved as TXT and SRT named after the recording
+- **Recording** from the microphone and, on Windows, of what the computer plays,
+  written down while it is recorded
 - **Vision, OCR, upscaling, restoration, FFmpeg media tools** and a live
   transcription WebSocket
 - **A short catalogue of models that work as they are**, plus an overview list
@@ -33,7 +35,7 @@ Download a file from
 | Windows, without installing | `Lenswright-0.9.6-windows-x64-portable.zip` | Unpack it anywhere and start `lenswright.exe` |
 | macOS (Apple silicon) | `Lenswright-0.9.6-macos-arm64.dmg` or `.zip` | Drag Lenswright to Applications |
 | macOS (Intel) | `Lenswright-0.9.6-macos-x64.dmg` or `.zip` | The same; see the engines below |
-| Linux x64 / arm64 | `Lenswright-0.9.6-linux-x64.tar.gz` / `-linux-arm64.tar.gz` | Unpack, run `./install-desktop.sh` once so that it appears among your applications, then start `lenswright`. `./uninstall-desktop.sh` takes it out again. Needs GTK 3, libayatana-appindicator3 and libxdo |
+| Linux x64 / arm64 | `Lenswright-0.9.6-linux-x64.tar.gz` / `-linux-arm64.tar.gz` | Unpack, run `./install-desktop.sh` once so that it appears among your applications, then start `lenswright`. `./uninstall-desktop.sh` takes it out again. Needs GTK 3, libayatana-appindicator3, libxdo and ALSA |
 
 Every file has a `.sha256` file next to it. The files are not signed with a
 paid certificate, so Windows SmartScreen and macOS warn at the first start: on
@@ -55,7 +57,8 @@ lists is checked against a pinned SHA-256. Not every engine exists for every sys
 | FFmpeg (sound and video) | yes | yes | yes | no | no |
 
 3D models need Blender and the small library Sand3D (*Models > Engines*), on every system
-Blender runs on.
+Blender runs on. Or choose Sculta there: a small program that needs no Blender (not for
+Windows on arm64).
 
 Where an engine is missing, a program you installed yourself can be used, for
 example `lw-native --whisper-cli /path/to/whisper-cli`.
@@ -99,7 +102,7 @@ lw-native --models ./models --port 8101
 ```
 
 The desktop app has the pages Overview, Generate, Edit, Upscale, Describe,
-3D model, Transcribe, Voice, Outputs, Models, Tasks and Settings, in ten languages
+3D model, Transcribe, Voice, Convert, Outputs, Models, Tasks and Settings, in ten languages
 (English by default), light and dark, with five accent colours. Closing its window leaves the
 server running in the tray unless you switch that off in Settings. Details:
 [`docs/DESKTOP.md`](docs/DESKTOP.md).
@@ -223,10 +226,10 @@ OpenAI-shaped, on port `8101`:
 | `POST /v1/images/*` | edits, inpaint, outpaint, upscale, restore, colorize |
 | `POST /v1/audio/transcriptions` | speech to text |
 | `POST /v1/audio/translations` | translate to English |
-| `POST /v1/audio/speech` | text to speech (Voice tab) |
+| `POST /v1/audio/speech` | text to speech (Voice tab): a voice of the system, or a downloaded voice model by its id |
 | `GET /v1/audio/voices` | available TTS voices |
 | `POST /v1/documents/extract` | text from txt/md/csv/docx/PDF |
-| `POST /v1/3d/generate` | text → 3D model (Sand3D in Blender; GLB, STL, BLEND) |
+| `POST /v1/3d/generate` | text → 3D model (Sand3D in Blender, or Sculta; GLB, STL, with Blender also BLEND) |
 | `GET /v1/ffmpeg/presets` | media conversion presets |
 | `GET/POST /v1/tasks` | scheduled tasks (interval/daily/hourly/manual) |
 | `GET /v1/jobs` | job history |

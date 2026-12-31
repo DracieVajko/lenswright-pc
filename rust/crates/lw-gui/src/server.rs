@@ -27,16 +27,54 @@ pub fn autostart_args(data_dir: &std::path::Path) -> Vec<String> {
 pub struct ServerInfo {
     /// Address the window itself connects to (always loopback).
     pub base: String,
-    /// Address to show for other devices (the LAN address when open to it).
-    pub address: String,
+    /// Addresses to show, each with its network card: all networks of this PC
+    /// when it is open to them, otherwise only the PC itself.
+    pub addresses: Vec<(String, String)>,
     pub auth: lw_server::auth::AuthConfig,
     /// Whether other devices can connect right now. False without an API
     /// token, even when "Local network" is saved.
     pub open_to_lan: bool,
 }
 
-/// This PC's LAN address. Connecting a UDP socket only picks the route; no
-/// packet is sent (192.0.2.1 is a documentation address).
+impl ServerInfo {
+    /// Networks come and go while the window is open.
+    pub fn refresh_addresses(&mut self) {
+        let own = self.base.trim_start_matches("http://").to_string();
+        let port = own.rsplit(':').next().unwrap_or("").to_string();
+        let networks = if self.open_to_lan {
+            lw_server::catalogue::network_addresses()
+        } else {
+            Vec::new()
+        };
+        self.addresses = shown_addresses(own, &port, networks, lan_ip());
+    }
+
+    pub fn shown(&self) -> String {
+        let list: Vec<&str> = self.addresses.iter().map(|(a, _)| a.as_str()).collect();
+        list.join(", ")
+    }
+}
+
+/// One address was not enough: with a phone on a USB cable it was the one of
+/// the cable, which no device on the Wi-Fi can reach.
+fn shown_addresses(
+    own: String,
+    port: &str,
+    mut networks: Vec<(std::net::Ipv4Addr, String)>,
+    internet: Option<std::net::IpAddr>,
+) -> Vec<(String, String)> {
+    networks.sort_by_key(|(ip, _)| Some(std::net::IpAddr::V4(*ip)) != internet);
+    if networks.is_empty() {
+        return vec![(own, String::new())];
+    }
+    networks
+        .into_iter()
+        .map(|(ip, card)| (format!("{ip}:{port}"), card))
+        .collect()
+}
+
+/// The address of the way to the internet. Connecting a UDP socket only picks
+/// the route; no packet is sent (192.0.2.1 is a documentation address).
 fn lan_ip() -> Option<std::net::IpAddr> {
     let socket = std::net::UdpSocket::bind(("0.0.0.0", 0)).ok()?;
     socket.connect(("192.0.2.1", 9)).ok()?;
@@ -95,21 +133,43 @@ pub fn start(
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let shown = lan_ip()
-        .filter(|_| open_to_lan)
-        .map_or(probe, |ip| SocketAddr::new(ip, addr.port()));
-    let info = ServerInfo {
+    let mut info = ServerInfo {
         base: format!("http://{probe}"),
-        address: shown.to_string(),
+        addresses: Vec::new(),
         auth,
         open_to_lan,
     };
+    info.refresh_addresses();
     Ok((info, rt))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_network_of_the_pc_is_shown() {
+        let net = |ip: [u8; 4], card: &str| (std::net::Ipv4Addr::from(ip), card.to_string());
+        let networks = vec![
+            net([192, 168, 1, 20], "Wi-Fi 2"),
+            net([192, 168, 42, 10], "Ethernet 5"),
+        ];
+        let internet = Some(std::net::IpAddr::from([192, 168, 42, 10]));
+        let shown = shown_addresses("127.0.0.1:8765".into(), "8765", networks, internet);
+        let row = |address: &str, card: &str| (address.to_string(), card.to_string());
+        assert_eq!(
+            shown,
+            [
+                row("192.168.42.10:8765", "Ethernet 5"),
+                row("192.168.1.20:8765", "Wi-Fi 2"),
+            ]
+        );
+        let alone = shown_addresses("127.0.0.1:8765".into(), "8765", Vec::new(), None);
+        assert_eq!(alone, [row("127.0.0.1:8765", "")]);
+        for (ip, _) in lw_server::catalogue::network_addresses() {
+            assert!(!ip.is_loopback() && !ip.is_link_local());
+        }
+    }
 
     /// "Local network" without a token used to stop the server silently; a
     /// token saved in Settings must open it, protected, and work for the
@@ -127,7 +187,8 @@ mod tests {
 
         let (info, rt) = launch();
         assert!(!info.open_to_lan);
-        assert!(info.address.starts_with("127.0.0.1:"));
+        assert_eq!(info.addresses.len(), 1);
+        assert!(info.shown().starts_with("127.0.0.1:"));
         let api = crate::api::Api::new(info.base.clone(), info.auth.clone());
         rt.block_on(async {
             assert!(api.get("/v1/models").await.is_ok());

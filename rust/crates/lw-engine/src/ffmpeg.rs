@@ -364,7 +364,7 @@ pub fn presets_json() -> Value {
         .iter()
         .map(|p| {
             json!({
-                "desc": p.desc, "vcodec": opt(p.vcodec), "acodec": opt(p.acodec),
+                "id": p.id, "desc": p.desc, "vcodec": opt(p.vcodec), "acodec": opt(p.acodec),
                 "crf": opt_num(p.crf), "preset": opt(p.preset),
                 "audio_bitrate": opt(p.audio_bitrate), "ext": p.ext,
                 "max_size_mb": opt_num(p.max_size_mb),
@@ -376,7 +376,7 @@ pub fn presets_json() -> Value {
         .iter()
         .map(|p| {
             json!({
-                "desc": p.desc, "acodec": p.acodec,
+                "id": p.id, "desc": p.desc, "acodec": p.acodec,
                 "audio_bitrate": opt(p.audio_bitrate),
                 "ar": opt_num(p.ar), "ac": opt_num(p.ac), "ext": p.ext,
             })
@@ -386,14 +386,14 @@ pub fn presets_json() -> Value {
         .iter()
         .map(|p| {
             json!({
-                "desc": p.desc, "vcodec": p.vcodec,
+                "id": p.id, "desc": p.desc, "vcodec": p.vcodec,
                 "qscale": opt_num(p.qscale), "crf": opt_num(p.crf), "ext": p.ext,
             })
         })
         .collect();
     let resize: Vec<Value> = RESIZE_PRESETS
         .iter()
-        .map(|p| json!({"width": p.width, "height": p.height, "desc": p.desc}))
+        .map(|p| json!({"id": p.id, "width": p.width, "height": p.height, "desc": p.desc}))
         .collect();
     json!({"video": video, "audio": audio, "image": image, "resize": resize})
 }
@@ -703,6 +703,57 @@ pub fn compress_pass2(
     args
 }
 
+/// The same command for a build of FFmpeg without x264 and x265 (they are GPL,
+/// so the build that Lenswright downloads does not have them), best first.
+/// H.264 always works; H.265 only with a graphics card, because the software
+/// encoder in that build crashes.
+pub fn without_x26x(args: &[String]) -> Vec<Vec<String>> {
+    let Some(at) = args.iter().position(|a| a == "libx264" || a == "libx265") else {
+        return Vec::new();
+    };
+    let mut quality = None;
+    let mut fixed_rate = false;
+    let mut rest = Vec::new();
+    let mut all = args.iter().enumerate();
+    while let Some((i, arg)) = all.next() {
+        match arg.as_str() {
+            "-crf" => quality = all.next().and_then(|(_, v)| v.parse::<u32>().ok()),
+            "-preset" | "-pass" | "-passlogfile" => {
+                all.next();
+            }
+            _ => {
+                fixed_rate |= arg == "-b:v";
+                rest.push((i, arg.clone()));
+            }
+        }
+    }
+    let with = |name: &str, options: &[&str]| {
+        let mut out = Vec::new();
+        for (i, arg) in &rest {
+            if *i == at {
+                out.push(name.to_string());
+                if !fixed_rate {
+                    out.extend(options.iter().map(|o| o.to_string()));
+                }
+            } else {
+                out.push(arg.clone());
+            }
+        }
+        out
+    };
+    if args[at] == "libx264" {
+        // OpenH264 needs a higher number for a file of about the same size.
+        let q = (quality.unwrap_or(23) + 7).min(51).to_string();
+        return vec![with("libopenh264", &["-qmin", &q, "-qmax", &q])];
+    }
+    let q = quality.unwrap_or(28).min(51).to_string();
+    vec![
+        with("hevc_nvenc", &["-rc", "vbr", "-cq", &q, "-b:v", "0"]),
+        with("hevc_amf", &["-rc", "cqp", "-qp_i", &q, "-qp_p", &q]),
+        with("hevc_qsv", &["-global_quality", &q]),
+    ]
+}
+
 /// Target video bitrate for a two-pass compression, in bits per second.
 pub fn target_video_bitrate(duration_s: f64, target_size_mb: f64) -> Result<i64, String> {
     if duration_s <= 0.0 {
@@ -735,6 +786,32 @@ mod tests {
         assert!(args.windows(2).any(|w| w[0] == "-t" && w[1] == "4"));
         assert!(args.iter().any(|a| a.contains("scale=1280:720")));
         assert_eq!(args.last().unwrap(), "out.mp4");
+    }
+
+    #[test]
+    fn a_build_without_x264_gets_another_encoder() {
+        let build = |id| {
+            convert_video_args(Path::new("a.mkv"), Path::new("b.mp4"), id, "", None, None).unwrap()
+        };
+        let other = without_x26x(&build("mp4-h264"));
+        assert_eq!(other.len(), 1);
+        let line = other[0].join(" ");
+        assert!(line.contains("-c:v libopenh264 -qmin 30 -qmax 30 -c:a aac"));
+        assert!(!line.contains("-crf") && !line.contains("-preset"));
+        assert!(line.ends_with("b.mp4"));
+        assert_eq!(without_x26x(&build("mp4-h265")).len(), 3);
+        assert!(without_x26x(&build("webm")).is_empty());
+
+        // A wanted size stays, in one pass.
+        let pass2 = compress_pass2(
+            Path::new("a"),
+            Path::new("b.mp4"),
+            Path::new("log"),
+            900_000,
+        );
+        let line = without_x26x(&pass2)[0].join(" ");
+        assert!(line.contains("-c:v libopenh264 -b:v 900000"));
+        assert!(!line.contains("-pass") && !line.contains("-qmin"));
     }
 
     #[test]

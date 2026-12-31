@@ -1,5 +1,6 @@
 //! The pages, and the pieces they share.
 
+mod convert;
 mod library;
 mod model3d;
 mod pictures;
@@ -25,6 +26,7 @@ impl App {
             Tab::Caption => self.caption_page(ui),
             Tab::Transcribe => self.transcribe_page(ui),
             Tab::Voice => self.voice_page(ui),
+            Tab::Convert => self.convert_page(ui),
             Tab::Model3d => self.model3d_page(ui),
             Tab::Outputs => self.outputs_page(ui),
             Tab::Models => self.models_page(ui),
@@ -131,6 +133,7 @@ impl App {
                                     let kinds: &[&str] = match id.as_str() {
                                         "image" => &["image"],
                                         "audio" => &["audio"],
+                                        "tts" => &["tts"],
                                         _ => &["vlm"],
                                     };
                                     self.show_catalogue(kinds);
@@ -343,6 +346,13 @@ fn picture_result(ui: &mut Ui, job: &Job<Picture>) -> bool {
         let scale = (width / size.x).min(560.0 / size.y).min(1.0);
         ui.add(egui::Image::new((picture.texture.id(), size * scale)).rounding(theme::RADIUS_CTRL));
         theme::note(ui, &picture.info, theme::muted());
+        ui.horizontal_wrapped(|ui| {
+            for other in &picture.more {
+                let size = other.size_vec2();
+                let scale = (200.0 / size.x.max(size.y)).min(1.0);
+                ui.add(egui::Image::new((other.id(), size * scale)).rounding(theme::RADIUS_CTRL));
+            }
+        });
         theme::hint(ui, "It is already kept in Outputs.");
         theme::secondary(ui, "Save a copy").clicked()
     })

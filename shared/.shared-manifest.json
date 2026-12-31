@@ -1,9 +1,9 @@
 {
   "sha256": {
-    "PARITY.md": "44a97907d27f15427ab1653991fc6dd4b028cb7a513e9d570f196ffdaf2fa17e",
+    "PARITY.md": "7421d0b0f6277e2fb79939bb10971f80294c695b21208fa8a86230b0fff0f6fe",
     "VERSION": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
-    "parity/allowlist.json": "fdb89d2730437099e8454cf06dfa0ee09e8646c8db99ba29a105b2ba04f89e1f",
-    "protocol/API-CONTRACT.md": "af042ba3ba6668ac30d04fbd9e52c5da3f58b4bb3a8c916f32b09e2ada9faf39",
+    "parity/allowlist.json": "2570cf01b1ae63253b9df4a4a26947e7951a9188f930dae0f0f2a3c08fa2be17",
+    "protocol/API-CONTRACT.md": "def8b49e0f4c43e5d3fa988248e7b9ef2f380e2f9fb7df391decf0476ec48de4",
     "tools/audit_repo.py": "ed7b0a48884e981e548c46aac805c3b6df5c70f0c24ef51e2fb90ff7f5b296a2",
     "tools/parity_check.py": "7c0603dd03153226386d4c702c7ea56194ec8278a280f1c3e726e27186999860",
     "tools/sync_shared.py": "6821d243b4ad1caba790dc24d9be7ac06a3b15f3df9f654587d4ca0bff1ce241"

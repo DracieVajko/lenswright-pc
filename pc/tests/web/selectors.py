@@ -8,7 +8,7 @@ TABS = {
     "overview": "tabOverview",
     "generate": "tabTxt",
     "transcribe": "tabTr",
-    "video": "tabVid",
+    # tabVid is hidden: this server has no video analysis.
     "voice": "tabVoice",
     "upscale": "tabUp",
     "caption": "tabCap",
