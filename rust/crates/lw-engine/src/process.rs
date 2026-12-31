@@ -88,14 +88,26 @@ impl CommandOutput {
 }
 
 /// Run `bin` with `args`, capturing stdout/stderr and enforcing a timeout.
-///
-/// The child is killed on timeout. Environment variables are added to (not
-/// replacing) the inherited environment.
 pub async fn run(
     bin: &Path,
     args: &[String],
     env: &[(String, String)],
     timeout: Duration,
+) -> Result<CommandOutput> {
+    run_watched(bin, args, env, timeout, |_| {}).await
+}
+
+/// Like [`run`]; `watch` gets everything printed to stdout so far, each time
+/// more of it arrives.
+///
+/// The child is killed on timeout. Environment variables are added to (not
+/// replacing) the inherited environment.
+pub async fn run_watched(
+    bin: &Path,
+    args: &[String],
+    env: &[(String, String)],
+    timeout: Duration,
+    watch: impl FnMut(&[u8]),
 ) -> Result<CommandOutput> {
     let program = resolve_program(bin)
         .ok_or_else(|| anyhow::anyhow!("engine binary not found: {}", bin.display()))?;
@@ -114,7 +126,7 @@ pub async fn run(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .with_context(|| format!("could not start {}", program.display()))?;
-    collect(child, timeout)
+    collect(child, timeout, watch)
         .await
         .with_context(|| format!("could not read {}", program.display()))
 }
@@ -122,13 +134,17 @@ pub async fn run(
 /// Wait for the child and read what it prints. When the time runs out the
 /// child is killed, and what it printed until then is kept: an hour of
 /// transcription must not be lost with it.
-async fn collect(mut child: Child, timeout: Duration) -> std::io::Result<CommandOutput> {
+async fn collect(
+    mut child: Child,
+    timeout: Duration,
+    watch: impl FnMut(&[u8]),
+) -> std::io::Result<CommandOutput> {
     let (out_pipe, err_pipe) = (child.stdout.take(), child.stderr.take());
     let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
     let ended = tokio::time::timeout(timeout, async {
         let (out, err, status) = tokio::join!(
-            read_all(out_pipe, &mut stdout),
-            read_all(err_pipe, &mut stderr),
+            read_all(out_pipe, &mut stdout, watch),
+            read_all(err_pipe, &mut stderr, |_| {}),
             child.wait()
         );
         out?;
@@ -152,9 +168,15 @@ async fn collect(mut child: Child, timeout: Duration) -> std::io::Result<Command
     })
 }
 
-async fn read_all(pipe: Option<impl AsyncRead + Unpin>, into: &mut Vec<u8>) -> std::io::Result<()> {
+async fn read_all(
+    pipe: Option<impl AsyncRead + Unpin>,
+    into: &mut Vec<u8>,
+    mut watch: impl FnMut(&[u8]),
+) -> std::io::Result<()> {
     if let Some(mut pipe) = pipe {
-        while pipe.read_buf(into).await? > 0 {}
+        while pipe.read_buf(into).await? > 0 {
+            watch(into);
+        }
     }
     Ok(())
 }
@@ -182,14 +204,17 @@ mod tests {
         let (shell, flag, script) = ("cmd", "/C", "echo heard& ping -n 8 127.0.0.1 >NUL 2>&1");
         #[cfg(not(windows))]
         let (shell, flag, script) = ("sh", "-c", "echo heard; exec sleep 8");
-        let out = run(
+        let mut seen = String::new();
+        let out = run_watched(
             Path::new(shell),
             &[flag.to_string(), script.to_string()],
             &[],
             Duration::from_secs(3),
+            |printed| seen = String::from_utf8_lossy(printed).into_owned(),
         )
         .await
         .unwrap();
+        assert_eq!(seen.trim(), "heard");
         assert!(out.timed_out && !out.success());
         assert_eq!(out.stdout.trim(), "heard");
         assert_eq!(out.error_detail(), "engine timed out");

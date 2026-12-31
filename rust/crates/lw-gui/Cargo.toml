@@ -13,6 +13,9 @@ path = "src/main.rs"
 anyhow.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 base64.workspace = true
+# 0.17 and later link a sound function that macOS has only since 14.2.
+cpal = "0.16"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 clap.workspace = true
 dirs-next = "2"
 serde.workspace = true
@@ -35,6 +38,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 native-dialog = "0.9"
 # Loopback HTTP only: no TLS backend needed, so no OpenSSL/ring dependency.
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart"] }
+# Live transcript over the own server; loopback only, so no TLS either.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
 # System tray icon (Windows/Linux/macOS).
 tray-icon = "0.11"
 

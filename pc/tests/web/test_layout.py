@@ -68,10 +68,10 @@ def test_the_menu_works_with_the_keyboard(browser, live_server):
     outline = page.evaluate("getComputedStyle(document.activeElement).outlineStyle")
     assert outline == "solid"
     seen = [page.inner_text("#pageTitle")]
-    for _ in range(12):
+    for _ in range(11):
         page.keyboard.press("ArrowDown")
         seen.append(page.inner_text("#pageTitle"))
-    assert seen == ["Overview", "Generate", "Edit", "Upscale", "Describe", "Transcribe", "Video", "Voice",
+    assert seen == ["Overview", "Generate", "Edit", "Upscale", "Describe", "Transcribe", "Voice",
                     "Outputs", "Models", "Tools", "Tasks", "Settings"]
     page.keyboard.press("Home")
     assert page.inner_text("#pageTitle") == "Overview"

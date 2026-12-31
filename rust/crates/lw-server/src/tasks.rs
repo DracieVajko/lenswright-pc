@@ -511,7 +511,7 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
             "transcribe" => {
                 let text = |key: &str| step.get(key).and_then(|v| v.as_str()).unwrap_or("");
                 texts.clear();
-                let mut error = None;
+                let (mut error, mut failed) = (None, 0);
                 for file in &files {
                     match crate::audio::transcribe_file(
                         state,
@@ -519,19 +519,28 @@ pub async fn execute(state: &AppState, id: &str) -> Result<Value, ApiError> {
                         text("model"),
                         text("language"),
                         false,
+                        None,
                     )
                     .await
                     .and_then(crate::audio::Transcript::whole)
                     {
                         Ok(done) => texts.push((file.clone(), done.text)),
-                        Err(e) => {
+                        // Without the engine or model no other file would work.
+                        Err(e @ crate::ApiError::Missing { .. }) => {
                             error = Some(e.message());
                             break;
+                        }
+                        // One unreadable recording must not cost the others.
+                        Err(e) => {
+                            failed += 1;
+                            let name = file.file_name().unwrap_or_default().to_string_lossy();
+                            error.get_or_insert(format!("{name}: {}", e.message()));
                         }
                     }
                 }
                 had_error |= error.is_some();
-                let mut result = json!({"step": "transcribe", "files": texts.len()});
+                let mut result =
+                    json!({"step": "transcribe", "files": texts.len(), "failed": failed});
                 if let Some(error) = error {
                     result["error"] = json!(error);
                 }

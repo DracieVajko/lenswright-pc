@@ -1,6 +1,6 @@
 {
   "about": "Models that the built-in engines run as they are. Sizes and SHA-256 were read from the publisher on the date below and are checked after every download.",
-  "checked": "2026-12-26",
+  "checked": "2026-12-31",
   "models": [
     {
       "id": "whisper-large-v3-turbo",
@@ -343,6 +343,150 @@
         }
       ],
       "description": "For drawings and cartoons."
+    },
+    {
+      "id": "zonos3-mini-tts",
+      "name": "ZONOS3 Mini",
+      "kind": "tts",
+      "license": "Apache-2.0",
+      "ram_gb": 4,
+      "recommended": true,
+      "note": "43 languages including Slovak and Czech. The smallest voice that knows them.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/ZONOS3-Mini-GGUF/resolve/main/ZONOS3-Mini-Q8_0.gguf",
+          "file": "ZONOS3-Mini-Q8_0.gguf",
+          "size_bytes": 854726208,
+          "sha256": "60568efc88e2f9231f4f5c061e246421f575986642d72ab9ae68f77d6cf76be4"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/ZONOS3-Mini-GGUF/resolve/main/mmproj-ZONOS3-Mini-F32.gguf",
+          "file": "mmproj-ZONOS3-Mini-F32.gguf",
+          "size_bytes": 1142502880,
+          "sha256": "aeeb92325b4b6927bef656390b78e1246148065f947d8b59c2663557a809414d"
+        }
+      ],
+      "description": "43 languages including Slovak and Czech. The smallest voice that knows them."
+    },
+    {
+      "id": "fish-s2-pro-tts",
+      "name": "Fish Audio S2 Pro",
+      "kind": "tts",
+      "license": "Fish Audio licence: free for personal and research use, business use is limited",
+      "ram_gb": 8,
+      "recommended": false,
+      "note": "More than 80 languages including Slovak and Czech. Understands notes such as [laughing] or [whisper].",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/s2-pro-GGUF/resolve/main/s2-pro-Q8_0.gguf",
+          "file": "s2-pro-Q8_0.gguf",
+          "size_bytes": 4290962464,
+          "sha256": "b7dc9183a192b2a0314d938fa7ead37ed8527fd55800d213681a8fdd07be21d6"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/s2-pro-GGUF/resolve/main/mmproj-s2-pro-BF16.gguf",
+          "file": "mmproj-s2-pro-BF16.gguf",
+          "size_bytes": 2045798720,
+          "sha256": "ecb53fd8d0ca3df51b92983bbb5b69da2589a1e30dceb3da02dd5c04f16ab883"
+        }
+      ],
+      "description": "More than 80 languages including Slovak and Czech. Understands notes such as [laughing] or [whisper]."
+    },
+    {
+      "id": "fish-drama-3-small-tts",
+      "name": "Fish Audio Drama 3, small",
+      "kind": "tts",
+      "license": "Fish Audio licence: free for personal and research use, business use is limited",
+      "ram_gb": 12,
+      "recommended": false,
+      "note": "Speaks for up to 16 characters in one text, also in Slovak and Czech. Strongly reduced, so the quality is lower.",
+      "files": [
+        {
+          "url": "https://huggingface.co/LattifAI/Drama-3-GGUF/resolve/main/drama3-2bpw-k192.gguf",
+          "file": "drama3-2bpw-k192.gguf",
+          "size_bytes": 8646023296,
+          "sha256": "f3e3b8ae7773d93c5b7756c09fc79c9230755b70d9d3791710decd9da7e61acb"
+        },
+        {
+          "url": "https://huggingface.co/LattifAI/Drama-3-GGUF/resolve/main/mmproj-drama3-q8_0.gguf",
+          "file": "mmproj-drama3-q8_0.gguf",
+          "size_bytes": 2171976224,
+          "sha256": "db560d3c5ff124a19b188f8b4eea2775ef340f8322daa1247751cdb019bd54b5"
+        }
+      ],
+      "description": "Speaks for up to 16 characters in one text, also in Slovak and Czech. Strongly reduced, so the quality is lower."
+    },
+    {
+      "id": "fish-drama-3-tts",
+      "name": "Fish Audio Drama 3",
+      "kind": "tts",
+      "license": "Fish Audio licence: free for personal and research use, business use is limited",
+      "ram_gb": 22,
+      "recommended": false,
+      "note": "Speaks for up to 16 characters in one text, also in Slovak and Czech. Needs a computer with a lot of memory.",
+      "files": [
+        {
+          "url": "https://huggingface.co/LattifAI/Drama-3-GGUF/resolve/main/drama3-4bpw-k256.gguf",
+          "file": "drama3-4bpw-k256.gguf",
+          "size_bytes": 17337111936,
+          "sha256": "1b17612adea1d2b70e3608c4d3f6da5b51490703b28e5541d337432d8ac361f7"
+        },
+        {
+          "url": "https://huggingface.co/LattifAI/Drama-3-GGUF/resolve/main/mmproj-drama3-q8_0.gguf",
+          "file": "mmproj-drama3-q8_0.gguf",
+          "size_bytes": 2171976224,
+          "sha256": "db560d3c5ff124a19b188f8b4eea2775ef340f8322daa1247751cdb019bd54b5"
+        }
+      ],
+      "description": "Speaks for up to 16 characters in one text, also in Slovak and Czech. Needs a computer with a lot of memory."
+    },
+    {
+      "id": "voxcpm2-tts",
+      "name": "VoxCPM2",
+      "kind": "tts",
+      "license": "Apache-2.0",
+      "ram_gb": 5,
+      "recommended": false,
+      "note": "30 languages, but not Slovak or Czech.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/VoxCPM2-GGUF/resolve/main/VoxCPM2-Q8_0.gguf",
+          "file": "VoxCPM2-Q8_0.gguf",
+          "size_bytes": 1565764064,
+          "sha256": "b09cd3afab454f23922632fd474aa0d5d667e128e8bf36e81e77ec7e71fac64b"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/VoxCPM2-GGUF/resolve/main/mmproj-VoxCPM2-BF16.gguf",
+          "file": "mmproj-VoxCPM2-BF16.gguf",
+          "size_bytes": 2007741504,
+          "sha256": "2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee"
+        }
+      ],
+      "description": "30 languages, but not Slovak or Czech."
+    },
+    {
+      "id": "kokoro-82m-tts",
+      "name": "Kokoro 82M",
+      "kind": "tts",
+      "license": "Apache-2.0",
+      "ram_gb": 1,
+      "recommended": false,
+      "note": "English only. Very small.",
+      "files": [
+        {
+          "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/Kokoro-82M-F32.gguf",
+          "file": "Kokoro-82M-F32.gguf",
+          "size_bytes": 61774240,
+          "sha256": "be19298184f1a2577eb20e4689f1e2b315cbf474c39e113f192991fef3c85c6e"
+        },
+        {
+          "url": "https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main/mmproj-Kokoro-82M-F16.gguf",
+          "file": "mmproj-Kokoro-82M-F16.gguf",
+          "size_bytes": 208456512,
+          "sha256": "071d20f53b7c5d64b08a24bff5dfb77c2ea0df843a7c6c2356998a735ec6929d"
+        }
+      ],
+      "description": "English only. Very small."
     }
   ]
 }

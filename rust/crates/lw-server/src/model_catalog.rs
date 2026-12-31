@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use lw_engine::{discover, ModelFile, ModelKind};
 
@@ -14,6 +15,7 @@ pub fn kind_labels() -> Value {
         {"id": "ocr", "label": "OCR / document"},
         {"id": "restoration", "label": "Restoration"},
         {"id": "vlm", "label": "Vision-language (VLM)"},
+        {"id": "tts", "label": "Text to speech"},
         {"id": "custom", "label": "Custom (own URL)"}
     ])
 }
@@ -33,6 +35,8 @@ fn catalog_kind(file: &ModelFile) -> &'static str {
             let path = file.id.to_ascii_lowercase();
             if path.contains("whisper") || path.contains("ggml-") || path.contains("qwen3-asr") {
                 "audio"
+            } else if lw_engine::is_voice_model(Path::new(&file.id)) {
+                "tts"
             } else if path.contains("realesrgan")
                 || path.contains("swinir")
                 || path.contains("upscale")
@@ -95,6 +99,8 @@ pub fn catalog_json(state: &AppState, profile: &CompatibilityProfile) -> Value {
                 .join(" ");
             if lower.contains("qwen3-asr") {
                 "audio"
+            } else if lw_engine::is_voice_model(Path::new(&lower)) {
+                "tts"
             } else if lower.contains("docling") || lower.contains("ocr") || lower.contains("paddle")
             {
                 "ocr"
@@ -249,6 +255,10 @@ mod tests {
         std::fs::create_dir_all(&speech).unwrap();
         std::fs::write(speech.join("Qwen3-ASR-1.7B-BF16.gguf"), b"1234").unwrap();
         std::fs::write(speech.join("mmproj-Qwen3-ASR-1.7B-BF16.gguf"), b"12").unwrap();
+        let voice = root.join("zonos3-mini-tts");
+        std::fs::create_dir_all(&voice).unwrap();
+        std::fs::write(voice.join("ZONOS3-Mini-Q8_0.gguf"), b"1234").unwrap();
+        std::fs::write(voice.join("mmproj-ZONOS3-Mini-F32.gguf"), b"12").unwrap();
         let larger = root.join("realesrgan-anime");
         std::fs::create_dir_all(&larger).unwrap();
         std::fs::write(larger.join("RealESRGAN_x4plus_anime_6B.pth"), b"1").unwrap();
@@ -271,7 +281,13 @@ mod tests {
         let (state, root) = state();
         let value = catalog_json(&state, &CompatibilityProfile::local());
         let models = value["models"].as_array().unwrap();
-        assert_eq!(models.len(), 6);
+        assert_eq!(models.len(), 7);
+        // Not offered for describing pictures.
+        let voice = models
+            .iter()
+            .find(|m| m["id"] == "zonos3-mini-tts")
+            .unwrap();
+        assert_eq!(voice["kind"], "tts");
         for id in ["realesrgan-anime", "x4-tool"] {
             let larger = models.iter().find(|m| m["id"] == id).unwrap();
             assert_eq!(larger["kind"], "upscale", "{id}");
@@ -289,7 +305,7 @@ mod tests {
             .find(|m| m["id"] == "granite-docling-gguf")
             .unwrap();
         assert_eq!(docling["kind"], "ocr");
-        assert_eq!(value["kinds"].as_array().unwrap().len(), 7);
+        assert_eq!(value["kinds"].as_array().unwrap().len(), 8);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 
 const MAX_JOBS: usize = 500;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Job {
     pub id: String,
     pub kind: String,
@@ -21,15 +21,39 @@ pub struct Job {
     pub created: u64,
     pub updated: u64,
     pub error: String,
+    pub percent: u64,
+    /// What it is doing now.
+    pub message: String,
+    /// Name of the file it works on.
+    pub source: String,
+    /// The part of the text that is ready.
+    pub text: String,
+    pub outputs: Vec<Value>,
+    /// The whole answer of a job that nobody waits for.
+    pub result: Value,
 }
 
 impl Job {
+    /// The fields both platforms use, and the times in seconds as before.
     pub fn to_json(&self) -> Value {
+        let ended = !matches!(self.state.as_str(), "running" | "queued");
         json!({
             "id": self.id, "kind": self.kind, "state": self.state,
             "created": self.created, "updated": self.updated,
-            "error": self.error,
+            "error": self.error, "percent": self.percent, "message": self.message,
+            "started": self.created * 1000,
+            "finished": if ended { self.updated * 1000 } else { 0 },
         })
+    }
+
+    /// One job with its text and files; the list leaves them out.
+    pub fn detail(&self) -> Value {
+        let mut value = self.to_json();
+        value["source"] = json!(self.source);
+        value["text"] = json!(self.text);
+        value["outputs"] = json!(self.outputs);
+        value["result"] = self.result.clone();
+        value
     }
 }
 
@@ -96,6 +120,8 @@ impl JobRegistry {
                 created: v["created"].as_u64().unwrap_or(0),
                 updated: v["updated"].as_u64().unwrap_or(0),
                 error: v["error"].as_str().unwrap_or("").to_string(),
+                percent: v["percent"].as_u64().unwrap_or(0),
+                ..Job::default()
             };
             if let Some(existing) = inner.jobs.iter_mut().find(|j| j.id == id) {
                 *existing = job;
@@ -105,6 +131,13 @@ impl JobRegistry {
         }
         while inner.jobs.len() > MAX_JOBS {
             inner.jobs.pop_front();
+        }
+        // Nothing runs right after a start.
+        for job in inner.jobs.iter_mut() {
+            if job.state == "running" || job.state == "queued" {
+                job.state = "error".into();
+                job.error = "Lenswright was closed before this was finished.".into();
+            }
         }
     }
 
@@ -121,18 +154,32 @@ impl JobRegistry {
     }
 
     pub fn start(&self, kind: &str) -> String {
+        self.start_as(kind, "")
+    }
+
+    /// Start a job under the id the client chose, when it is usable and free.
+    pub fn start_as(&self, kind: &str, wanted: &str) -> String {
         static IDS: AtomicU64 = AtomicU64::new(0);
-        let id = format!("job-{}-{}", now(), IDS.fetch_add(1, Ordering::Relaxed));
         let stamp = now();
+        let wanted: String = wanted
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+            .take(64)
+            .collect();
+        let mut inner = self.inner.lock().unwrap();
+        let id = if wanted.is_empty() || inner.jobs.iter().any(|j| j.id == wanted) {
+            format!("job-{stamp}-{}", IDS.fetch_add(1, Ordering::Relaxed))
+        } else {
+            wanted
+        };
         let job = Job {
             id: id.clone(),
             kind: kind.to_string(),
             state: "running".into(),
             created: stamp,
             updated: stamp,
-            error: String::new(),
+            ..Job::default()
         };
-        let mut inner = self.inner.lock().unwrap();
         inner.jobs.push_back(job.clone());
         while inner.jobs.len() > MAX_JOBS {
             inner.jobs.pop_front();
@@ -171,6 +218,14 @@ impl JobRegistry {
         result
     }
 
+    /// Change what a job tells about itself; not written to the disk.
+    pub fn update(&self, id: &str, change: impl FnOnce(&mut Job)) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(job) = inner.jobs.iter_mut().find(|j| j.id == id) {
+            change(job);
+        }
+    }
+
     /// Write down how a job ended. A cancelled job stays cancelled.
     pub fn finish(&self, id: &str, state: &str, error: &str) {
         let mut inner = self.inner.lock().unwrap();
@@ -181,6 +236,9 @@ impl JobRegistry {
         {
             job.state = state.to_string();
             job.updated = now();
+            if state == "done" {
+                job.percent = 100;
+            }
             job.error = error.chars().take(500).collect();
             let snapshot = job.clone();
             self.persist(&inner, &snapshot);
@@ -329,7 +387,32 @@ mod tests {
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].state, "error");
         assert_eq!(jobs[0].error, "boom");
+        // The app was closed in the middle of this one.
+        let left = reg.start("transcribe");
+        let reg = JobRegistry::with_file(path.clone());
+        assert_eq!(reg.get(&left).unwrap().state, "error");
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_client_may_name_its_job() {
+        let reg = JobRegistry::in_memory();
+        let id = reg.start_as("transcribe", "phone-1/../x");
+        assert_eq!(id, "phone-1x");
+        assert_ne!(reg.start_as("transcribe", "phone-1x"), id);
+        reg.update(&id, |job| {
+            job.percent = 40;
+            job.text = "so far".into();
+        });
+        let detail = reg.get(&id).unwrap().detail();
+        assert_eq!(detail["percent"], 40);
+        assert_eq!(detail["text"], "so far");
+        assert_eq!(detail["finished"], 0);
+        assert!(reg.list(1)[0].to_json().get("text").is_none());
+        reg.finish(&id, "done", "");
+        let detail = reg.get(&id).unwrap().detail();
+        assert_eq!(detail["percent"], 100);
+        assert!(detail["finished"].as_u64().unwrap() > detail["created"].as_u64().unwrap());
     }
 
     #[test]

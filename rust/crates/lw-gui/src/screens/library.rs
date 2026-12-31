@@ -12,9 +12,10 @@ use crate::i18n::{tr, trf};
 use crate::theme::{self, Icon};
 
 /// Kinds of the ready models, as shown in the filter.
-const KINDS: [(&str, &str); 6] = [
+const KINDS: [(&str, &str); 7] = [
     ("", "All"),
     ("audio", "Speech to text"),
+    ("tts", "Text to speech"),
     ("image", "Making pictures"),
     ("vlm", "Describing pictures"),
     ("ocr", "Reading text"),
@@ -39,6 +40,9 @@ impl App {
     pub fn overview_page(&mut self, ui: &mut Ui) {
         theme::section(ui, "What you can do", "", |ui| {
             let mut open = None;
+            // One of the two ways to a 3D model is enough.
+            let sculta = self.settings["engines"]["sculta"]["available"] == true;
+            let shape = if sculta { "sculta" } else { "sand3d" };
             for (tab, name, engine, kinds) in [
                 (
                     Tab::Generate,
@@ -55,7 +59,7 @@ impl App {
                 (
                     Tab::Model3d,
                     "Make a 3D model from a description",
-                    "sand3d",
+                    shape,
                     &[],
                 ),
                 (
@@ -308,7 +312,7 @@ impl App {
                                 stop = Some(key.clone());
                             }
                             if problem.is_none() {
-                                ui.label(format!("{percent} %"));
+                                ui.label(progress_text(percent));
                             }
                         });
                     });
@@ -415,7 +419,7 @@ impl App {
                             theme::badge(ui, "Installed", theme::ok());
                         } else if let Some(percent) = self.model_progress(&id) {
                             ui.spinner();
-                            ui.label(format!("{percent} %"));
+                            ui.label(progress_text(percent));
                         } else if self.downloads.get(&id).is_some_and(|d| d.problem.is_none()) {
                             ui.spinner();
                         } else if theme::secondary(ui, "Download").clicked() {
@@ -437,7 +441,8 @@ impl App {
                     let description = row["description"].as_str().unwrap_or("").trim();
                     let use_for = row["use_for"].as_str().unwrap_or("").trim();
                     let languages = row["languages"].as_str().unwrap_or("").trim();
-                    if !description.is_empty() {
+                    // The built-in list says the same in both; the note is translated.
+                    if !description.is_empty() && row["note"] != description {
                         ui.label(
                             egui::RichText::new(description)
                                 .size(12.0)
@@ -821,6 +826,7 @@ fn engine_purpose(id: &str) -> &'static str {
         "llama-cpp" => "Describing pictures",
         "whisper-cpp" => "Speech to text",
         "sand3d" => "3D models in Blender",
+        "sculta" => "3D models without Blender",
         _ => "Sound and video files",
     }
 }

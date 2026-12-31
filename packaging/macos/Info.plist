@@ -13,5 +13,6 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Lenswright records from the microphone when you press Record on the Transcribe page.</string>
 </dict>
 </plist>

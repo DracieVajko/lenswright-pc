@@ -94,7 +94,8 @@ binaries/models.
 
 The package `sand3d` is not a program but the Python library that builds 3D models. It
 runs only inside a Blender that Lenswright starts for one object, see
-[BLENDER-BRIDGE.md](BLENDER-BRIDGE.md).
+[BLENDER-BRIDGE.md](BLENDER-BRIDGE.md). The package `sculta` (MIT) is a program that builds
+3D models without Blender; there is no build for Windows on arm64.
 
 ## Install scripts
 

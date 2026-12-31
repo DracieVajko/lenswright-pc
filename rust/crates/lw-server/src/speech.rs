@@ -46,6 +46,133 @@ pub fn qwen_args(model: &Path, mmproj: &Path, wav: &Path) -> Vec<String> {
     .collect()
 }
 
+/// Longest text a voice model reads at once; more would run into its limit.
+const VOICE_PART_CHARS: usize = 400;
+
+/// The two files of an installed voice model.
+pub fn voice_pair(root: &Path, id: &str) -> Option<(PathBuf, PathBuf)> {
+    let folder = crate::catalogue::find_inside(root, id).filter(|path| path.is_dir())?;
+    lw_engine::find_les_pair(&folder).filter(|(model, _)| lw_engine::is_voice_model(model))
+}
+
+/// Folders with a complete voice model.
+pub fn voice_models(root: &Path) -> Vec<String> {
+    let mut ids: Vec<String> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|id| voice_pair(root, id).is_some())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// Cut a text after sentences, then after words, into parts of at most
+/// [`VOICE_PART_CHARS`]. Nothing but the spaces between parts is lost.
+pub fn voice_parts(text: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut rest = text.trim();
+    while let Some((limit, _)) = rest.char_indices().nth(VOICE_PART_CHARS) {
+        let head = &rest[..limit];
+        let sentence = head
+            .char_indices()
+            .filter(|(at, c)| {
+                let end = at + c.len_utf8();
+                matches!(c, '.' | '!' | '?' | '…' | '\n' | '。' | '！' | '？')
+                    && rest[end..].starts_with(char::is_whitespace)
+            })
+            .map(|(at, c)| at + c.len_utf8())
+            .next_back();
+        let cut = sentence
+            .or_else(|| head.rfind(char::is_whitespace))
+            .filter(|cut| *cut > 0)
+            .unwrap_or(limit);
+        parts.push(rest[..cut].trim().to_string());
+        rest = rest[cut..].trim();
+    }
+    if !rest.is_empty() {
+        parts.push(rest.to_string());
+    }
+    parts
+}
+
+/// Fish Audio models expect to be told who speaks; a part without a mark goes
+/// on with the character that spoke last.
+pub fn mark_speakers(model: &Path, parts: Vec<String>) -> Vec<String> {
+    let name = model.to_string_lossy().to_ascii_lowercase();
+    if !["drama3", "drama-3", "s2-pro"]
+        .iter()
+        .any(|n| name.contains(n))
+    {
+        return parts;
+    }
+    let mut speaker = "<|speaker:0|>".to_string();
+    parts
+        .into_iter()
+        .map(|part| {
+            let marked = if part.starts_with("<|speaker:") {
+                part
+            } else {
+                format!("{speaker} {part}")
+            };
+            if let Some(at) = marked.rfind("<|speaker:") {
+                if let Some(end) = marked[at..].find("|>") {
+                    speaker = marked[at..at + end + 2].to_string();
+                }
+            }
+            marked
+        })
+        .collect()
+}
+
+/// `like`: an earlier part and its text, so that the voice stays the same.
+pub fn voice_args(
+    (model, mmproj): &(PathBuf, PathBuf),
+    text_file: &Path,
+    out: &Path,
+    like: Option<(&Path, &str)>,
+) -> Vec<String> {
+    let path = |p: &Path| p.display().to_string();
+    let mut args = vec!["-m".into(), path(model), "-mm".into(), path(mmproj)];
+    args.extend(["-f".into(), path(text_file), "-n".into(), "2000".into()]);
+    args.extend(["-o".into(), path(out)]);
+    if let Some((sound, text)) = like {
+        args.extend(["--tts-speaker-file".into(), path(sound)]);
+        args.extend(["--tts-speaker-text".into(), text.to_string()]);
+    }
+    args
+}
+
+/// Models without a voice of their own choose a new one in every run.
+pub fn voice_changes(model: &Path) -> bool {
+    let name = model.to_string_lossy().to_ascii_lowercase();
+    !name.contains("zonos") && !name.contains("kokoro")
+}
+
+/// Put the parts together and change the speed without changing the pitch.
+pub fn join_args(parts: &[PathBuf], speed: f32, out: &Path) -> Vec<String> {
+    let mut args = vec!["-y".to_string()];
+    for part in parts {
+        args.extend(["-i".into(), part.display().to_string()]);
+    }
+    let inputs: String = (0..parts.len()).map(|i| format!("[{i}:a]")).collect();
+    let filter = format!(
+        "{inputs}concat=n={}:v=0:a=1,atempo={:.2}[a]",
+        parts.len(),
+        speed.clamp(0.5, 2.0)
+    );
+    args.extend(["-filter_complex".into(), filter]);
+    args.extend([
+        "-map".into(),
+        "[a]".into(),
+        "-c:a".into(),
+        "pcm_s16le".into(),
+    ]);
+    args.push(out.display().to_string());
+    args
+}
+
 /// `language Czech<asr_text>Dobry den` -> `Dobry den`
 pub fn qwen_text(output: &str) -> String {
     output
@@ -217,6 +344,29 @@ pub fn whisper_lines(printed: &str) -> (String, String) {
     (texts.join("\n"), srt)
 }
 
+/// Start, end (in seconds) and text of each subtitle.
+pub fn segments(srt: &str) -> Vec<(f64, f64, String)> {
+    let seconds = |time: &str| {
+        time.trim()
+            .replace(',', ".")
+            .split(':')
+            .try_fold(0.0, |sum, part| {
+                part.parse::<f64>().ok().map(|value| sum * 60.0 + value)
+            })
+    };
+    let mut list: Vec<(f64, f64, String)> = Vec::new();
+    for block in srt.replace("\r\n", "\n").split("\n\n") {
+        let mut lines = block.lines().skip_while(|line| !line.contains(" --> "));
+        let times = lines.next().and_then(|line| line.split_once(" --> "));
+        let Some((Some(start), Some(end))) = times.map(|(a, b)| (seconds(a), seconds(b))) else {
+            continue;
+        };
+        let text = lines.map(str::trim).collect::<Vec<_>>().join(" ");
+        list.push((start, end, text.trim().to_string()));
+    }
+    list
+}
+
 /// Files a transcript is saved as; the same names as on Android.
 pub fn output_files(format: &str) -> &'static [&'static str] {
     match format {
@@ -304,6 +454,62 @@ mod tests {
     }
 
     #[test]
+    fn a_long_text_is_cut_after_sentences_and_nothing_is_lost() {
+        assert!(voice_parts("  ").is_empty());
+        assert_eq!(voice_parts(" Ahoj svet. "), ["Ahoj svet."]);
+        let text = "Žltý kôň skáče cez plot. ".repeat(60);
+        let parts = voice_parts(&text);
+        assert!(parts.len() > 3);
+        for part in &parts {
+            assert!(part.ends_with("plot.") && part.chars().count() <= VOICE_PART_CHARS);
+        }
+        assert_eq!(parts.join(" "), text.trim());
+        // One endless word still ends.
+        let word = "ž".repeat(900);
+        assert_eq!(voice_parts(&word).concat(), word);
+    }
+
+    #[test]
+    fn characters_go_on_in_the_next_part() {
+        let parts = || vec!["<|speaker:0|> A <|speaker:3|> B".to_string(), "C".into()];
+        let marked = mark_speakers(Path::new("drama3-2bpw-k192.gguf"), parts());
+        assert_eq!(marked[1], "<|speaker:3|> C");
+        let plain = mark_speakers(Path::new("s2-pro-Q8_0.gguf"), vec!["Ahoj".into()]);
+        assert_eq!(plain, ["<|speaker:0|> Ahoj"]);
+        assert_eq!(mark_speakers(Path::new("VoxCPM2.gguf"), parts()), parts());
+    }
+
+    #[test]
+    fn a_voice_model_needs_both_files() {
+        let root = std::env::temp_dir().join(format!("lw-voices-{}", std::process::id()));
+        let folder = root.join("zonos3-mini-tts");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("ZONOS3-Mini-Q8_0.gguf"), b"model").unwrap();
+        assert!(voice_models(&root).is_empty());
+        std::fs::write(folder.join("mmproj-ZONOS3-Mini-F32.gguf"), b"voice").unwrap();
+        std::fs::create_dir_all(root.join("qwen3-vl-2b")).unwrap();
+        for file in ["Qwen3-VL.gguf", "mmproj-Qwen3-VL.gguf"] {
+            std::fs::write(root.join("qwen3-vl-2b").join(file), b"sees").unwrap();
+        }
+        assert_eq!(voice_models(&root), ["zonos3-mini-tts"]);
+        assert!(voice_pair(&root, "../zonos3-mini-tts").is_none());
+        let pair = voice_pair(&root, "zonos3-mini-tts").unwrap();
+        let args = voice_args(&pair, Path::new("t.txt"), Path::new("o.wav"), None);
+        assert!(!args.contains(&"--tts-speaker-file".to_string()));
+        let like = Some((Path::new("0.wav"), "Ahoj"));
+        let args = voice_args(&pair, Path::new("t.txt"), Path::new("o.wav"), like);
+        assert_eq!(args[args.len() - 1], "Ahoj");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn parts_are_joined_and_the_speed_is_changed() {
+        let parts = [PathBuf::from("0.wav"), PathBuf::from("1.wav")];
+        let args = join_args(&parts, 1.25, Path::new("whole.wav"));
+        assert!(args.contains(&"[0:a][1:a]concat=n=2:v=0:a=1,atempo=1.25[a]".to_string()));
+    }
+
+    #[test]
     fn subtitles() {
         assert_eq!(srt_time(3725.5), "01:02:05,500");
         assert_eq!(
@@ -311,6 +517,10 @@ mod tests {
             "WEBVTT\n\n1\n00:00:00.000 --> 00:00:01.500\na, b\n"
         );
         assert_eq!(output_files("both"), ["txt", "srt"]);
+        assert_eq!(
+            segments("1\n00:00:01,000 --> 00:01:02,500\na\nb\n\n2\nbroken\n"),
+            [(1.0, 62.5, "a b".to_string())]
+        );
         assert_eq!(output_files("json"), ["txt"]);
     }
 }

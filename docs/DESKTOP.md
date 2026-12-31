@@ -32,7 +32,7 @@ cargo build --release -p lw-gui
 
 Linux needs `libxkbcommon-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
 libgl1-mesa-dev libegl1-mesa-dev libwayland-dev libgtk-3-dev
-libayatana-appindicator3-dev libxdo-dev`; macOS needs the Xcode command line
+libayatana-appindicator3-dev libxdo-dev libasound2-dev`; macOS needs the Xcode command line
 tools.
 
 To look at every page without opening a window:

@@ -65,6 +65,27 @@ fn disk_free_gib(path: &Path) -> f64 {
         .unwrap_or(0.0)
 }
 
+/// Addresses of this computer in its networks, with the name of the network
+/// card. Which one another device can reach depends on the network it is in.
+pub fn network_addresses() -> Vec<(std::net::Ipv4Addr, String)> {
+    let Ok(networks) = sysinfo::Networks::new_with_refreshed_list() else {
+        return Vec::new();
+    };
+    let mut found: Vec<_> = networks
+        .iter()
+        .flat_map(|(card, data)| {
+            data.ip_networks().iter().filter_map(|net| match net.addr {
+                std::net::IpAddr::V4(ip) => Some((ip, card.to_string_lossy().into_owned())),
+                std::net::IpAddr::V6(_) => None,
+            })
+        })
+        .filter(|(ip, _)| !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local())
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
 impl CompatibilityProfile {
     pub fn local() -> Self {
         Self::local_for(Path::new("."))

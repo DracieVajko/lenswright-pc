@@ -6,7 +6,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
@@ -15,7 +17,8 @@ use serde_json::{json, Value};
 
 use crate::api::{Answer, Api, Problem};
 use crate::i18n::{self, tr, tr_filled, trf};
-use crate::native_settings::NativeSettings;
+use crate::native_settings::{Making, NativeSettings};
+use crate::record::{self, Source};
 use crate::theme::{self, Icon};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,6 +31,7 @@ pub enum Tab {
     Model3d,
     Transcribe,
     Voice,
+    Convert,
     Outputs,
     Models,
     Tasks,
@@ -36,7 +40,7 @@ pub enum Tab {
 
 impl Tab {
     /// Side bar order; an empty group name continues the group above.
-    pub const ALL: [(&'static str, Tab); 12] = [
+    pub const ALL: [(&'static str, Tab); 13] = [
         ("", Tab::Overview),
         ("Pictures", Tab::Generate),
         ("", Tab::Edit),
@@ -45,6 +49,7 @@ impl Tab {
         ("", Tab::Model3d),
         ("Sound and text", Tab::Transcribe),
         ("", Tab::Voice),
+        ("", Tab::Convert),
         ("Library", Tab::Outputs),
         ("", Tab::Models),
         ("", Tab::Tasks),
@@ -60,6 +65,7 @@ impl Tab {
             Tab::Caption => "Describe",
             Tab::Transcribe => "Transcribe",
             Tab::Voice => "Voice",
+            Tab::Convert => "Convert",
             Tab::Model3d => "3D model",
             Tab::Outputs => "Outputs",
             Tab::Models => "Models",
@@ -76,6 +82,7 @@ impl Tab {
             Tab::Upscale => "Make a picture two to four times larger",
             Tab::Caption => "Get a description or the text of a picture",
             Tab::Transcribe => "Turn speech into text",
+            Tab::Convert => "Another file format, a part of a recording, facts about a file",
             Tab::Voice => "Have a text read aloud and saved as sound",
             Tab::Model3d => "Make an object from a description and open it in Blender",
             Tab::Outputs => "Everything you have made, newest first",
@@ -94,6 +101,7 @@ impl Tab {
             Tab::Caption => Icon::Caption,
             Tab::Transcribe => Icon::Transcribe,
             Tab::Voice => Icon::Voice,
+            Tab::Convert => Icon::Video,
             Tab::Model3d => Icon::Shape,
             Tab::Outputs => Icon::Outputs,
             Tab::Models => Icon::Models,
@@ -145,6 +153,27 @@ pub struct Picture {
     pub texture: TextureHandle,
     pub png: Vec<u8>,
     pub info: String,
+    /// The others, when more than one was asked for.
+    pub more: Vec<TextureHandle>,
+}
+
+/// A transcription that runs: how far it is and what is written.
+#[derive(Default)]
+pub struct Live {
+    /// Which recording, when there are more.
+    pub name: String,
+    pub percent: u64,
+    pub text: String,
+}
+
+/// A recording that runs.
+pub struct Recording {
+    pub sources: Vec<Arc<record::Shared>>,
+    pub since: Instant,
+    /// Stopped after this time; the rest is still being written down.
+    pub ended: Option<Duration>,
+    pub live: bool,
+    pub text: String,
 }
 
 /// A finished 3D model.
@@ -153,6 +182,8 @@ pub struct Object {
     /// Its .glb file in the outputs.
     pub path: String,
     pub program: String,
+    /// Made in Blender, so there is a Blender file too.
+    pub blend: bool,
 }
 
 /// A model on its way to the disk.
@@ -275,6 +306,10 @@ pub struct App {
     pub steps: u32,
     pub guidance: f32,
     pub seed: i64,
+    /// A new seed for each picture.
+    pub seed_new: bool,
+    /// How many pictures at once.
+    pub count: u32,
     pub generate: Job<Picture>,
 
     pub edit_mode: String,
@@ -282,6 +317,9 @@ pub struct App {
     pub edit_mask: Option<PathBuf>,
     pub edit_prompt: String,
     pub edit_strength: f32,
+    pub edit_colour: [u8; 3],
+    /// How much is added on each side, in percent of the picture.
+    pub edit_margin: u32,
     pub edit: Job<Picture>,
 
     pub up_file: Option<PathBuf>,
@@ -298,6 +336,21 @@ pub struct App {
     pub tr_language: String,
     pub audio_model: String,
     pub transcribe: Job<String>,
+    pub tr_format: String,
+    pub tr_live: Option<Live>,
+    pub rec_microphone: bool,
+    pub rec_computer: bool,
+    pub rec_live: bool,
+    pub recording: Option<Recording>,
+    pub rec_problem: Option<Problem>,
+
+    pub conv_mode: String,
+    pub conv_file: Option<PathBuf>,
+    pub conv_format: String,
+    pub conv_from: f64,
+    pub conv_to: f64,
+    /// Text for the user and the file in the outputs, if there is one.
+    pub convert: Job<(String, String)>,
 
     pub voice_text: String,
     pub voice_name: String,
@@ -305,6 +358,8 @@ pub struct App {
     pub voice: Job<PathBuf>,
 
     pub obj_prompt: String,
+    /// "blender" or "sculta".
+    pub obj_engine: String,
     /// Longest side in millimetres; 0 leaves it to the model.
     pub obj_size: u32,
     pub object: Job<Object>,
@@ -400,12 +455,16 @@ impl App {
             steps: 20,
             guidance: 7.0,
             seed: 42,
+            seed_new: true,
+            count: 1,
             generate: Job::default(),
             edit_mode: "edits".into(),
             edit_file: None,
             edit_mask: None,
             edit_prompt: String::new(),
             edit_strength: 0.75,
+            edit_colour: [0, 102, 255],
+            edit_margin: 25,
             edit: Job::default(),
             up_file: None,
             up_scale: "2".into(),
@@ -419,11 +478,25 @@ impl App {
             tr_language: "auto".into(),
             audio_model: String::new(),
             transcribe: Job::default(),
+            tr_format: "both".into(),
+            tr_live: None,
+            rec_microphone: true,
+            rec_computer: false,
+            rec_live: true,
+            recording: None,
+            rec_problem: None,
+            conv_mode: "audio".into(),
+            conv_file: None,
+            conv_format: "mp3-128".into(),
+            conv_from: 0.0,
+            conv_to: 60.0,
+            convert: Job::default(),
             voice_text: String::new(),
             voice_name: "system".into(),
             voice_speed: 1.0,
             voice: Job::default(),
             obj_prompt: String::new(),
+            obj_engine: "blender".into(),
             obj_size: 0,
             object: Job::default(),
             state3d: Value::Null,
@@ -449,6 +522,14 @@ impl App {
             test_llm: Job::default(),
             test_hf: Job::default(),
         };
+        if let Some(making) = app.native.making.clone() {
+            app.image_model = making.model;
+            app.size = making.size;
+            app.steps = making.steps.clamp(1, 50);
+            app.guidance = making.guidance.clamp(1.0, 20.0);
+            app.seed_new = making.seed_new;
+            app.count = making.count.clamp(1, 4);
+        }
         theme::install(ctx);
         app.apply_look(ctx);
         app.refresh();
@@ -524,9 +605,11 @@ impl App {
         match tab {
             Tab::Outputs => self.refresh_outputs(),
             Tab::Tasks => self.refresh_tasks(),
-            Tab::Voice if self.voices.is_empty() => self.load_voices(),
+            // A voice model may have been downloaded or deleted since.
+            Tab::Voice => self.load_voices(),
             Tab::Overview | Tab::Models => self.refresh(),
             Tab::Settings => {
+                self.server.refresh_addresses();
                 self.refresh_settings();
                 self.find_programs();
             }
@@ -576,6 +659,9 @@ impl App {
                 match answer {
                     Ok(value) => job.result = Some(value),
                     Err(problem) => job.problem = Some(problem),
+                }
+                if !app.transcribe.busy() {
+                    app.tr_live = None;
                 }
                 if let Some(id) = missing_engine {
                     if !app.has_engine(&id) && !app.engine_jobs.get(&id).is_some_and(Job::busy) {
@@ -832,12 +918,22 @@ impl App {
             if let Some(seed) = answer["seed"].as_i64() {
                 info.push(format!("{} {seed}", tr("Seed")));
             }
+            let others = answer["data"].as_array().into_iter().flatten().skip(1);
+            let more = others
+                .filter_map(|one| BASE64.decode(one["b64_json"].as_str()?).ok())
+                .filter_map(|png| self::texture(&ctx, &png, None))
+                .collect();
             Ok(Picture {
                 texture,
                 png,
                 info: info.join("  ·  "),
+                more,
             })
         });
+    }
+
+    fn wanted_seed(&self) -> Option<i64> {
+        (!self.seed_new).then_some(self.seed)
     }
 
     pub fn run_generate(&mut self) {
@@ -852,8 +948,21 @@ impl App {
             "size": self.size,
             "steps": self.steps,
             "cfg_scale": self.guidance,
-            "seed": self.seed,
+            "seed": self.wanted_seed(),
+            "n": self.count,
         });
+        let making = Making {
+            model: self.image_model.clone(),
+            size: self.size.clone(),
+            steps: self.steps,
+            guidance: self.guidance,
+            seed_new: self.seed_new,
+            count: self.count,
+        };
+        if self.native.making.as_ref() != Some(&making) {
+            self.native.making = Some(making);
+            self.save_native();
+        }
         self.picture(
             |app| &mut app.generate,
             "/v1/images/generations",
@@ -869,16 +978,16 @@ impl App {
         };
         let (path, needs_text) = match self.edit_mode.as_str() {
             "inpaint" => ("/v1/images/inpaint", true),
+            "remove" | "color" => ("/v1/images/inpaint", false),
             "outpaint" => ("/v1/images/outpaint", true),
             "restore" => ("/v1/images/restore", false),
             "colorize" => ("/v1/images/colorize", false),
             _ => ("/v1/images/edits", true),
         };
-        let mask = self
-            .edit_mask
-            .clone()
-            .filter(|_| self.edit_mode == "inpaint");
-        if self.edit_mode == "inpaint" && mask.is_none() {
+        let [r, g, b] = self.edit_colour;
+        let needs_mask = path == "/v1/images/inpaint";
+        let mask = self.edit_mask.clone().filter(|_| needs_mask);
+        if needs_mask && mask.is_none() {
             self.edit.problem = Some(Problem::new(
                 "Choose a mask: a picture of the same size where white marks what to change.",
             ));
@@ -893,8 +1002,19 @@ impl App {
             "strength": self.edit_strength,
             "size": self.size,
             "steps": self.steps,
-            "seed": self.seed,
+            "seed": self.wanted_seed(),
             "model": self.image_model,
+            "mode": match self.edit_mode.as_str() {
+                "remove" => "remove",
+                "color" => "color",
+                _ => "add",
+            },
+            "color": format!("#{r:02X}{g:02X}{b:02X}"),
+            "margin": if self.edit_mode == "outpaint" {
+                f64::from(self.edit_margin) / 100.0
+            } else {
+                0.0
+            },
         });
         self.picture(|app| &mut app.edit, path, Some((file, mask)), body);
     }
@@ -915,11 +1035,26 @@ impl App {
         let scale = self.up_scale.parse::<u32>().unwrap_or(2);
         self.start(|app| &mut app.upscale, async move {
             let mut last: Option<Picture> = None;
+            let mut failed = Vec::new();
             let total = files.len();
             for (i, f) in files.iter().enumerate() {
                 let mut body = json!({"scale": scale});
-                body["image"] = json!(read_base64(f).await?);
-                let answer = api.post("/v1/images/upscale", &body).await?;
+                let answer = match read_base64(f).await {
+                    Ok(image) => {
+                        body["image"] = json!(image);
+                        api.post("/v1/images/upscale", &body).await
+                    }
+                    Err(problem) => Err(problem),
+                };
+                let answer = match answer {
+                    Ok(answer) => answer,
+                    Err(problem) if total == 1 || problem.missing.is_some() => return Err(problem),
+                    // One damaged picture must not cost the others.
+                    Err(problem) => {
+                        failed.push(format!("{}: {}", file_name(f), problem.text));
+                        continue;
+                    }
+                };
                 let encoded = answer["data"][0]["b64_json"].as_str().unwrap_or("");
                 let png = BASE64.decode(encoded).unwrap_or_default();
                 let texture = texture(&ctx, &png, None)
@@ -944,8 +1079,12 @@ impl App {
                 last = Some(Picture {
                     texture,
                     png,
-                    info: info.join("  �  "),
+                    info: info.join("  ·  "),
+                    more: Vec::new(),
                 });
+            }
+            if let (Some(last), false) = (&mut last, failed.is_empty()) {
+                last.info.push_str(&format!("\n{}", failed.join("\n")));
             }
             last.ok_or_else(|| Problem::new("No images were processed."))
         });
@@ -982,8 +1121,19 @@ impl App {
             let mut out = String::new();
             for (i, f) in files.iter().enumerate() {
                 let mut body = json!({"prompt": prompt, "model": model});
-                body["image"] = json!(read_base64(f).await?);
-                let text = text_of(&api.post(path, &body).await?["text"]).unwrap_or_default();
+                let answer = match read_base64(f).await {
+                    Ok(image) => {
+                        body["image"] = json!(image);
+                        api.post(path, &body).await
+                    }
+                    Err(problem) => Err(problem),
+                };
+                let text = match answer {
+                    Ok(answer) => text_of(&answer["text"]).unwrap_or_default(),
+                    Err(problem) if problem.missing.is_some() => return Err(problem),
+                    // One damaged picture must not cost the others.
+                    Err(problem) => problem.text,
+                };
                 let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("image");
                 if i > 0 {
                     out.push_str("\n\n");
@@ -1008,17 +1158,56 @@ impl App {
         }
         let api = self.api.clone();
         let (model, language) = (self.audio_model.clone(), self.tr_language.clone());
+        let (format, remote) = (self.tr_format.clone(), self.remote.clone());
+        self.tr_live = Some(Live::default());
+        let many = files.len() > 1;
+        let total = files.len();
+        let listen = move |at: usize, name: &str, job: &Value| {
+            let live = Live {
+                name: if many {
+                    format!("{}/{total}  {name}", at + 1)
+                } else {
+                    String::new()
+                },
+                percent: job["percent"].as_u64().unwrap_or(0),
+                text: job["text"].as_str().unwrap_or("").to_string(),
+            };
+            remote.send(move |app, _| {
+                // The last news may come after the end.
+                if app.transcribe.busy() {
+                    app.tr_live = Some(live);
+                }
+            });
+        };
+        let (rt, after) = (self.rt.clone(), self.remote.clone());
         self.start(|app| &mut app.transcribe, async move {
+            let run = |at: usize| {
+                let file = files[at].clone();
+                let (api, listen, name) = (&api, &listen, file_name(&files[at]));
+                let stop = StopJob {
+                    api: api.clone(),
+                    rt: rt.clone(),
+                    remote: after.clone(),
+                    id: None,
+                };
+                let fields = [
+                    ("model", model.as_str()),
+                    ("language", language.as_str()),
+                    ("output_format", format.as_str()),
+                    ("background", "true"),
+                ];
+                async move { transcribe(api, stop, &file, &fields, |job| listen(at, &name, job)).await }
+            };
             if files.len() == 1 {
-                return text_of(&api.transcribe(&files[0], &model, &language).await?["text"]);
+                return run(0).await;
             }
             let mut out = String::new();
             let mut failed = 0;
             for (i, f) in files.iter().enumerate() {
                 let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("file");
                 // One unreadable recording must not cost the others.
-                let text = match api.transcribe(f, &model, &language).await {
-                    Ok(answer) => text_of(&answer["text"]).unwrap_or_default(),
+                let text = match run(i).await {
+                    Ok(text) => text,
                     Err(problem) if problem.missing.is_some() => return Err(problem),
                     Err(problem) => {
                         failed += 1;
@@ -1034,6 +1223,227 @@ impl App {
                 return Err(Problem::new(out));
             }
             Ok(out)
+        });
+    }
+
+    /// Stop, and keep on the screen what is written.
+    pub fn stop_transcribe(&mut self) {
+        self.transcribe.cancel();
+        if let Some(live) = self.tr_live.take().filter(|live| !live.text.is_empty()) {
+            self.transcribe.result = Some(live.text);
+            self.say(tr("Stopped. The part written so far is kept in Outputs."));
+        }
+    }
+
+    /// Whether the chosen model can write while recording.
+    pub fn can_write_live(&self) -> bool {
+        speech_engine(&self.audio_model) == "whisper-cpp"
+            && self.has_engine("whisper-cpp")
+            && !self.models_of(AUDIO_KINDS).is_empty()
+    }
+
+    pub fn start_recording(&mut self) {
+        if self.recording.is_some() {
+            return;
+        }
+        self.rec_problem = None;
+        let mut chosen = Vec::new();
+        if self.rec_microphone {
+            chosen.push(Source::Microphone);
+        }
+        if self.rec_computer && COMPUTER_SOUND {
+            chosen.push(Source::Computer);
+        }
+        if chosen.is_empty() {
+            self.rec_problem = Some(Problem::new(
+                "Turn on the microphone, the sound of the computer, or both.",
+            ));
+            return;
+        }
+        let live = self.rec_live && self.can_write_live();
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+        let folder = self.data_dir.join("outputs").join("audio");
+        let several = chosen.len() > 1;
+        let mut sources = Vec::new();
+        let mut parts = Vec::new();
+        for source in chosen {
+            let name = match source {
+                Source::Microphone => format!("{stamp}-recording.wav"),
+                Source::Computer => format!("{stamp}-recording-computer.wav"),
+            };
+            let path = folder.join(name);
+            let shared = Arc::new(record::Shared::default());
+            sources.push(shared.clone());
+            let (speech, sound) = tokio::sync::mpsc::unbounded_channel();
+            let speech = live.then_some(speech);
+            let (ready, started) = tokio::sync::oneshot::channel();
+            let file = path.clone();
+            let state = shared.clone();
+            let (over, end) = tokio::sync::oneshot::channel();
+            // Not a thread of the runtime: that one would hold up the end of
+            // the app until Stop.
+            std::thread::spawn(move || {
+                let _ = over.send(record::record(source, &file, &state, speech, ready));
+            });
+            parts.push((source, path, shared, sound, started, end));
+        }
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        let (model, language) = (self.audio_model.clone(), self.tr_language.clone());
+        self.spawn(async move {
+            let trouble = |problem: Problem| {
+                remote.send(move |app, _| {
+                    app.note(tr(&problem.text).to_string().as_str());
+                    app.rec_problem = Some(problem);
+                });
+            };
+            let mut running = Vec::new();
+            for (source, path, shared, sound, started, end) in parts {
+                if started.await.is_ok() {
+                    running.push((source, path, shared, sound, end));
+                } else if let Ok(Err(problem)) = end.await {
+                    // The other source, if there is one, goes on.
+                    trouble(problem);
+                }
+            }
+            let mut session = Value::Null;
+            if live && !running.is_empty() {
+                let body = json!({"language": language, "model": model, "label": "recording"});
+                match api.post("/v1/live/sessions", &body).await {
+                    Ok(answer) => session = answer,
+                    Err(problem) => trouble(problem),
+                }
+            }
+            let id = session["id"].as_str().unwrap_or("").to_string();
+            let mut work = Vec::new();
+            for (source, path, shared, sound, end) in running {
+                let (api, remote, trouble, id) = (&api, &remote, &trouble, &id);
+                let how = (model.as_str(), language.as_str());
+                work.push(async move {
+                    if !id.is_empty() {
+                        let line = |words: String| {
+                            remote.send(move |app, _| {
+                                if let Some(recording) = &mut app.recording {
+                                    if several {
+                                        recording.text += tr(source_name(source));
+                                        recording.text += ": ";
+                                    }
+                                    recording.text += &words;
+                                    recording.text += "\n";
+                                }
+                            });
+                        };
+                        let work = record::write_down(api, id, source, how, sound, line, trouble);
+                        tokio::select! {
+                            answer = work => if let Err(problem) = answer {
+                                trouble(problem);
+                            },
+                            () = shared.hurry.notified() => {}
+                        }
+                    }
+                    if let Ok(Err(problem)) = end.await {
+                        trouble(problem);
+                    }
+                    let loud = shared.loudest.load(Ordering::Relaxed);
+                    (path, loud)
+                });
+            }
+            let files = futures_util::future::join_all(work).await;
+            if !id.is_empty() {
+                let _ = api
+                    .post(&format!("/v1/live/sessions/{id}/close"), &Value::Null)
+                    .await;
+                clear_empty(&api, &id).await;
+            }
+            remote.send(move |app, _| app.recording_done(files));
+        });
+        self.recording = Some(Recording {
+            sources,
+            since: Instant::now(),
+            ended: None,
+            live,
+            text: String::new(),
+        });
+    }
+
+    /// The first Stop ends the recording and waits for the rest of the text,
+    /// the second one does not wait.
+    pub fn stop_recording(&mut self) {
+        let Some(recording) = &mut self.recording else {
+            return;
+        };
+        for shared in &recording.sources {
+            shared.stop.store(true, Ordering::Relaxed);
+        }
+        if recording.ended.is_none() {
+            recording.ended = Some(recording.since.elapsed());
+        } else {
+            for shared in &recording.sources {
+                shared.hurry.notify_one();
+            }
+        }
+    }
+
+    fn recording_done(&mut self, files: Vec<(PathBuf, u32)>) {
+        let text = self.recording.take().map(|r| r.text).unwrap_or_default();
+        let saved: Vec<_> = files
+            .into_iter()
+            .filter(|(file, _)| file.exists())
+            .collect();
+        if let Some((file, _)) = saved.first() {
+            if saved.iter().all(|(_, loud)| *loud < 30) {
+                self.rec_problem.get_or_insert(Problem::new(
+                    "Only silence was recorded. Check the microphone in the system settings.",
+                ));
+            }
+            // Ready to be written down again, with another model for example.
+            self.tr_file = Some(file.clone());
+            self.say(tr("The recording is in Outputs."));
+        }
+        if !text.is_empty() {
+            self.transcribe.result = Some(text);
+            self.transcribe.problem = None;
+        } else if !saved.is_empty() {
+            // The text on the screen would belong to another recording.
+            self.transcribe.result = None;
+        }
+        self.refresh_outputs();
+    }
+
+    pub fn run_convert(&mut self) {
+        let Some(file) = self.conv_file.clone() else {
+            self.convert.problem = Some(Problem::new("Choose a file first."));
+            return;
+        };
+        if self.conv_mode == "trim" && self.conv_to <= self.conv_from {
+            self.convert.problem = Some(Problem::new("The end must be after the beginning."));
+            return;
+        }
+        let path = match self.conv_mode.as_str() {
+            "audio" => "/v1/ffmpeg/convert-audio",
+            "video" => "/v1/ffmpeg/convert-video",
+            "image" => "/v1/ffmpeg/convert-image",
+            "extract" => "/v1/ffmpeg/extract-audio",
+            "trim" => "/v1/ffmpeg/trim",
+            _ => "/v1/ffmpeg/info",
+        };
+        let api = self.api.clone();
+        let preset = self.conv_format.clone();
+        let (from, to) = (self.conv_from.to_string(), self.conv_to.to_string());
+        self.start(|app| &mut app.convert, async move {
+            let fields = match path {
+                "/v1/ffmpeg/trim" => vec![("start", from.as_str()), ("end", to.as_str())],
+                "/v1/ffmpeg/info" => Vec::new(),
+                _ => vec![("preset", preset.as_str())],
+            };
+            let answer = api.upload(path, &file, &fields).await?;
+            let output = &answer["outputs"][0];
+            if let Some(path) = output["path"].as_str() {
+                let size = output["size_bytes"].as_u64().or(output["size"].as_u64());
+                let name = output["name"].as_str().unwrap_or(path);
+                let text = format!("{name}  ·  {}", fmt_size(size.unwrap_or(0)));
+                return Ok((text, path.to_string()));
+            }
+            Ok((facts(&answer["info"]), String::new()))
         });
     }
 
@@ -1104,7 +1514,11 @@ impl App {
             self.object.problem = Some(Problem::new("Describe the object first."));
             return;
         }
-        let body = json!({"prompt": prompt, "largest_mm": self.obj_size});
+        let body = json!({
+            "prompt": prompt,
+            "largest_mm": self.obj_size,
+            "engine": self.obj_engine,
+        });
         let (api, ctx) = (self.api.clone(), self.remote.ctx.clone());
         self.start(|app| &mut app.object, async move {
             let answer = api.post("/v1/3d/generate", &body).await?;
@@ -1124,12 +1538,14 @@ impl App {
             info.push(row["model"].as_str().unwrap_or("").to_string());
             Ok(Object {
                 picture: Picture {
+                    more: Vec::new(),
                     texture,
                     png,
                     info: info.join("  ·  "),
                 },
                 path: row["path"].as_str().unwrap_or("").to_string(),
                 program: answer["program"].as_str().unwrap_or("").to_string(),
+                blend: row["engine"] != "Sculta",
             })
         });
     }
@@ -1323,7 +1739,7 @@ impl App {
         let engine = match kind {
             "audio" => speech_engine(model_key),
             "image" => "sd-cpp",
-            "les" | "vlm" | "ocr" => "llama-cpp",
+            "les" | "vlm" | "ocr" | "tts" => "llama-cpp",
             _ => return,
         };
         if self.has_engine(engine) || self.engine_jobs.get(engine).is_some_and(Job::busy) {
@@ -1482,6 +1898,7 @@ impl App {
             "llama-cpp" => "les",
             "whisper-cpp" => "whisper",
             "sand3d" => "sand3d",
+            "sculta" => "sculta",
             _ => return true,
         };
         // Unknown until the first answer: do not flash a warning.
@@ -1754,6 +2171,11 @@ impl App {
         }
         let ext = extension(&path);
         match self.tab {
+            Tab::Convert
+                if AUDIO_FILES.contains(&ext.as_str()) || IMAGE_FILES.contains(&ext.as_str()) =>
+            {
+                self.conv_file = Some(path);
+            }
             _ if AUDIO_FILES.contains(&ext.as_str()) => {
                 self.tr_file = Some(path);
                 self.open(Tab::Transcribe);
@@ -1914,8 +2336,115 @@ pub fn engine_name(id: &str) -> &'static str {
         "llama-cpp" => "llama.cpp",
         "whisper-cpp" => "whisper.cpp",
         "sand3d" => "Sand3D",
+        "sculta" => "Sculta",
         _ => "FFmpeg",
     }
+}
+
+/// Recording what is played needs help from the system; only Windows gives it.
+pub const COMPUTER_SOUND: bool = cfg!(windows);
+
+pub fn source_name(source: Source) -> &'static str {
+    match source {
+        Source::Microphone => "Microphone",
+        Source::Computer => "Sound of the computer",
+    }
+}
+
+/// A live session makes a file for each source; remove those without a line.
+async fn clear_empty(api: &Api, session: &str) {
+    let Ok(state) = api.get(&format!("/v1/live/sessions/{session}")).await else {
+        return;
+    };
+    for source in [Source::Microphone, Source::Computer] {
+        if state["lines"][source.id()] == 0 {
+            if let Some(url) = state["descriptors"][source.id()]["url"].as_str() {
+                let _ = api.delete(url).await;
+            }
+        }
+    }
+}
+
+/// Stops the job on the server when the window stops waiting for it.
+struct StopJob {
+    api: Api,
+    rt: tokio::runtime::Handle,
+    remote: Remote,
+    id: Option<String>,
+}
+
+impl Drop for StopJob {
+    fn drop(&mut self) {
+        let Some(id) = self.id.take() else { return };
+        let (api, remote) = (self.api.clone(), self.remote.clone());
+        self.rt.spawn(async move {
+            let path = format!("/v1/jobs/{}/cancel", percent_encode(&id));
+            let _ = api.post(&path, &Value::Null).await;
+            // The server saves the part that is ready first.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            remote.send(|app, _| app.refresh_outputs());
+        });
+    }
+}
+
+/// Transcribe one file as a job and report how far it is.
+async fn transcribe(
+    api: &Api,
+    mut stop: StopJob,
+    file: &Path,
+    fields: &[(&'static str, &str)],
+    listen: impl Fn(&Value),
+) -> Answer<String> {
+    let started = api.upload("/v1/audio/transcriptions", file, fields).await?;
+    let id = started["id"].as_str().unwrap_or("").to_string();
+    let path = format!("/v1/jobs/{}", percent_encode(&id));
+    stop.id = Some(id);
+    loop {
+        let job = api.get(&path).await?;
+        match job["state"].as_str() {
+            Some("running" | "queued") => listen(&job),
+            Some("done") => {
+                stop.id = None;
+                return text_of(&job["text"]);
+            }
+            _ => {
+                stop.id = None;
+                let why = job["error"].as_str().unwrap_or("");
+                return Err(Problem::new(if why.is_empty() {
+                    tr("The work was stopped.")
+                } else {
+                    why
+                }));
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
+/// What ffprobe knows, in a few lines.
+fn facts(info: &Value) -> String {
+    let mut lines = Vec::new();
+    if let Some(name) = info["format_name"].as_str() {
+        lines.push(name.to_string());
+    }
+    let seconds = info["duration_s"].as_f64().unwrap_or(0.0);
+    if seconds > 0.0 {
+        lines.push(fmt_elapsed(seconds));
+    }
+    if let Some(size) = info["size_bytes"].as_u64() {
+        lines.push(fmt_size(size));
+    }
+    for stream in info["streams"].as_array().into_iter().flatten() {
+        let mut line = vec![stream["codec_name"].as_str().unwrap_or("?").to_string()];
+        if let (Some(w), Some(h)) = (stream["width"].as_u64(), stream["height"].as_u64()) {
+            line.push(format!("{w} × {h}"));
+        }
+        if let Some(rate) = stream["sample_rate"].as_str() {
+            line.push(format!("{rate} Hz"));
+        }
+        lines.push(line.join("  ·  "));
+    }
+    lines.join("\n")
 }
 
 /// How far a download is. Before the first bytes there is no percentage that

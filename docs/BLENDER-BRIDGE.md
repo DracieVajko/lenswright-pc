@@ -86,12 +86,17 @@ The Rust server (`lw-server/src/model3d.rs`) has its own, smaller link:
 
 | Endpoint | What it does |
 |---|---|
-| `GET /v1/3d/status` | is Sand3D and Blender installed, is Blender open, current stage |
-| `POST /v1/3d/generate` | `{prompt, largest_mm?, model?}`: the connected text model writes a Sand3D program, a Blender without a window builds it |
-| `POST /v1/3d/open` | `{path}`: open the saved `.blend` in a new Blender |
+| `GET /v1/3d/status` | are Sand3D and Blender installed, is Blender open, current stage |
+| `POST /v1/3d/generate` | `{prompt, largest_mm?, model?, engine?}`: the connected text model writes a program; with `engine` `blender` (default) it is Sand3D and a Blender without a window builds it, with `sculta` it is Sculta-Pipe and Sculta builds it |
+| `POST /v1/3d/open` | `{path}`: open the saved `.blend`, or the `.glb` of Sculta, in a new Blender |
 | `POST /v1/3d/send` | `{path}`: add the `.glb` to the open Blender through the add-on (`execute_code` with an import of this one file) |
 
-The result (`.glb`, `.stl`, `.blend`, `.png` and the program as `.txt`) is kept in Outputs.
+The result (`.glb`, `.stl`, `.blend`, `.png` and the program as `.txt`) is kept in Outputs. Sculta makes no `.blend`.
+
+**Sculta** (`lw-server/src/sculta.rs`) needs neither Blender nor a graphics card. The text
+model gets the description of the language from the installed program (`sculta spec`).
+When Sculta refuses a program, the model gets the reason and may correct it twice. Dust
+Research is trained only for Sand3D, so it is refused here.
 
 **Security.** The program is written by a language model and is not trusted. Before it
 runs, `blender/build.py` reads its syntax tree and refuses every import except Sand3D,
@@ -99,6 +104,10 @@ math and random, private names and file access. It runs with few built-in functi
 empty environment, without network access for Blender and at most five minutes. This is
 **not a sandbox**: a flaw in Blender, Python or Sand3D could still be used, with the
 rights of the signed-in user.
+
+Sculta runs with `--no-fs`, so a program cannot read files; its language cannot start
+programs and limits lists, faces and nesting. It gets the same small environment and at
+most one minute. It also has the rights of the user, so a flaw in Sculta could be used.
 
 ## Limits and hardening
 

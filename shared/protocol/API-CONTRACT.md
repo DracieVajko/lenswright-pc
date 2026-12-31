@@ -34,6 +34,30 @@ Use the real status code:
   available on this device. Always include a reason and what would fix it;
   never fake output.
 
+## Common fields
+
+Both platforms accept and return these. Fields a device cannot honour are
+refused with `400` or `503`, never ignored in silence.
+
+- **Transcription** (`POST /v1/audio/transcriptions`, multipart `file`):
+  `model`, `language`, `request_id`, `output_format` = `txt`, `md`, `srt`,
+  `vtt`, `json` or `both`. `background=true` answers `202` with
+  `{id, state, job_url}`; the work is then a job.
+- **Jobs** (`GET /v1/jobs/{id}`): `state` (`running`, `done`, `cancelled`,
+  `error`), `percent`, `message`, `text` (what is written so far), `outputs`,
+  `result`, `error`. `POST /v1/jobs/{id}/cancel` stops the work; the finished
+  part of a transcription is kept in the outputs.
+- **Pictures**: `n` 1 to 4, `seed` (a new one each time when it is left out),
+  `steps`, `size`, `request_id`; `GET /v1/images/progress/{id}`. Answers carry
+  `model`, `seed`, `steps` and `size`.
+- **Inpaint** `mode` = `add`, `remove` or `color` (with `color` as `#RRGGBB`,
+  no model needed). White in the mask is changed, the rest stays untouched.
+- **Outpaint** `margin` (part of the side) or `left`, `right`, `top`, `bottom`.
+- **3D** (`POST /v1/3d/generate`): `prompt`, `engine` = `blender` or `sculta`,
+  `format` = `glb` or `stl`, `largest_mm`. The answer has `artifact`
+  `{path, url, name, format}`. The PC makes the object; the phone passes the
+  request on to a connected PC.
+
 ## Platform parity
 
 A route is either implemented on both platforms or explicitly declared as a

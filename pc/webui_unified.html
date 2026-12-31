@@ -210,7 +210,7 @@ summary { cursor: pointer; min-height: 28px; padding: 4px 0; font-weight: 600; }
 <div class="nav-group" id="navGroup2">Sound and text</div>
 <div class="tabs" role="tablist" aria-orientation="vertical" aria-labelledby="navGroup2">
 <button id="tabTr" type="button" role="tab" aria-selected="false" tabindex="-1" onclick="showTab('tr')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Transcribe</span></button>
-<button id="tabVid" type="button" role="tab" aria-selected="false" tabindex="-1" onclick="showTab('vid')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg><span>Video</span></button>
+<button id="tabVid" style="display:none" type="button" role="tab" aria-selected="false" tabindex="-1" onclick="showTab('vid')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg><span>Video</span></button>
 <button id="tabVoice" type="button" role="tab" aria-selected="false" tabindex="-1" onclick="showTab('voice')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10H4ZM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg><span>Voice</span></button>
 </div>
 <div class="nav-group" id="navGroup3">Library</div>
@@ -250,7 +250,7 @@ summary { cursor: pointer; min-height: 28px; padding: 4px 0; font-weight: 600; }
 <div class="stat-card"><span class="k">Picture models</span><span class="v" id="ov-image-count">—</span><span class="d">Ready to make pictures</span></div>
 <div class="stat-card"><span class="k">Model for the next picture</span><span class="v" id="ov-loaded-model">—</span><span class="d">Loaded when the work starts</span></div>
 <div class="stat-card"><span class="k">In memory now</span><span class="v" id="ov-resident-model">—</span><span class="d" id="ov-resident-state">No model loaded</span></div>
-<div class="stat-card"><span class="k">Address of the server</span><span class="v">127.0.0.1:8101</span><span class="d">For other apps and the phone</span></div>
+<div class="stat-card"><span class="k">Address of the server</span><span class="v" id="serverAddress">127.0.0.1:8101</span><span class="d">For other apps and the phone</span></div>
 </div>
 </div>
 
@@ -1713,7 +1713,7 @@ const PAGES = {
 document.addEventListener('keydown', function(e){
   const tab = e.target.closest && e.target.closest('[role=tab]');
   if (!tab || e.altKey || e.ctrlKey || e.metaKey) return;
-  const all = Array.from((tab.closest('.sidebar') || tab.closest('[role=tablist]')).querySelectorAll('[role=tab]'));
+  const all = Array.from((tab.closest('.sidebar') || tab.closest('[role=tablist]')).querySelectorAll('[role=tab]')).filter(x => x.offsetParent);
   const step = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}[e.key];
   const next = step ? all[(all.indexOf(tab) + step + all.length) % all.length]
     : e.key === 'Home' ? all[0] : e.key === 'End' ? all[all.length - 1] : null;
@@ -2605,26 +2605,31 @@ async function startBatch(){
   const output=document.getElementById('trOutput').value || 'both';
   const batchFmt=['md','srt','json'].includes(output) ? output : 'txt';
   if(output!==batchFmt) appendConsole('WARN','batch',`${output} is not supported by batch; using ${batchFmt}`);
-  const fd=new FormData();
-  files.forEach(f=>fd.append('files', f, f.name));
-  fd.append('model', document.getElementById('trmodel').value || 'small');
-  fd.append('language', document.getElementById('trlang').value || 'sk');
-  fd.append('output_format', batchFmt);
-  fd.append('response_format', batchFmt === 'json' ? 'json' : 'text');
-  fd.append('auto_split', document.getElementById('trsplit').checked ? 'true' : 'false');
-  fd.append('request_id', rid());
+  const model=document.getElementById('trmodel').value || 'small';
+  const lang=document.getElementById('trlang').value || 'sk';
   batchAbort=new AbortController();
   const btn=document.getElementById('batchRun'); btn.disabled=true;
-  batchProgress(5,`Sending files: ${files.length}`);
-  appendConsole('INFO','batch',`start folder=${document.getElementById('batchFolder').value} files=${files.length} model=${fd.get('model')} output=${batchFmt}`);
+  appendConsole('INFO','batch',`start folder=${document.getElementById('batchFolder').value} files=${files.length} model=${model} output=${batchFmt}`);
+  let good=0, bad=0; const texts=[];
   try {
-    const r=await fetch('/v1/audio/transcribe-batch',{method:'POST',body:fd,signal:batchAbort.signal});
-    const j=await r.json();
-    batchProgress(100,`Finished: ${j.successful||0}, failed: ${j.failed||0}`);
-    appendConsole(r.ok?'SUCCESS':'ERROR','batch',`HTTP ${r.status} total=${j.total||0} successful=${j.successful||0} failed=${j.failed||0}`);
-    (j.results||[]).forEach(x=>appendConsole(x.status==='success'?'SUCCESS':'ERROR','batch',`${x.name}: ${x.status}${x.error?' — '+x.error:''}`));
-    const out=document.getElementById('txtout');
-    if(out) showResult('txtout', '['+new Date().toLocaleTimeString(LANG)+']\n'+(j.combined_text||tr('(no text)')));
+    // One after another; an unreadable file does not stop the others.
+    for(let i=0;i<files.length;i++){
+      const f=files[i];
+      batchProgress(100*i/files.length,`${i+1} / ${files.length}  ${f.name}`);
+      const fd=new FormData();
+      fd.append('file', f, f.name);
+      fd.append('model', model);
+      fd.append('language', lang);
+      fd.append('output_format', batchFmt);
+      fd.append('request_id', rid());
+      const r=await fetch('/v1/audio/transcriptions',{method:'POST',body:fd,signal:batchAbort.signal});
+      const body=await r.text();
+      let j=null; try { j=JSON.parse(body); } catch(e){}
+      if(r.ok){ good++; texts.push(f.name+'\n'+(j&&j.text!==undefined?j.text:body)); appendConsole('SUCCESS','batch',f.name); }
+      else { bad++; appendConsole('ERROR','batch',`${f.name}: ${(j&&j.error)||('HTTP '+r.status)}`); }
+    }
+    batchProgress(100,`Finished: ${good}, failed: ${bad}`);
+    if(document.getElementById('txtout')) showResult('txtout', '['+new Date().toLocaleTimeString(LANG)+']\n'+(texts.join('\n\n')||tr('(no text)')));
   } catch(e){
     if(e && e.name==='AbortError'){ batchProgress(0,'Stopped.'); appendConsole('WARN','batch','cancelled by user'); }
     else { batchProgress(0,'It did not work.'); appendConsole('ERROR','batch',String(e)); }
@@ -2723,7 +2728,7 @@ function initLiveControls(){
   if (!window.isSecureContext) {
     setLiveStatus('Only on the computer that runs the server (needs localhost)');
     const h = document.getElementById('liveHelp');
-    if (h) h.textContent = 'This works only on the computer that runs the server. Open http://127.0.0.1:8101 there.';
+    if (h) h.textContent = tr('This works only on the computer that runs the server. Open http://127.0.0.1:8101 there.').replace(':8101', ':' + (location.port || '80'));
     ['btnLiveStart','btnLiveStop','liveMic','liveDevice','liveLang'].forEach(function(id){
       const el = document.getElementById(id);
       if (el) el.title = 'Only on the computer that runs the server';
@@ -4524,6 +4529,7 @@ try {
 } catch(e){}
 
 
+document.getElementById('serverAddress').textContent = location.host;
 </script>
 </body>
 </html>

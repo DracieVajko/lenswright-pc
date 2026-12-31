@@ -631,6 +631,92 @@
           ]
         }
       ]
+    },
+    {
+      "id": "sculta",
+      "label": "Sculta (3D models without Blender)",
+      "license": "MIT",
+      "version": "0.6.0",
+      "binaries": [
+        "sculta"
+      ],
+      "variants": [
+        {
+          "id": "windows-x86_64-cpu",
+          "platform": "windows",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Windows x64",
+          "downloads": [
+            {
+              "url": "https://github.com/wrong-nebula/sculta/releases/download/v0.6.0/sculta-windows-x86_64.zip",
+              "sha256": "0467e5962d864999de5ab58f8b05f6f985e385308d80cd35a3e6652e7548efba",
+              "size_bytes": 7278409,
+              "label": "sculta-windows-x86_64.zip"
+            }
+          ]
+        },
+        {
+          "id": "linux-x86_64-cpu",
+          "platform": "linux",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "Linux x64",
+          "downloads": [
+            {
+              "url": "https://github.com/wrong-nebula/sculta/releases/download/v0.6.0/sculta-linux-x86_64-musl.tar.gz",
+              "sha256": "60230f20dfc6f1474a45084d6529aa972d3f99ad74d78e13446e5ce0f9fa7345",
+              "size_bytes": 6942217,
+              "label": "sculta-linux-x86_64-musl.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "linux-arm64-cpu",
+          "platform": "linux",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "Linux arm64",
+          "downloads": [
+            {
+              "url": "https://github.com/wrong-nebula/sculta/releases/download/v0.6.0/sculta-linux-aarch64-musl.tar.gz",
+              "sha256": "2edbd316c7a6b708b5ac2cd50cb06b39f0a119665d3c587fabc2d779fdab9ecf",
+              "size_bytes": 5985746,
+              "label": "sculta-linux-aarch64-musl.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "macos-arm64-cpu",
+          "platform": "macos",
+          "arch": "arm64",
+          "accelerator": "cpu",
+          "label": "macOS Apple silicon",
+          "downloads": [
+            {
+              "url": "https://github.com/wrong-nebula/sculta/releases/download/v0.6.0/sculta-macos-aarch64.tar.gz",
+              "sha256": "11931dc683487fd4a494975b23c4d63b44dd5b50ab285766d333528525a4b148",
+              "size_bytes": 5764703,
+              "label": "sculta-macos-aarch64.tar.gz"
+            }
+          ]
+        },
+        {
+          "id": "macos-x86_64-cpu",
+          "platform": "macos",
+          "arch": "x86_64",
+          "accelerator": "cpu",
+          "label": "macOS Intel",
+          "downloads": [
+            {
+              "url": "https://github.com/wrong-nebula/sculta/releases/download/v0.6.0/sculta-macos-x86_64.tar.gz",
+              "sha256": "d705177a11afb075b68c1b2735539dc9437a351119fc536683bd3f4341aebc1a",
+              "size_bytes": 6514431,
+              "label": "sculta-macos-x86_64.tar.gz"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -1352,3 +1352,30 @@ Disk note (2026-12-06): drive D: reached 0 GB free during this work. Known contr
 - [x] Page 3D model: description -> Sand3D program -> Blender -> GLB, STL, BLEND and a picture. Verified once with Dust Research v1 9B in Unsloth (77 s); the asked longest side is set exactly.
 - [x] Rows no longer overlap while something downloads; before the first bytes they say "Preparing" instead of 0 %.
 - [ ] The default addresses of Colibri and Strata were not tried against running programs.
+- [x] Sculta 0.6.0 (the former Forma) as a second way to 3D models, without Blender: GLB, STL and a picture, exact longest side, no file access. Its GLB opens in Blender 5.3 with the right size.
+- [ ] Sculta with a real text model: only tried with programs written by hand and a stand-in for the text model.
+
+## The same functions on PC and Android (2026-12-31)
+
+- [x] Transcribe shows the percent and the text so far; Stop keeps the finished part. Formats: text, Markdown, SRT, VTT.
+- [x] Generate: 1 to 4 pictures, a new seed each time, the last choice is remembered.
+- [x] Edit: remove a thing, change a colour (no model), extend by a margin. What is black in the mask stays untouched.
+- [x] Page Convert: sound, video, pictures, sound out of a video, cut out a part, facts about a file.
+- [x] MP4 also works with the FFmpeg that the app downloads (it has no x264 or x265): OpenH264, and H.265 through the graphics card. Every offered format was tried with it.
+- [x] One damaged file no longer stops a whole folder.
+- [x] Text from PPTX, XLSX, ODT, ODS and ODP. Every error is JSON.
+- [x] The web page sends a folder file by file; its Video tab is hidden, because the server has no video analysis.
+- [ ] Only tried with stand-ins for whisper.cpp and stable-diffusion.cpp, not with real models.
+- [x] Transcribe records the microphone and, on Windows, what the computer plays. Each source is one WAV file in Outputs; the text appears while recording through `/v1/live/sessions` and `/v1/realtime`. A slow model gets longer parts instead of losing some. Tried with real sound devices and a stand-in for whisper.cpp.
+- [x] `/v1/realtime` uses an installed model by its own name; `whisper-large-v3` silently became `turbo` before.
+- [x] A real phone (V2415) worked against the installed PC version over USB: every conversion, documents, colour change, 3D with Sculta, a 150 MB upload, the PC key, and the PC switched off in both modes. Without models.
+- [ ] Recording was not tried on Linux and macOS.
+- [ ] Still only on Android: video analysis, neural voices and cloning, other kinds of tasks than transcription.
+
+## Voice models and networks (2026-12-31)
+
+- [x] Models > Catalogue has voice models: ZONOS3 Mini, Fish Audio S2 Pro, Fish Audio Drama 3 (two sizes), VoxCPM2 and Kokoro. A downloaded one is a further voice on the page Voice and in `/v1/audio/voices`, so a phone connected to the PC sees it too.
+- [x] Long texts are read in parts after whole sentences; models without a fixed voice hear their first part again, so the voice stays the same. The speed is changed with FFmpeg.
+- [ ] The voice models were only tried with a stand-in for `llama-tts`, not with real models: sound, speed and memory are not known.
+- [x] Settings > Address lists every network of the PC with its network card, not only one.
+- [x] The phone stops sending to the PC when the caller cancels, and deletes its temporary file. Checked on a real phone (V2415).

@@ -78,8 +78,10 @@ fn image_request(job: &Value) -> ImageRequest {
             field(job, "size").to_string()
         },
         steps: job.get("steps").and_then(|v| v.as_u64()).map(|v| v as u32),
+        n: 1,
         cfg_scale: job
             .get("cfg_scale")
+            .or_else(|| job.get("guidance"))
             .and_then(|v| v.as_f64())
             .map(|v| v as f32),
         seed: job.get("seed").and_then(|v| v.as_i64()),
@@ -109,6 +111,7 @@ fn op_request(job: &Value) -> ImageOpRequest {
         seed: job.get("seed").and_then(|v| v.as_i64()),
         model: field(job, "model").to_string(),
         request_id: field(job, "request_id").to_string(),
+        ..ImageOpRequest::default()
     }
 }
 
@@ -227,7 +230,7 @@ async fn run_batch(
         }
         let kind = field(&job, "type");
         let result = match kind {
-            "image" => generate_image_value(state, image_request(&job)).await,
+            "image" | "generate" => generate_image_value(state, image_request(&job)).await,
             "upscale" => run_image_op(state, Op::Upscale, op_request(&job)).await,
             other => Err(crate::ApiError::BadRequest(format!(
                 "batch job type '{other}' is not ported; use image or upscale"
@@ -236,7 +239,7 @@ async fn run_batch(
         match result {
             Ok(value) => registry.record(id, Some(value), None),
             Err(error) => {
-                let message = format!("{error:?}");
+                let message = error.message();
                 let mut entry = Map::new();
                 entry.insert("index".into(), json!(index));
                 entry.insert("type".into(), json!(kind));

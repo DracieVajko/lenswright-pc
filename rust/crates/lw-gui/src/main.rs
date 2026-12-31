@@ -10,6 +10,7 @@ mod app;
 mod desktop;
 mod i18n;
 mod native_settings;
+mod record;
 mod screens;
 mod server;
 mod shell;
@@ -104,7 +105,7 @@ fn main() -> anyhow::Result<()> {
         native.listen_lan,
         native.job_minutes,
     )?;
-    eprintln!("Lenswright native: server on {}", server_info.address);
+    eprintln!("Lenswright native: server on {}", server_info.shown());
 
     if args.headless {
         loop {
