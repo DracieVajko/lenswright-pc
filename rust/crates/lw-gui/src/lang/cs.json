@@ -505,5 +505,8 @@
   "The sound device was disconnected. What was recorded before is saved.": "Zvukové zařízení se odpojilo. Co se nahrálo předtím, je uložené.",
   "The recording could not be saved. Check the free space on the disk.": "Nahrávku se nepodařilo uložit. Zkontrolujte volné místo na disku.",
   "The live transcript stopped. The recording goes on; write it down afterwards.": "Živý přepis se zastavil. Nahrávání pokračuje, přepište ho potom.",
-  "The live transcript did not start. The recording goes on; write it down afterwards.": "Živý přepis se nespustil. Nahrávání pokračuje, přepište ho potom."
+  "The live transcript did not start. The recording goes on; write it down afterwards.": "Živý přepis se nespustil. Nahrávání pokračuje, přepište ho potom.",
+  "Paste": "Vložit",
+  "Cut": "Vyjmout",
+  "Hide": "Skrýt"
 }

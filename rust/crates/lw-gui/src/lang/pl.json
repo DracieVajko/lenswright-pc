@@ -505,5 +505,8 @@
   "The sound device was disconnected. What was recorded before is saved.": "Urządzenie dźwiękowe zostało odłączone. To, co nagrano wcześniej, jest zapisane.",
   "The recording could not be saved. Check the free space on the disk.": "Nie udało się zapisać nagrania. Sprawdź wolne miejsce na dysku.",
   "The live transcript stopped. The recording goes on; write it down afterwards.": "Zapis na żywo się zatrzymał. Nagrywanie trwa; zapisz tekst później.",
-  "The live transcript did not start. The recording goes on; write it down afterwards.": "Zapis na żywo się nie rozpoczął. Nagrywanie trwa; zapisz tekst później."
+  "The live transcript did not start. The recording goes on; write it down afterwards.": "Zapis na żywo się nie rozpoczął. Nagrywanie trwa; zapisz tekst później.",
+  "Paste": "Wklej",
+  "Cut": "Wytnij",
+  "Hide": "Ukryj"
 }

@@ -282,6 +282,9 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("Play", "Prehrať"),
     ("Copy", "Kopírovať"),
     ("Copied", "Skopírované"),
+    ("Paste", "Vložiť"),
+    ("Hide", "Skryť"),
+    ("Cut", "Vystrihnúť"),
     // settings
     ("Off", "Vypnuté"),
     ("LM Studio", "LM Studio"),

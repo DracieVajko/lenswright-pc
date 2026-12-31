@@ -550,18 +550,48 @@ pub fn text_field(
     secret: bool,
 ) -> Response {
     let label = field(ui, name);
+    // A secret field can be shown for a moment to check a pasted key.
+    let shown_id = label.id.with("shown");
+    let shown = secret && ui.data(|d| d.get_temp::<bool>(shown_id).unwrap_or(false));
     let edit = if lines > 1 {
         egui::TextEdit::multiline(value).desired_rows(lines)
     } else {
-        egui::TextEdit::singleline(value).password(secret)
+        egui::TextEdit::singleline(value).password(secret && !shown)
     };
-    ui.add(
-        edit.desired_width(f32::INFINITY)
-            .margin(Margin::symmetric(10.0, 8.0))
-            .text_color(ink())
-            .hint_text(RichText::new(tr(placeholder)).color(muted())),
-    )
-    .labelled_by(label.id)
+    if secret {
+        let toggle = if shown { tr("Hide") } else { tr("Show") };
+        if ui.small_button(toggle).clicked() {
+            ui.data_mut(|d| d.insert_temp(shown_id, !shown));
+        }
+    }
+    let response = ui
+        .add(
+            edit.desired_width(f32::INFINITY)
+                .margin(Margin::symmetric(10.0, 8.0))
+                .text_color(ink())
+                .hint_text(RichText::new(tr(placeholder)).color(muted())),
+        )
+        .labelled_by(label.id);
+    clipboard_menu(&response, secret && !shown);
+    response
+}
+
+/// Right-click menu with Paste (and Copy/Cut unless the field is secret).
+pub fn clipboard_menu(field: &Response, secret: bool) {
+    field.context_menu(|ui| {
+        let mut send = |label: &str, command: egui::ViewportCommand| {
+            if ui.button(tr(label)).clicked() {
+                field.request_focus();
+                ui.ctx().send_viewport_cmd(command);
+                ui.close_menu();
+            }
+        };
+        send("Paste", egui::ViewportCommand::RequestPaste);
+        if !secret {
+            send("Copy", egui::ViewportCommand::RequestCopy);
+            send("Cut", egui::ViewportCommand::RequestCut);
+        }
+    });
 }
 
 /// Number with a name on the left. Returns whether it changed.

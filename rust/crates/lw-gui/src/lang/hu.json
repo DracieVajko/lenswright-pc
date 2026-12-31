@@ -505,5 +505,8 @@
   "The sound device was disconnected. What was recorded before is saved.": "A hangeszköz lecsatlakozott. Az addig felvett rész mentve van.",
   "The recording could not be saved. Check the free space on the disk.": "A felvételt nem sikerült menteni. Ellenőrizd a szabad helyet a lemezen.",
   "The live transcript stopped. The recording goes on; write it down afterwards.": "Az élő leírás leállt. A felvétel folytatódik; írasd le utána.",
-  "The live transcript did not start. The recording goes on; write it down afterwards.": "Az élő leírás nem indult el. A felvétel folytatódik; írasd le utána."
+  "The live transcript did not start. The recording goes on; write it down afterwards.": "Az élő leírás nem indult el. A felvétel folytatódik; írasd le utána.",
+  "Paste": "Beillesztés",
+  "Cut": "Kivágás",
+  "Hide": "Elrejtés"
 }

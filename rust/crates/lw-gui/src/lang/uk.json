@@ -505,5 +505,8 @@
   "The sound device was disconnected. What was recorded before is saved.": "Звуковий пристрій від’єднано. Записане раніше збережено.",
   "The recording could not be saved. Check the free space on the disk.": "Не вдалося зберегти запис. Перевірте вільне місце на диску.",
   "The live transcript stopped. The recording goes on; write it down afterwards.": "Текст наживо зупинився. Запис триває; перетворіть його на текст потім.",
-  "The live transcript did not start. The recording goes on; write it down afterwards.": "Текст наживо не почався. Запис триває; перетворіть його на текст потім."
+  "The live transcript did not start. The recording goes on; write it down afterwards.": "Текст наживо не почався. Запис триває; перетворіть його на текст потім.",
+  "Paste": "Вставити",
+  "Cut": "Вирізати",
+  "Hide": "Сховати"
 }
