@@ -59,7 +59,7 @@ impl App {
                 Layout::top_down(Align::LEFT),
                 |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(theme::title(tr(self.tab.name()), 25.0));
+                    ui.label(theme::title(tr(self.tab.name()), theme::FS_XL));
                     theme::hint(ui, self.tab.note());
                 },
             );
@@ -112,7 +112,7 @@ impl App {
                 if wide {
                     ui.horizontal(|ui| {
                         ui.add_space(10.0);
-                        ui.label(theme::title("Lenswright", 20.0));
+                        ui.label(theme::title("Lenswright", theme::FS_LG));
                     });
                     ui.add_space(8.0);
                 }
@@ -134,7 +134,11 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().interact_size.y = 20.0;
                         ui.add_space(10.0);
-                        ui.label(RichText::new(tr(group)).size(13.0).color(theme::muted()));
+                        ui.label(
+                            RichText::new(tr(group))
+                                .size(theme::FS_SM)
+                                .color(theme::muted()),
+                        );
                     });
                 } else {
                     theme::separator(ui);
@@ -158,7 +162,11 @@ impl App {
             let (rect, dot) = ui.allocate_exact_size(egui::Vec2::splat(10.0), egui::Sense::hover());
             ui.painter().circle_filled(rect.center(), 4.0, color);
             if wide {
-                ui.label(RichText::new(tr(text)).size(13.0).color(theme::muted()));
+                ui.label(
+                    RichText::new(tr(text))
+                        .size(theme::FS_SM)
+                        .color(theme::muted()),
+                );
             } else {
                 dot.on_hover_text(tr(text));
             }
@@ -189,7 +197,7 @@ impl App {
                     .inner_margin(Margin::same(22.0))
                     .show(ui, |ui| {
                         ui.set_width((ctx.screen_rect().width() - 80.0).min(400.0));
-                        ui.label(theme::title(&question.title, 18.0));
+                        ui.label(theme::title(&question.title, theme::FS_LG));
                         theme::note(ui, &question.text, theme::ink_soft());
                         ui.add_space(10.0);
                         ui.horizontal(|ui| {

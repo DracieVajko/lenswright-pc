@@ -445,7 +445,7 @@ impl App {
                     if !description.is_empty() && row["note"] != description {
                         ui.label(
                             egui::RichText::new(description)
-                                .size(12.0)
+                                .size(theme::FS_XS)
                                 .color(theme::ink()),
                         );
                     }

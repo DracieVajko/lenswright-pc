@@ -69,7 +69,9 @@ fn written(ui: &mut Ui, text: &str) {
         .max_height(420.0)
         .stick_to_bottom(true)
         .show(ui, |ui| {
-            ui.add(egui::Label::new(RichText::new(text).size(15.0).color(theme::ink())).wrap());
+            ui.add(
+                egui::Label::new(RichText::new(text).size(theme::FS_MD).color(theme::ink())).wrap(),
+            );
         });
 }
 
@@ -88,7 +90,10 @@ impl App {
                 .max_height(420.0)
                 .show(ui, |ui| {
                     ui.add(
-                        egui::Label::new(RichText::new(text).size(15.0).color(theme::ink())).wrap(),
+                        egui::Label::new(
+                            RichText::new(text).size(theme::FS_MD).color(theme::ink()),
+                        )
+                        .wrap(),
                     );
                 });
             ui.add_space(4.0);

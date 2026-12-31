@@ -63,7 +63,7 @@ impl Default for NativeSettings {
             last_update_check: 0,
             theme: "system".into(),
             accent: "sage".into(),
-            language: "en".into(),
+            language: "system".into(),
             text_size: 100,
             reduce_motion: false,
             making: None,
