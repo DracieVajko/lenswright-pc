@@ -4,6 +4,7 @@
 //! inference here.
 
 pub mod active;
+pub mod agent_discovery;
 pub mod audio;
 pub mod auth;
 pub mod autostart;
@@ -597,11 +598,15 @@ pub async fn serve(
         state.models_dir.display()
     );
     spawn_scheduler(state.clone());
-    axum::serve(listener, router(state, listen_lan))
+    let data_dir = state.data_dir.clone();
+    announce(&state, listener.local_addr().unwrap_or(addr));
+    let served = axum::serve(listener, router(state, listen_lan))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })
-        .await?;
+        .await;
+    agent_discovery::remove_own(&data_dir);
+    served?;
     Ok(())
 }
 
@@ -614,8 +619,23 @@ pub async fn serve_listener(
 ) -> anyhow::Result<()> {
     require_lan_auth(&state, listen_lan)?;
     spawn_scheduler(state.clone());
-    axum::serve(listener, router(state, listen_lan)).await?;
+    if let Ok(addr) = listener.local_addr() {
+        announce(&state, addr);
+    }
+    let data_dir = state.data_dir.clone();
+    let served = axum::serve(listener, router(state, listen_lan)).await;
+    agent_discovery::remove_own(&data_dir);
+    served?;
     Ok(())
+}
+
+/// Write `<data>/agent.json` so local agent tools find this server.
+fn announce(state: &AppState, addr: std::net::SocketAddr) {
+    let auth = AuthConfig::new(std::sync::Arc::new(state.secrets.clone()), false);
+    if let Err(e) = agent_discovery::write(&state.data_dir, addr, auth.effective_token().is_some())
+    {
+        tracing::warn!("cannot write the agent discovery file: {e}");
+    }
 }
 
 /// Refuse an unauthenticated LAN bind unless the operator opted in.

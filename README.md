@@ -236,6 +236,16 @@ OpenAI-shaped, on port `8101`:
 | `GET /healthz` | health check |
 | `GET /webui` | the full browser UI |
 
+### Agents (MCP)
+
+`lw` (next to `lenswright.exe`) is the entry point for agent harnesses:
+`lw agent doctor`, `lw agent setup --profile recommended [--yes]`,
+`lw agent providers list|set|test`, `lw agent integrate all [--write]` and
+`lw agent mcp` (stdio; `--http` serves `http://127.0.0.1:8103/mcp` with a
+Bearer token). Tell your agent *"set up Lenswright"* - see
+[docs/agent-quickstart.md](docs/agent-quickstart.md) and
+[skills/lenswright/SKILL.md](skills/lenswright/SKILL.md).
+
 ## Development
 
 Rust:

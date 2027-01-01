@@ -1,5 +1,28 @@
 # Project instructions (Lenswright PC)
 
+## Using Lenswright from an agent
+
+Lenswright is a local, offline AI media app (images, OCR/vision, speech to
+text, text to speech, FFmpeg, documents) with an OpenAI-compatible API on
+`127.0.0.1:8101`. Agents use it through `lw` (installed next to
+`lenswright.exe`):
+
+- Set up in one go: `lw agent doctor`, `lw agent setup --profile recommended`
+  (plan) then `--yes`, `lw agent providers list|set`, `lw agent integrate all --write`.
+- MCP server: `lw agent mcp` (stdio) or `lw agent mcp --http`
+  (`http://127.0.0.1:8103/mcp`, Bearer token in `<data>/agent-token`).
+- Tools: `lenswright_capabilities` (call first), `lenswright_status`,
+  `lenswright_doctor`, `lenswright_models`, `lenswright_model_install`,
+  `lenswright_image`, `lenswright_vision`, `lenswright_audio`,
+  `lenswright_video`, `lenswright_ffmpeg_run`, `lenswright_document`,
+  `lenswright_chat`, `lenswright_text`, `lenswright_outputs`,
+  `lenswright_settings`, `job_status`, `job_wait`, `job_cancel`, `job_list`.
+- Details: [docs/agent-quickstart.md](docs/agent-quickstart.md), skill
+  [skills/lenswright/SKILL.md](skills/lenswright/SKILL.md), design
+  [docs/AGENTS-BRIDGE.md](docs/AGENTS-BRIDGE.md).
+
+The rest of this file is for developers of this repository.
+
 ## Repositories
 
 - **This repo (`lenswright-pc`)** - PC only: the Rust server/desktop app in
@@ -39,7 +62,7 @@ The `models/` folder stays on disk for local work but is gitignored.
    run on those platforms) and publish with `scripts/release.sh --upload`.
 2. Keep `README.md` current: description, Installation section and the version
    in `VERSION` must match.
-3. Run the tests: `cd rust && cargo test -p lw-server -p lw-gui` and, for
+3. Run the tests: `cd rust && cargo test -p lw-server -p lw-gui -p lw-cli` and, for
    Python changes, `cd pc && python -m pytest tests -q`.
 
 Enable the hook once per clone: `git config core.hooksPath .githooks`.

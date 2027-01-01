@@ -1379,3 +1379,14 @@ Disk note (2026-12-06): drive D: reached 0 GB free during this work. Known contr
 - [ ] The voice models were only tried with a stand-in for `llama-tts`, not with real models: sound, speed and memory are not known.
 - [x] Settings > Address lists every network of the PC with its network card, not only one.
 - [x] The phone stops sending to the PC when the caller cancels, and deletes its temporary file. Checked on a real phone (V2415).
+
+### Agent interface (2026-12-31)
+
+- [x] `lw agent doctor|setup|providers|integrate|mcp` (`rust/crates/lw-cli/src/agent/`)
+- [x] `<data>/agent.json` discovery file written by the running server
+- [x] 19 MCP tools, path in/path out, jobs, confirm gates, audit log
+- [x] Loopback-only MCP HTTP with Bearer token, Host/Origin checks
+- [x] Skill `skills/lenswright/SKILL.md`, `docs/agent-quickstart.md`
+- [x] `lw` shipped in the installer and portable packages
+- [ ] Follow-ups: 3D, batch, live sessions, tasks, custom model URLs as tools
+- Android: no MCP server (non-goal of AGENTS-BRIDGE.md); the REST contract is unchanged.

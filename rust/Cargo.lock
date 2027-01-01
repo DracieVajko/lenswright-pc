@@ -2479,10 +2479,17 @@ name = "lw-cli"
 version = "0.9.8"
 dependencies = [
  "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
  "clap",
+ "dirs-next",
+ "getrandom 0.3.4",
  "lw-gguf",
  "lw-server",
+ "reqwest",
  "serde_json",
+ "subtle",
  "tokio",
 ]
 
@@ -4148,6 +4155,12 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "subtle"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "syn"
